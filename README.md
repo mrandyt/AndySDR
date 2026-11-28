@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.32.3** – **the frequency check now gets a reading on real Meteor passes, and the 137 MHz channel is filtered in software.** The check needed the carrier to stand 6 dB above the noise, and real passes sit near 0 dB, so it never reported. It now needs 2 dB and checks that the carrier stands clear of the noise across the spectrum, so it still stays quiet on noise alone. On 136–139 MHz passes the satellite samples now go through a software filter that keeps the LRPT channel and cuts the rest; it switches off on any other frequency, and it can be turned off with the *lrpt_filter* setting.
+**Latest: 1.33.0** – **every satellite pass now records whether the 137 MHz filter was on, and whether it was worth recording.** Passes that climb to 45° or more are marked *worth it*, and each pass says if the filter was active, so you can compare pictures with it on and off. When the frequency check gives no reading, the log now says how many usable readings it had.
+
+**Before that: 1.32.3** – **the frequency check now gets a reading on real Meteor passes, and the 137 MHz channel is filtered in software.** The check needed the carrier to stand 6 dB above the noise, and real passes sit near 0 dB, so it never reported. It now needs 2 dB and checks that the carrier stands clear of the noise across the spectrum, so it still stays quiet on noise alone. On 136–139 MHz passes the satellite samples now go through a software filter that keeps the LRPT channel and cuts the rest; it switches off on any other frequency, and it can be turned off with the *lrpt_filter* setting.
 
 **Before that: 1.32.2** – **the phone Radio screen was empty.** The phone layout lists its panels by name, but it left out the RECEIVER 2 panel, so the display and controls were squeezed to a few pixels. The phone layout now includes that panel, and the layout test checks the phone stylesheet as well.
 

@@ -25,6 +25,8 @@ TRACE_EVERY_S = 3          # the signal trace keeps a reading every few seconds.
 TRACE_MAX = 400            # ...and no more than this many
 MIN_SAMPLES = 25           # about 25 s of signal needed before a pass counts for learning
 REF_RANGE_KM = 1000.0      # SNR is scaled to this distance so a low pass and a high pass can be compared
+WORTH_EL = 45.0               # a pass that climbs this high is worth recording; lower ones usually give nothing
+
 BAND_HALF_HZ = {"lrpt": 60e3, "sstv": 8e3, "record": 8e3, "wefax": 8e3, "goes": 300e3, "metop": 300e3}
 
 
@@ -255,6 +257,7 @@ class PassLog:
                         "fill": r.get("fill"), "fill_good": r.get("fill_good"), "fill_n": r.get("fill_n"),
                         "merged_fill": (r.get("merged") or {}).get("fill"),
                         "rx_frames": r.get("rx_frames"), "rx": r.get("rx"), "freq_check": r.get("freq_check"),
+                        "lrpt_filter": r.get("lrpt_filter"), "worth": r.get("worth"),
                         "user_note": r.get("user_note")})
         return out
 
@@ -374,3 +377,14 @@ def iq_summary(path, fs=240000):
     except Exception:                                    # noqa: BLE001
         log.debug("iq_summary", exc_info=True)
         return None
+
+
+def pass_tags(max_el, freq_hz, filter_on):
+    """Two facts for the pass report: was the 137 MHz filter on for this pass, and was the pass worth recording."""
+    on_137 = freq_hz is not None and 136e6 <= float(freq_hz) <= 139e6
+    try:
+        el = float(max_el) if max_el is not None else None
+    except (TypeError, ValueError):
+        el = None
+    return {"lrpt_filter": bool(filter_on) and on_137,
+            "worth": el is not None and el >= WORTH_EL}

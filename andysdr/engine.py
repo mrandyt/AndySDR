@@ -718,6 +718,9 @@ class Radio:
             log.info("%s", freqcheck.sentence(fres))
             if fres["verdict"] in ("oscillator", "orbit"):
                 self._emit("event", {"level": "warn", "text": freqcheck.sentence(fres)})
+        elif fc is not None:
+            log.info("frequency check: no reading – %d usable readings, need %d", len(fc.rows), freqcheck.MIN_READINGS)
+        rec.update(passlog.pass_tags(job.get("max_el"), self._nominal_freq(job), self.s.get("lrpt_filter", True)))
         if rec.get("gain") is None and had_gain is not None:
             rec["gain"] = round(had_gain, 1)
         self.pass_images = 0
