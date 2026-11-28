@@ -130,7 +130,9 @@ class SignalClassifier:
     def __init__(self):
         self.reset()
 
-    def reset(self):
+    def reset(self, forget=False):
+        """Clear the buffers. A squelch gap keeps the settled mode (a control channel goes quiet between bursts);
+        a retune passes forget=True, because the next signal may be a different thing."""
         self.iq = []
         self.audio = []
         self.n = 0
@@ -138,7 +140,8 @@ class SignalClassifier:
         self.primed = False
         self.history = []       # recent kinds, for a stable decision
         self.last = None
-        self.settled = None     # the last result that was stable, kept while a digital kind is being checked
+        if forget or not hasattr(self, "settled"):
+            self.settled = None  # the last result that was stable, kept while a digital kind is being checked
 
     # ------------------------------------------------------------------
     def collect(self, out):

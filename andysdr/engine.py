@@ -396,7 +396,7 @@ class Radio:
 
     # ------------------------------------------------------------------ auto-identify
     def _auto_reset(self):
-        self.classifier.reset()
+        self.classifier.reset(forget=True)
         self.classifier.history.clear()
         self.auto_gen += 1
         self.sstv_watch = None

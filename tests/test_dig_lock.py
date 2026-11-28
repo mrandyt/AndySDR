@@ -49,5 +49,22 @@ for _ in range(3):
     out = c.decide(res("DMR"))
 check("DMR settles from cold", out["kind"] == "DMR" and out["stable"] is True, str(out))
 
+
+# 5. a squelch gap (the control channel goes quiet between bursts) must not forget the settled mode
+fails = 0
+c = SignalClassifier()
+for _ in range(4):
+    c.decide(res("P25 / DMR"))
+c.reset()                                    # squelch closed and reopened
+out = None
+for k in ["NXDN / dPMR", "P25 / DMR", "NXDN / dPMR", "NXDN / dPMR"]:
+    out = c.decide(res(k))
+check("the mode survives a squelch gap", out["kind"] == "P25 / DMR", str(out))
+
+# 6. a retune does forget it, so a new signal gets a fresh decision
+c.reset(forget=True)
+for _ in range(3):
+    out = c.decide(res("NXDN / dPMR"))
+check("a retune forgets the mode, so the new signal is taken as found", out["kind"] == "NXDN / dPMR", str(out))
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
