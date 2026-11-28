@@ -30,7 +30,9 @@ import math
 log = logging.getLogger("andysdr.freqcheck")
 
 SEARCH_HZ = 30000.0        # how far either side of where it should be to look: more than any plausible error
-MIN_SNR_DB = 6.0           # a reading weaker than this is not a measurement of anything
+MIN_SNR_DB = 2.0           # below this the channel is not standing above the noise at all
+CONTRAST = 1.5             # the fullest block must hold this many times the typical block across the whole spectrum
+                           # (noise alone gives about 1.15 here, a real carrier 2 dB down gives about 1.6)
 MIN_READINGS = 6           # ...and this many are needed before anything is concluded
 PPM_WORTH_SAYING = 2.0     # below this the correction is not worth making
 SPREAD_LIMIT_HZ = 900.0    # readings scattered more widely than this are not describing one steady offset
@@ -68,6 +70,14 @@ def carrier_offset(spec_db, center, fs, want_hz, half_bw, search_hz=SEARCH_HZ):
         if s > best_sum:
             best_sum, best_k = s, k
     if best_k is None or best_sum <= 0:
+        return None
+    # A real carrier stands out from the other places the block could sit; noise does not. Compare the fullest
+    # block with the typical one across the whole spectrum, instead of demanding an absolute SNR that weak
+    # passes never reach.
+    ks = np.arange(w, n - w)                           # every place a block could sit in the whole spectrum
+    sums = cum[ks + w + 1] - cum[ks - w]
+    typical = float(np.median(sums))
+    if typical <= 0 or best_sum < CONTRAST * typical:
         return None
 
     seg = p[best_k - w:best_k + w + 1]

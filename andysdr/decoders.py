@@ -33,6 +33,7 @@ from scipy import signal
 from .config import app_dir, data_dir
 from .iqbridge import IqBridge
 from . import aero as aero_mod
+from . import lrptfilter
 from .ft8 import Ft8Decoder, match_freq
 from .morse import MorseDecoder
 from .acars import AcarsDecoder
@@ -288,6 +289,7 @@ class DecoderManager:
         self.tetrapol_state = {}
         self.rec = None
         self.rec_path = None
+        self._lrpt_filter = lrptfilter.LrptFilter(240000)   # applied to 137 MHz Meteor passes only
         self.resample_state = None
         self.images_dir = os.path.join(data_dir(), "images")
         self.status = "off"
@@ -1231,6 +1233,25 @@ class DecoderManager:
                 time.sleep(10)
         threading.Thread(target=run, name="goes-images", daemon=True).start()
 
+    def _lrpt_iq(self, out):
+        """The 240 kS/s Meteor samples, through the software channel filter when the receiver is on 137 MHz.
+
+        Outside 136-139 MHz the samples pass through untouched, so other bands are never affected."""
+        iq = out["iq240"]
+        f = out.get("freq")
+        if f is None and self.freq_fn is not None:
+            try:
+                f = self.freq_fn()
+            except Exception:                    # noqa: BLE001
+                f = None
+        on_137 = f is not None and 136e6 <= float(f) <= 139e6
+        if not on_137 or not self.settings.get("lrpt_filter", True):
+            self._lrpt_filter.reset()
+            return iq
+        notch = self.settings.get("lrpt_notch_hz", 0) or None
+        self._lrpt_filter.configure(True, notch)
+        return self._lrpt_filter.process(iq)
+
     def feed(self, out):
         """Called by the radio engine for every 50 ms block."""
         a = self.active
@@ -1270,7 +1291,7 @@ class DecoderManager:
                 except queue.Full:
                     pass
             elif a == "lrpt" and self.rec is not None and out.get("iq240") is not None:
-                iq = out["iq240"]
+                iq = self._lrpt_iq(out)
                 inter = np.empty(len(iq) * 2, np.float32)
                 inter[0::2], inter[1::2] = iq.real, iq.imag
                 self.rec.writeframes(np.clip(inter * 16000, -32767, 32767).astype("<i2").tobytes())

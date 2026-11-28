@@ -647,7 +647,7 @@ class SatRx:
                 rx = self.rx
                 if not preview and rx is not None:
                     x240 = rx.stage1.process(rx.mixer.process(iq, self.freq - dev.center, fs))
-                    self.decoders.feed({"iq240": x240})
+                    self.decoders.feed({"iq240": x240, "freq": self.freq})
             except Exception:                        # noqa: BLE001
                 log.exception("second receiver block")
             self._push_live()

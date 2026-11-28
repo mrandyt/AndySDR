@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.32.2"
+VERSION = "1.32.3"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -53,6 +53,8 @@ DEFAULTS = {
     "satrx_gain_mode": "fixed",   # fixed | auto (learn the best)
     "satrx_bias": False,          # bias-T (powers an LNA through the coax)
     "satrx_ppm": 0,
+    "lrpt_filter": True,          # on 137 MHz Meteor passes only: keep the LRPT channel, cut the rest (see lrptfilter.py)
+    "lrpt_notch_hz": 0,           # optional: notch out one interferer, given as Hz from the carrier (0 = none)
     "gain_cal": {},               # the best RF gain found for each band and receiver (see gaincal)
     "start_with_windows": False,  # put AndySDR in Windows' sign-in start list so a restart cannot cost a pass
     "keep_iq": False,             # keep the raw Meteor IQ recording after SatDump has made the pictures (large files)
