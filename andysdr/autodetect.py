@@ -31,6 +31,10 @@ DTMF_LO, DTMF_HI = [697, 770, 852, 941], [1209, 1336, 1477, 1633]
 SETTLE_WINDOW = 8        # classifications (about 3 s) looked back over...
 SETTLE_MIN = 6           # ...once at least this many are in
 SETTLE_MAJORITY = 5      # a guess seen this often in the window is a real answer; fewer, with 3+ different guesses = unsettled
+# DMR, P25, NXDN and dPMR all look like 4FSK, and the symbol rate that tells them apart flips on a noisy carrier.
+# Once one of them has settled, another from this family must hold for this many results in a row to take over.
+DIG_FAMILY = {"DMR", "P25 / DMR", "Digital 4FSK", "dPMR", "NXDN / dPMR"}
+SWITCH_RUN = 4
 UNSETTLED = "Unidentified signal"
 UNSETTLED_LABEL = "Unidentified signal – try a decoder by hand"
 _LP_CH = signal.firwin(129, 8500, fs=FS)          # 12.5/25 kHz channel for FSK analysis
@@ -134,6 +138,7 @@ class SignalClassifier:
         self.primed = False
         self.history = []       # recent kinds, for a stable decision
         self.last = None
+        self.settled = None     # the last result that was stable, kept while a digital kind is being checked
 
     # ------------------------------------------------------------------
     def collect(self, out):
@@ -177,8 +182,15 @@ class SignalClassifier:
             if top < SETTLE_MAJORITY and len(set(self.history)) >= 3:
                 res = dict(res, kind=UNSETTLED, label=UNSETTLED_LABEL, decoder="", sub="auto", mode=None, conf=0.3)
                 stable = True
+        # Keep a settled digital mode: a different one from the same family must come up SWITCH_RUN times in a row.
+        if (stable and self.settled is not None and res["kind"] != self.settled["kind"]
+                and res["kind"] in DIG_FAMILY and self.settled["kind"] in DIG_FAMILY
+                and self.history[-SWITCH_RUN:] != [res["kind"]] * SWITCH_RUN):
+            res = dict(self.settled)
         res["stable"] = stable
         self.last = res
+        if stable:
+            self.settled = res
         return res
 
     # ------------------------------------------------------------------

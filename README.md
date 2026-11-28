@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.33.0** – **every satellite pass now records whether the 137 MHz filter was on, and whether it was worth recording.** Passes that climb to 45° or more are marked *worth it*, and each pass says if the filter was active, so you can compare pictures with it on and off. When the frequency check gives no reading, the log now says how many usable readings it had.
+**Latest: 1.33.1** – **the decoder no longer flips between DMR, P25, NXDN and dPMR on a steady carrier.** On 167.925 MHz the symbol rate read 4800 then 2400 baud from one second to the next, so the mode switched back and forth. Once a digital mode has settled, a different one from the same family now has to hold for four readings in a row before it takes over.
+
+**Before that: 1.33.0** – **every satellite pass now records whether the 137 MHz filter was on, and whether it was worth recording.** Passes that climb to 45° or more are marked *worth it*, and each pass says if the filter was active, so you can compare pictures with it on and off. When the frequency check gives no reading, the log now says how many usable readings it had.
 
 **Before that: 1.32.3** – **the frequency check now gets a reading on real Meteor passes, and the 137 MHz channel is filtered in software.** The check needed the carrier to stand 6 dB above the noise, and real passes sit near 0 dB, so it never reported. It now needs 2 dB and checks that the carrier stands clear of the noise across the spectrum, so it still stays quiet on noise alone. On 136–139 MHz passes the satellite samples now go through a software filter that keeps the LRPT channel and cuts the rest; it switches off on any other frequency, and it can be turned off with the *lrpt_filter* setting.
 
