@@ -159,6 +159,43 @@ class CallbackFnsT(C.Structure):
 # ------------------------------------------------------------------ constants
 HW = {1: "RSP1", 255: "RSP1A", 2: "RSP2", 3: "RSPduo", 4: "RSPdx", 6: "RSP1B", 7: "RSPdx-R2"}
 LNA_STATES = {1: 4, 255: 10, 6: 10, 2: 9, 3: 10, 4: 28, 7: 28}
+
+# RSP2 / RSP2 Pro LNA gain reduction in dB for each LNAstate, from the SDRplay API specification (v3.15).
+# The IF stage can only cover 20-59 dB, so a neighbouring LNA step can be offset by it: the total stays smooth.
+IF_GR_MIN, IF_GR_MAX = 20, 59
+
+
+def rsp2_lna_table(freq_hz, hi_z=False):
+    f = float(freq_hz or 0)
+    if f < 60e6 and hi_z:
+        return [0, 6, 12, 18, 37]
+    if f < 420e6:
+        return [0, 10, 15, 21, 24, 34, 39, 45, 64]
+    if f < 1000e6:
+        return [0, 7, 10, 17, 22, 41]
+    return [0, 5, 21, 15, 15, 34]
+
+
+def rsp2_gain_split(p, freq_hz, hi_z=False):
+    """The knob position p (0..1, 1 = most gain) -> (LNA state, IF gain reduction dB, total gain reduction dB).
+
+    The total gain reduction falls smoothly as the knob rises. For each total, the LNA state is chosen so the IF
+    stage sits in the middle of its range, which means a state change never makes a jump in the gain."""
+    p = min(1.0, max(0.0, float(p)))
+    table = rsp2_lna_table(freq_hz, hi_z)
+    total = IF_GR_MIN + (1.0 - p) * 100.0            # 20 dB at full knob, 120 dB at the bottom of the knob
+    best = None
+    for state, lna in enumerate(table):
+        g = total - lna
+        if IF_GR_MIN <= g <= IF_GR_MAX:
+            if best is None or abs(g - 39.5) < abs(best[1] - 39.5):
+                best = (state, g)
+    if best is None:                                  # beyond what this band can reach: take the nearest end
+        state = len(table) - 1 if total > IF_GR_MAX + table[-1] else 0
+        g = IF_GR_MIN if state == 0 else IF_GR_MAX
+        best = (state, g)
+    state, g = best
+    return state, int(round(g)), int(round(g + table[state]))
 TUNER_A = 1
 AGC_DISABLE, AGC_50HZ = 0, 2
 IF_ZERO = 0
@@ -551,6 +588,11 @@ class SdrplayDevice(BaseDevice):
 
     def _apply_gain_values(self, rx):
         p = min(1.0, max(0.0, (self.gain or 0) / 100.0))
+        if self.hw == 2:                              # RSP2 / RSP2 Pro: smooth across the LNA steps
+            state, g, _total = rsp2_gain_split(p, self.center or 0, self.antenna == "Hi-Z")
+            rx.tunerParams.gain.gRdB = int(g)
+            rx.tunerParams.gain.LNAstate = int(state)
+            return
         lna_max = self._lna_max()
         # top half of the knob trims IF gain, bottom half adds LNA attenuation
         rx.tunerParams.gain.gRdB = int(round(20 + (1 - p) * 39))

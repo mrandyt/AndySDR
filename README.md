@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.33.2** – **the DMR / P25 / NXDN lock now survives squelch gaps.** 1.33.1 held the mode only while the squelch was open; each time the channel went quiet between bursts it forgot the mode and flipped again. The mode now stays put across those gaps, and is only forgotten when you retune.
+**Latest: 1.33.3** – **RF gain no longer jumps to full at about 32%.** On an RSP2 the knob switched the front-end (LNA) step at one point, and that step changed the gain by about 11 dB in one tick. The knob now moves the total gain smoothly, by about 1 dB per step, using the RSP2 table from the SDRplay API. Other receivers keep the old mapping for now.
+
+**Before that: 1.33.2** – **the DMR / P25 / NXDN lock now survives squelch gaps.** 1.33.1 held the mode only while the squelch was open; each time the channel went quiet between bursts it forgot the mode and flipped again. The mode now stays put across those gaps, and is only forgotten when you retune.
 
 **Before that: 1.33.1** – **the decoder no longer flips between DMR, P25, NXDN and dPMR on a steady carrier.** On 167.925 MHz the symbol rate read 4800 then 2400 baud from one second to the next, so the mode switched back and forth. Once a digital mode has settled, a different one from the same family now has to hold for four readings in a row before it takes over.
 
