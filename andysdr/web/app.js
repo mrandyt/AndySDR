@@ -1692,7 +1692,7 @@ function acarsRow(m, isNew) {
 function acarsChips(m) {
   const d = m.dec || {};
   const out = [];
-  if (d.lat != null) out.push(`<span class="ac-chip pos" title="Position reported in this message">📍 ${fmtLatLon(d.lat, d.lon)}</span>`);
+  if (d.lat != null) out.push(`<span class="ac-chip pos" title="Position reported in this message: ${fmtLatLon(d.lat, d.lon)}">📍 ${esc(d.where || fmtLatLon(d.lat, d.lon))}</span>`);
   if (d.from) out.push(`<span class="ac-chip" title="Where the flight is going">${esc(d.from)} → ${esc(d.to)}</span>`);
   (d.waypoints || []).slice(0, 3).forEach(([n, t]) =>
     out.push(`<span class="ac-chip wpt" title="Navigation point named in this message">${esc(n)}${t ? " " + esc(t) : ""}</span>`));
@@ -1781,7 +1781,7 @@ function acarsReadHtml(m) {
   const d = m.dec || {}, bits = [];
   if (d.lat != null) {
     const map = `https://www.openstreetmap.org/?mlat=${d.lat}&mlon=${d.lon}#map=8/${d.lat}/${d.lon}`;
-    bits.push(`<span>Position</span><span><b>${fmtLatLon(d.lat, d.lon)}</b> <a href="${map}" target="_blank" rel="noopener">show on a map</a></span>`);
+    bits.push(`<span>Position</span><span><b>${esc(d.where || fmtLatLon(d.lat, d.lon))}</b>${d.where ? ` <span class="muted">(${fmtLatLon(d.lat, d.lon)})</span>` : ""} <a href="${map}" target="_blank" rel="noopener">show on a map</a></span>`);
   }
   if (d.from) bits.push(`<span>Flying</span><span><b>${esc(d.from)}</b> to <b>${esc(d.to)}</b></span>`);
   if (d.waypoints && d.waypoints.length)

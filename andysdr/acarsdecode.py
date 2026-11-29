@@ -203,6 +203,13 @@ def decode(text, near=None, not_apt=frozenset()):
     p = position(text, near=near)
     if p:
         out["lat"], out["lon"], out["pos_how"] = p["lat"], p["lon"], p["how"]
+        try:
+            from . import places
+            w = places.describe(p["lat"], p["lon"], near)
+            if w:
+                out["where"] = w                 # 'near Chester · 52 mi NW of you' - shown instead of the raw coordinates
+        except Exception:
+            pass
     w = waypoints(text)
     if w:
         out["waypoints"] = [list(x) for x in w]
