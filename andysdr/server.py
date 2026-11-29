@@ -25,6 +25,7 @@ import urllib.parse
 from . import acarsinfo, autostart, capturemeta
 from .alerts import Alerts, KINDS as ALERT_KINDS, clean_watch_list
 from . import ntfy
+from . import bmapi
 from . import diagnose
 from . import repeaters
 from .dsp import BANDWIDTHS
@@ -200,6 +201,7 @@ class Server:
         self.updater = Updater(settings, self._from_radio, shutdown=radio.stop)
         self.alerts = Alerts(settings, on_add=self._alert_added)
         self.ntfy = ntfy.Ntfy(settings)
+        self.bmapi = bmapi.BmApi(settings)
         self._last_check = None
 
     # ---------------------------------------------------------------- radio -> clients
@@ -523,7 +525,9 @@ class Server:
                                                  "update_check", "update_auto_download", "hidden_buttons", "tidy_min_fill",
                                                  "alert_pager", "alert_emergency", "alert_priority", "alert_capture", "alert_watch", "alert_pass",
                                                  "watch_list", "dmr_db_auto", "start_with_windows",
-                                                 "ntfy_enabled", "ntfy_topic", "ntfy_server")},
+                                                 "ntfy_enabled", "ntfy_topic", "ntfy_server",
+                                                 "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id")}
+                         | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
             "server": {"addresses": lan_addresses(), "port": self.s["server_port"],
@@ -811,10 +815,19 @@ class Server:
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
                            "ntfy_enabled": bool, "ntfy_topic": ntfy.clean_topic, "ntfy_server": ntfy.clean_server,
+                           "bm_host": lambda v: re.sub(r"[^A-Za-z0-9.:-]", "", str(v))[:100] or "51.68.220.36",
+                           "bm_port": lambda v: max(1, min(65535, int(float(v)))),
+                           "bm_id": lambda v: re.sub(r"\D", "", str(v))[:9],
+                           "bm_callsign": lambda v: re.sub(r"[^A-Za-z0-9]", "", str(v)).upper()[:8],
+                           "bm_password": lambda v: str(v)[:64],
+                           "bm_api_key": lambda v: str(v).strip()[:2000],
+                           "bm_device_id": lambda v: re.sub(r"\D", "", str(v))[:9],
                            "dmr_db_auto": bool, "start_with_windows": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
                 for k, v in m.get("values", {}).items():
                     if k in allowed:
                         if k == "password" and (not self._is_local(c.peer) or len(str(v)) < 4):
+                            continue
+                        if k in ("bm_password", "bm_api_key") and not self._is_local(c.peer):
                             continue
                         self.s[k] = allowed[k](v)
                 if self.s.get("ntfy_enabled") and not ntfy.clean_topic(self.s.get("ntfy_topic")):
@@ -948,6 +961,24 @@ class Server:
                         r.store_repeaters(int(m.get("bank") or 0), chans, replace=True, bank_name="NEAR REPEATERS", scan=True)
                     else:
                         r.store_repeaters(int(m.get("bank") or 0), chans)
+            elif cmd == "bm_tg":
+                # BrandMeister static talkgroups: list / add / remove (runs off the event loop - it is a web call)
+                act = m.get("action", "list")
+
+                def work():
+                    if act == "add":
+                        self.bmapi.add(int(m["tg"]), m.get("slot", 0))
+                    elif act == "remove":
+                        self.bmapi.remove(int(m["tg"]), m.get("slot", 0))
+                    return self.bmapi.profile()
+                try:
+                    prof = await asyncio.get_running_loop().run_in_executor(None, work)
+                    self._broadcast("bm_tg", prof)
+                    if act != "list":
+                        self._reply(c, "event", {"level": "info", "text": ("Added" if act == "add" else "Removed") +
+                                                 f" TG {m['tg']} - BrandMeister applies it within a minute"})
+                except (bmapi.BmApiError, ValueError, KeyError) as e:
+                    self._reply(c, "bm_tg", {"error": str(e) or "That did not work"})
             elif cmd == "rep_refresh":
                 started = r.repeaters.refresh()
                 self._reply(c, "event", {"level": "info", "text": "Downloading the UK repeater list ..." if started

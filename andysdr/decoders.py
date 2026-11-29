@@ -61,7 +61,8 @@ DSD_MODES = {
     "nxdn48": ["-fi"], "nxdn96": ["-fn"], "dpmr": ["-fm"], "ysf": ["-fy"], "m17": ["-fz"],
     "provoice": ["-fp"], "x2tdma": ["-fx"],
     "dstar": ["-fd"],                                   # D-STAR voice
-    "dmr_inv": ["-fs", "-xr"], "dpmr_inv": ["-fm", "-xd"],   # inverted-polarity DMR / dPMR (some radios and RTL dongles)
+    "dmr_inv": ["-fs", "-xr"], "dpmr_inv": ["-fm", "-xd"],
+    "bm": ["-fs"],                                      # BrandMeister over the internet (andysdr.netdmr): no radio needed   # inverted-polarity DMR / dPMR (some radios and RTL dongles)
 }
 
 # Trunk following. These sub-modes add DSD-FME's -T, which makes it read the control channel and chase each call
@@ -318,6 +319,7 @@ class DecoderManager:
         self._watch_stop = True
         self.adsb = None           # set by the radio: the ADS-B engine (takes IQ, not audio)
         self.rigctl = None         # set by the radio: the tuning server a trunking decoder drives
+        self.netdmr = None         # BrandMeister listener while the "bm" sub-mode is on
         self.meshsdr = None        # set by the radio: the SDR-only MeshCore receiver (takes IQ)
         self.ism = None            # set by the radio: the ISM sensor table (IsmSensors) that rtl_433's output fills
 
@@ -481,6 +483,12 @@ class DecoderManager:
                         self.log(TRUNK_NAMES.get(sub, "Trunked") + ": following calls from the control channel. "
                                  "Leave the radio on the control channel; AndySDR retunes itself for each call.")
                 self._launch_dsd(sub, first)
+                if sub == "bm":
+                    from .netdmr import NetDmr
+                    self.netdmr = NetDmr(self.settings, self.tcp.send, self._bm_status)
+                    self.netdmr.start()
+                    self.log("BrandMeister: listening over the internet (receive only). The radio's own audio is not "
+                             "used while this is on.")
                 if sub == "auto":
                     threading.Thread(target=self._dsd_cycle, args=(self.dsd_gen,), name="dsd-cycle", daemon=True).start()
             elif dec_id in ("pager", "data"):
@@ -895,6 +903,20 @@ class DecoderManager:
             flags += ["-G", groups]
         return flags
 
+    def _bm_status(self, st):
+        """Connection changes from the BrandMeister listener: shown in the decoder log, and to the screens."""
+        msg = {"connecting": "BrandMeister: connecting ...", "connected": "BrandMeister: connected - waiting for calls on "
+               "your static talkgroups", "off": "BrandMeister: disconnected"}.get(st["state"], "")
+        if st.get("error"):
+            msg = "BrandMeister: " + st["error"]
+        if msg and msg != getattr(self, "_bm_last", ""):
+            self._bm_last = msg
+            self.log(msg)
+        try:
+            self.emit("bm_status", st)
+        except Exception:     # noqa: BLE001
+            swallowed(log, "decoders:bm_status")
+
     def trunk_file(self, name):
         """The path of a trunking list, if it exists and has more than its heading line in it."""
         try:
@@ -1056,6 +1078,9 @@ class DecoderManager:
             except queue.Full:
                 pass
             self.feed_q = None
+        if self.netdmr is not None:
+            self.netdmr.stop()
+            self.netdmr = None
         if self.proc:
             try:
                 if self.proc.stdin:
@@ -1273,7 +1298,7 @@ class DecoderManager:
                 self.sonde.process(out["disc"])
             elif a == "vdl2" and self.vdl2 and out.get("iq48") is not None:
                 self.vdl2.process(out["iq48"])
-            elif a == "dsd" and self.tcp:
+            elif a == "dsd" and self.tcp and self.netdmr is None:
                 d = out["disc"]
                 if self.settings.get("dsd_dc_remove", True) and getattr(self, "dsd_cond", None):
                     d = self.dsd_cond.process(d, bool(out.get("squelch_open", True)))

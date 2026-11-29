@@ -327,7 +327,7 @@
         <option value="nxdn48">NXDN 4800</option><option value="nxdn96">NXDN 9600</option>
         <option value="dpmr">dPMR</option><option value="ysf">YSF / C4FM</option>
         <option value="m17">M17</option><option value="dstar">D-STAR</option>
-        <option value="dmr_inv">DMR (inverted)</option><option value="dpmr_inv">dPMR (inverted)</option><option value="provoice">ProVoice</option><option value="x2tdma">X2-TDMA</option>
+        <option value="bm">DMR – BrandMeister over the internet (no radio)</option><option value="dmr_inv">DMR (inverted)</option><option value="dpmr_inv">dPMR (inverted)</option><option value="provoice">ProVoice</option><option value="x2tdma">X2-TDMA</option>
         <optgroup label="Trunked – follows each call onto its own channel">
           <option value="dmr_trunk">DMR trunked (Tier III / Capacity+ / Connect+)</option>
           <option value="p25_trunk">P25 trunked</option>
@@ -951,6 +951,34 @@
     <section class="set-cat" data-cat="decoders" data-icon="📡" data-title="Decoders" data-sub="Automatic signal recognition, decoder programs and callsign names.">
       <h2 class="set-h">📡 Decoders</h2><p class="set-sub">Automatic signal recognition, decoder programs and callsign names.</p>
       <div class="set-grid">
+        <div class="card" data-help="brandmeister" data-find="brandmeister bm dmr network internet hotspot talkgroup listen mmdvm bluedv">
+          <h3>🌐 BrandMeister over the internet</h3>
+          <p class="small muted">Listen to DMR talkgroups with no radio and no hotspot. AndySDR logs in like a hotspot but <b>never transmits</b>. You hear the talkgroups you set as <b>static</b> for this ID in BrandMeister SelfCare. Then pick the decoder sub-mode <b>DMR – BrandMeister over the internet</b>.</p>
+          <div class="row wrapline">
+            <label class="small">DMR ID + 2 digits <input class="inp" id="bmId" inputmode="numeric" style="width:9em" placeholder="234567801"></label>
+            <label class="small">Callsign <input class="inp" id="bmCall" style="width:7em" placeholder="M7FEP"></label>
+          </div>
+          <div class="row wrapline">
+            <label class="small">Hotspot security password <input class="inp" id="bmPass" type="password" style="width:11em" placeholder="unchanged" autocomplete="off"></label>
+            <label class="small">Server <input class="inp" id="bmHost" style="width:9em" placeholder="51.68.220.36"></label>
+            <label class="small">Port <input class="inp" id="bmPort" inputmode="numeric" style="width:5em" placeholder="62031"></label>
+          </div>
+          <div class="row wrapline"><button class="btn" id="bmSave">Save</button><button class="btn" id="bmGo">▶ Listen now</button><span class="small" id="bmStat"></span></div>
+          <h4 style="margin:14px 0 4px">Static talkgroups</h4>
+          <p class="small muted">Change which talkgroups BrandMeister sends to a hotspot (BlueDV, Pi-Star or this listener) without opening the BrandMeister website. Make an <b>API key</b> once in SelfCare (your profile, then API keys) and paste it here. It stays on this PC.</p>
+          <div class="row wrapline">
+            <label class="small">Hotspot ID <input class="inp" id="bmDev" inputmode="numeric" style="width:9em" placeholder="as in SelfCare"></label>
+            <label class="small">API key <input class="inp" id="bmKey" type="password" style="width:12em" placeholder="not set yet" autocomplete="off"></label>
+            <button class="btn" id="bmKeySave">Save</button>
+          </div>
+          <div class="row wrapline">
+            <label class="small">Talkgroup <input class="inp" id="bmTgNew" inputmode="numeric" style="width:7em" placeholder="2350"></label>
+            <select id="bmTgPick" title="Common UK talkgroups"><option value="">Common…</option><option value="2350">2350 UK calling</option><option value="2351">2351 UK chat 1</option><option value="2352">2352 UK chat 2</option><option value="23575">23575 Shropshire (Salop)</option><option value="91">91 Worldwide (busy)</option><option value="92">92 Europe</option><option value="9990">9990 Parrot (echo test)</option></select>
+            <button class="btn" id="bmTgAdd">＋ Add</button><button class="btn" id="bmTgLoad">↻ Refresh</button>
+          </div>
+          <div class="small" id="bmTgList">Not loaded yet.</div>
+          <p class="small muted">The password is the <b>Hotspot Security</b> one from BrandMeister SelfCare, not your SelfCare login. It is kept on this PC only. Use your DMR ID with two extra digits (e.g. 01) so it does not clash with a real hotspot of yours. Server 51.68.220.36 is BrandMeister UK (2341).</p>
+        </div>
         <div class="card" data-find="auto identify detect decoder switch mode automatically">
           <h3>Automatic recognition</h3>
           <label><input type="checkbox" id="autoId2" checked> <b>Auto-identify signals</b></label>
