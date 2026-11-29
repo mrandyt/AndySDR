@@ -31,6 +31,7 @@ import threading
 import time
 
 log = logging.getLogger("andysdr.rigctl")
+from .quietlog import swallowed  # noqa: E402
 
 PORT = 4532                 # what rigctld uses, and what DSD-FME's -U expects
 MAX_CLIENTS = 4
@@ -113,7 +114,7 @@ class RigctlServer:
             try:
                 self.log_cb(text)
             except Exception:                   # noqa: BLE001
-                pass
+                swallowed(log, "rigctl:116")
 
     def _accept(self):
         while self.alive:

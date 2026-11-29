@@ -20,6 +20,7 @@ import numpy as np
 from scipy import signal
 
 log = logging.getLogger("andysdr.iqbridge")
+from .quietlog import swallowed  # noqa: E402
 
 
 class IqBridge:
@@ -133,7 +134,7 @@ class IqBridge:
             try:
                 self.tap(iq)
             except Exception:  # noqa: BLE001 - a broken observer must never stop the data
-                pass
+                swallowed(log, "iqbridge:136")
         if self.agc_target and len(iq):
             rms = float(np.sqrt(np.mean(np.abs(iq) ** 2))) + 1e-9
             # follow the noise floor slowly; a burst of signal may only nudge it up a little

@@ -75,7 +75,6 @@ class TetraDemod:
 
         # append to the history buffer
         self.ybuf = np.concatenate([self.ybuf, y])
-        start_global = self.base
         # clock-tone (Oerder-Meyr style) over this block, kept continuous through the global index
         g = np.arange(len(y)) + (self.base + len(self.ybuf) - len(y))
         e = np.abs(y) ** 2

@@ -26,6 +26,7 @@ import urllib.request
 from .config import VERSION, data_dir
 
 log = logging.getLogger("andysdr.dmrdb")
+from .quietlog import swallowed  # noqa: E402
 
 USER_URLS = ("https://database.radioid.net/static/user.csv",
              "https://www.radioid.net/static/user.csv")
@@ -248,7 +249,7 @@ class DmrDb:
         try:
             self.emit("dmrdb", self.status())
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "dmrdb:251")
 
     def _auto(self):
         v = self.s.get("dmr_db_auto", True)

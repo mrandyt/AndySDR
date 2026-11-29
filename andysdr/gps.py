@@ -8,6 +8,7 @@ import threading
 import time
 
 log = logging.getLogger("andysdr.gps")
+from .quietlog import swallowed  # noqa: E402
 
 BAUDS = (9600, 4800, 38400, 115200)
 MOVE_M = 100.0          # only re-apply the position when the unit has moved this far (metres)
@@ -257,7 +258,7 @@ class GpsLink:
                     try:
                         ser.close()
                     except Exception:  # noqa: BLE001
-                        pass
+                        swallowed(log, "gps:260")
                     ser = None
                 if found and ser is not None:
                     self.state.update(status="no_fix", error="")
@@ -269,7 +270,7 @@ class GpsLink:
                         try:
                             ser.close()
                         except Exception:  # noqa: BLE001
-                            pass
+                            swallowed(log, "gps:272")
                         ser = None
                         wait = self._hours() * 3600.0
                         self.next_check = time.time() + wait
@@ -290,7 +291,7 @@ class GpsLink:
                     try:
                         ser.close()
                     except Exception:  # noqa: BLE001
-                        pass
+                        swallowed(log, "gps:293")
             self.stop_ev.wait(backoff)
 
     def _read_loop(self, ser):

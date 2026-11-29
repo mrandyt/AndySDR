@@ -18,6 +18,7 @@ import time
 import numpy as np
 
 log = logging.getLogger("andysdr.devices")
+from .quietlog import swallowed  # noqa: E402
 
 # --------------------------------------------------------------------------------------
 # SoapySDR discovery (bundled with the exe, radioconda, or PothosSDR)
@@ -152,7 +153,7 @@ class SoapyDevice(BaseDevice):
                 if not self.args.get("serial") or full.get("serial") == self.args.get("serial"):
                     tries.insert(1, full)
         except Exception:
-            pass
+            swallowed(log, "devices:155")
         err = None
         seen = []
         for a in tries:
@@ -173,7 +174,7 @@ class SoapyDevice(BaseDevice):
         try:
             self.dev.setBandwidth(S.SOAPY_SDR_RX, 0, self.sample_rate * 0.8)
         except Exception:
-            pass
+            swallowed(log, "devices:176")
         self.dev.setFrequency(S.SOAPY_SDR_RX, 0, self.center)
         self.set_agc(self.agc)
         self.set_gain(self.gain)
@@ -188,11 +189,11 @@ class SoapyDevice(BaseDevice):
                 self.dev.deactivateStream(self.stream)
                 self.dev.closeStream(self.stream)
             except Exception:
-                pass
+                swallowed(log, "devices:191")
             try:
                 S.Device.unmake(self.dev)
             except Exception:
-                pass
+                swallowed(log, "devices:195")
         self.dev = None
 
     def read(self, n):
@@ -225,11 +226,11 @@ class SoapyDevice(BaseDevice):
             lna_max = int(r.maximum())
             self.dev.setGain(S.SOAPY_SDR_RX, 0, "RFGR", round((1 - p) * lna_max))
         except Exception:
-            pass
+            swallowed(log, "devices:228")
         try:
             self.dev.setGain(S.SOAPY_SDR_RX, 0, "IFGR", 59 - p * (59 - 20))
         except Exception:
-            pass
+            swallowed(log, "devices:232")
 
     def set_gain(self, g):
         self.gain = g
@@ -248,7 +249,7 @@ class SoapyDevice(BaseDevice):
             try:
                 self.dev.setGainMode(S.SOAPY_SDR_RX, 0, bool(on))
             except Exception:
-                pass
+                swallowed(log, "devices:251")
             if not on:
                 self.set_gain(self.gain)
 
@@ -257,7 +258,7 @@ class SoapyDevice(BaseDevice):
             try:
                 self.dev.setFrequencyCorrection(soapy().SOAPY_SDR_RX, 0, float(ppm))
             except Exception:
-                pass
+                swallowed(log, "devices:260")
 
     def set_antenna(self, name):
         if self.dev and name:
@@ -318,7 +319,7 @@ class SoapyDevice(BaseDevice):
                             "value": val, "options": list(a.options or []),
                             "description": a.description})
         except Exception:
-            pass
+            swallowed(log, "devices:321")
         return out
 
     def write_setting(self, key, value):
@@ -456,7 +457,7 @@ class RtlNativeDevice(BaseDevice):
             try:
                 rtl_lib().rtlsdr_close(self.dev)
             except Exception:
-                pass
+                swallowed(log, "devices:459")
         self.dev = None
 
     # ---- continuous reading ------------------------------------------------------------------------------------
@@ -506,7 +507,7 @@ class RtlNativeDevice(BaseDevice):
                         self._dropped += len(old)
                 self._have.set()
             except Exception:                               # noqa: BLE001 - never let an error escape into the C code
-                pass
+                swallowed(log, "devices:509")
         self._cb = cb_type(on_data)                         # kept on self so it is not garbage collected while it runs
         handle = self.dev
 
@@ -529,7 +530,7 @@ class RtlNativeDevice(BaseDevice):
             try:
                 rtl_lib().rtlsdr_cancel_async(self.dev)
             except Exception:                               # noqa: BLE001
-                pass
+                swallowed(log, "devices:532")
         thr.join(3.0)
 
     def stream_info(self):

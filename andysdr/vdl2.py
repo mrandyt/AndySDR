@@ -159,7 +159,6 @@ def rs_decode(cw, erasures=()):
     omega = _poly_mul(s, psi)[:NROOTS]
     dpsi = [psi[i] if i % 2 == 1 else 0 for i in range(1, len(psi))]     # formal derivative (char 2)
     for p in locs:
-        x = _EXP[(n - 1 - p) % 255]
         x_inv = _EXP[(-(n - 1 - p)) % 255]
         den = _poly_eval(dpsi, x_inv)
         if den == 0:

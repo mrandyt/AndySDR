@@ -260,7 +260,6 @@ class LoraDemod:
             peaks[w] = sp[k] / (np.sqrt(np.mean(sp ** 2)) + 1e-12)
         thr = 4.6
         out = []
-        ph = 0
         w = 0
         while w < nwin:
             if peaks[w] < thr:

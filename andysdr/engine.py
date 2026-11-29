@@ -31,6 +31,7 @@ from . import framesnr, freqcheck, gaincal, passlog, rigctl
 from .sstv import SstvDecoder
 
 log = logging.getLogger("andysdr.engine")
+from .quietlog import swallowed  # noqa: E402
 
 SPEC_MIN_DB, SPEC_MAX_DB = -130.0, -10.0
 AG_HIGH_DB = -45.0       # auto RF gain: a signal stronger than this (in the channel, dB from full scale) is eased down
@@ -222,20 +223,20 @@ class Radio:
         try:
             self.dmrdb.stop()
         except Exception:
-            pass
+            swallowed(log, "engine:225")
         try:
             self.gps.stop()
         except Exception:
-            pass
+            swallowed(log, "engine:229")
         self.scheduler.stop()
         try:
             self.satrx.shutdown()
         except Exception:
-            pass
+            swallowed(log, "engine:234")
         try:
             self.mesh.stop()
         except Exception:
-            pass
+            swallowed(log, "engine:238")
         self.running = False
         if self.thread:
             self.thread.join(timeout=3)
@@ -249,7 +250,7 @@ class Radio:
             try:
                 self.dev.close()
             except Exception:
-                pass
+                swallowed(log, "engine:252")
         self.s["frequency"] = self.freq
         self.s["mode"] = self.mode
         self.s.save()
@@ -265,7 +266,7 @@ class Radio:
             try:
                 self.dev.close()
             except Exception:
-                pass
+                swallowed(log, "engine:268")
             self.dev = None
         if not self.dev_list:
             self.refresh_devices()
@@ -946,7 +947,7 @@ class Radio:
             try:
                 self.dev.set_gain(float(g["was"]))        # put the knob back where it was
             except Exception:                             # noqa: BLE001
-                pass
+                swallowed(log, "engine:949")
         if g:
             self._emit("gaincal", {"running": False, "why": why})
             self._push_state(True)
@@ -1912,7 +1913,7 @@ class Radio:
                 try:
                     self._open_device(self.dev.key)
                 except Exception:
-                    pass
+                    swallowed(log, "engine:1915")
                 pending = np.zeros(0, np.complex64)
                 continue
             pending = np.concatenate((pending, x)) if len(pending) else x

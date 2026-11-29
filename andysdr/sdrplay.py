@@ -19,6 +19,7 @@ import numpy as np
 from .devices import BaseDevice
 
 log = logging.getLogger("andysdr.sdrplay")
+from .quietlog import swallowed  # noqa: E402
 
 # ------------------------------------------------------------------ structures (API 3.15)
 c_enum = C.c_int
@@ -298,7 +299,7 @@ def _last_error(lib, dev=None):
             i = e.contents
             return f"{i.message.decode(errors='ignore')} [{i.function.decode(errors='ignore')}:{i.line}]"
     except Exception:
-        pass
+        swallowed(log, "sdrplay:301")
     return ""
 
 
@@ -377,7 +378,7 @@ def enumerate_rsp():
         try:
             _api_close()
         except Exception:
-            pass
+            swallowed(log, "sdrplay:380")
     return out
 
 
@@ -407,7 +408,7 @@ class SdrplayDevice(BaseDevice):
         except queue.Full:
             pass
         except Exception:
-            pass
+            swallowed(log, "sdrplay:410")
 
     def _event(self, event_id, tuner, params, ctx):
         if event_id == 1 and self.devT is not None:   # power overload change – must acknowledge
@@ -415,7 +416,7 @@ class SdrplayDevice(BaseDevice):
             try:
                 _lib.sdrplay_api_Update(self.devT.dev, TUNER_A, UPD_OVERLOAD_ACK, 0)
             except Exception:
-                pass
+                swallowed(log, "sdrplay:418")
 
     # ----- lifecycle
     def open(self):
@@ -434,7 +435,7 @@ class SdrplayDevice(BaseDevice):
                     f = getattr(lib, fn)
                     f(self.devT.dev) if fn == "sdrplay_api_Uninit" else f(C.byref(self.devT))
                 except Exception:
-                    pass
+                    swallowed(log, "sdrplay:437")
         self.devT = None
         self.params = None
         _api_close()
@@ -494,7 +495,7 @@ class SdrplayDevice(BaseDevice):
                 try:
                     lib.sdrplay_api_Uninit(self.devT.dev)
                 except Exception:
-                    pass
+                    swallowed(log, "sdrplay:497")
                 time.sleep(0.6)
         if err is not None:
             raise RuntimeError(f"{err}. The RSP did not start - close other SDRplay programs, restart the "
@@ -509,11 +510,11 @@ class SdrplayDevice(BaseDevice):
             try:
                 lib.sdrplay_api_Uninit(self.devT.dev)
             except Exception:
-                pass
+                swallowed(log, "sdrplay:512")
             try:
                 lib.sdrplay_api_ReleaseDevice(C.byref(self.devT))
             except Exception:
-                pass
+                swallowed(log, "sdrplay:516")
             _api_close()
         self.devT = None
         self.params = None

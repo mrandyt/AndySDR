@@ -20,6 +20,7 @@ from .decoders import DecoderManager
 from .dsp import Receiver, Spectrum
 
 log = logging.getLogger("andysdr.satrx")
+from .quietlog import swallowed  # noqa: E402
 
 BLOCK_SECONDS = 0.05
 SAMPLE_RATE = 1200000            # a whole multiple of 240 kS/s, and easy on a USB hub
@@ -190,7 +191,7 @@ class SatRx:
             try:
                 self.recent_images = ([payload["file"]] + [f for f in self.recent_images if f != payload["file"]])[:8]
             except Exception:                        # noqa: BLE001
-                pass
+                swallowed(log, "satrx:193")
         self.radio._emit(kind, payload)
 
     def _event(self, level, text):
@@ -233,7 +234,7 @@ class SatRx:
                 try:
                     dev.close()
                 except Exception:                    # noqa: BLE001
-                    pass
+                    swallowed(log, "satrx:236")
                 self.last_error = f"could not open {dev.label}: {e}"
                 self.fail_until = time.time() + RETRY_AFTER_FAIL
                 self._event("warn", f"Second receiver {self.last_error} - the main radio will take the pass")
@@ -325,7 +326,7 @@ class SatRx:
                 try:
                     dev.close()
                 except Exception:                    # noqa: BLE001
-                    pass
+                    swallowed(log, "satrx:328")
                 self.last_error = f"could not open {dev.label}: {e}"
                 return False, self.last_error
             self.last_error = ""
@@ -383,7 +384,7 @@ class SatRx:
             try:
                 self.set_gain(g["was"])
             except Exception:                        # noqa: BLE001
-                pass
+                swallowed(log, "satrx:386")
             self.radio._emit("satgaincal", {"running": False, "why": why})
             self.stop_preview()
 
@@ -501,7 +502,7 @@ class SatRx:
                     self.dev.async_read = False      # the next user of this dongle object starts from the plain reader
                     self.dev.close()
                 except Exception:                    # noqa: BLE001
-                    pass
+                    swallowed(log, "satrx:504")
                 self.dev = None
             self.rx = None
             self.snr = None
@@ -562,7 +563,7 @@ class SatRx:
         try:
             self.radio.scheduler._emit()
         except Exception:                            # noqa: BLE001
-            pass
+            swallowed(log, "satrx:565")
 
     # ------------------------------------------------------------------ the sample loop
     def _run(self, gen):
@@ -575,7 +576,7 @@ class SatRx:
             block = int(fs * BLOCK_SECONDS)
             try:
                 x = dev.read(block - len(pending))
-            except Exception as e:                   # noqa: BLE001
+            except Exception:                        # noqa: BLE001
                 log.exception("second receiver read")
                 x = np.zeros(0, np.complex64)
                 time.sleep(0.2)
@@ -681,7 +682,7 @@ class SatRx:
         try:
             self.radio._emit("satrx_live", self.live())
         except Exception:                            # noqa: BLE001
-            pass
+            swallowed(log, "satrx:684")
     def status(self):
         c = self.cfg()
         cands = self.candidates()

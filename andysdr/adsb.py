@@ -30,6 +30,7 @@ from .aircraftinfo import AircraftInfo
 from .config import data_dir
 
 log = logging.getLogger("andysdr.adsb")
+from .quietlog import swallowed  # noqa: E402
 
 ADSB_FREQ = 1090000000
 RATE = 2000000                 # Hz – the amplitude stream the demodulator works on
@@ -525,7 +526,7 @@ class Tracker:
                 try:
                     fn(kind, data, a, now)
                 except Exception:
-                    pass
+                    swallowed(log, "adsb:528")
 
     def _adsb(self, a, m, now):
         tc = m[4] >> 3

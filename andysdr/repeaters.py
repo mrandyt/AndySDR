@@ -21,6 +21,7 @@ import urllib.request
 from .config import VERSION, data_dir
 
 log = logging.getLogger("andysdr.repeaters")
+from .quietlog import swallowed  # noqa: E402
 
 URLS = ("https://ukrepeater.net/csvcreate_all.php",
         "https://ukrepeater.net/csvcreate3.php")
@@ -163,7 +164,7 @@ class Repeaters:
         try:
             self.emit("repeaters_status", self.status())
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "repeaters:166")
 
     def due(self):
         if self._busy or self.clock() - self._last_try < RETRY_HOURS * 3600:

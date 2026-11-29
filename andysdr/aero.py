@@ -34,6 +34,7 @@ from scipy import signal
 from .iqbridge import IqBridge
 
 log = logging.getLogger("andysdr.aero")
+from .quietlog import swallowed  # noqa: E402
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 RATE = 240000          # IQ rate handed to SatDump: wide enough for the 10.5 kbit/s channel, light enough for any PC
@@ -250,7 +251,7 @@ class AeroRunner:
                 try:
                     p.kill()
                 except Exception:  # noqa: BLE001
-                    pass
+                    swallowed(log, "aero:253")
 
     def _launch(self):
         self._kill()

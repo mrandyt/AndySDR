@@ -17,6 +17,7 @@ import urllib.request
 from .config import data_dir
 
 log = logging.getLogger("andysdr.aircraftinfo")
+from .quietlog import swallowed  # noqa: E402
 
 REGISTRY_URL = "https://hexdb.io/api/v1/aircraft/%s"
 ROUTE_URL = "https://hexdb.io/api/v1/route/icao/%s"
@@ -184,7 +185,7 @@ class AircraftInfo:
                 out.update(photo=str(th.get("src", "")), photo_link=str(ph.get("link", "")),
                            photographer=str(ph.get("photographer", "")))
         except Exception:                                                  # noqa: BLE001
-            pass
+            swallowed(log, "aircraftinfo:187")
         return out
 
     def route_now(self, callsign):
@@ -276,7 +277,7 @@ class AircraftInfo:
                 e["owner_country"] = str(x.get("registered_owner_country_name") or "")
                 e["operator_code"] = str(x.get("registered_owner_operator_flag_code") or "")
         except Exception:                                              # noqa: BLE001
-            pass
+            swallowed(log, "aircraftinfo:279")
         with self.lock:
             old = self.cache.get(hexid, {})
             for k in ("photo", "photo_link", "photographer", "photo_done"):
@@ -327,7 +328,7 @@ class AircraftInfo:
                 if not route and o["icao"] and de["icao"]:
                     rec["route"] = route = o["icao"] + "-" + de["icao"]
         except Exception:                                                  # noqa: BLE001 - not found / offline
-            pass
+            swallowed(log, "aircraftinfo:330")
         with self.lock:
             self.cache["r:" + callsign] = rec
             self.dirty = True

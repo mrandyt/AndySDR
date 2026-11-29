@@ -46,6 +46,7 @@ from .tetrademod import TetraDemod
 from .tetrapol import TetrapolDemod
 
 log = logging.getLogger("andysdr.decoders")
+from .quietlog import swallowed  # noqa: E402
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # the last few hundred lines of decoder output, kept in memory so CHECK MY SYSTEM can include them in the diagnostics zip
 # (digital voice prints a line per frame, so it has a list of its own and cannot push a satellite pass or a pager out of the other one)
@@ -426,7 +427,7 @@ class DecoderManager:
             capturemeta.note(kind, self.freq_fn() if self.freq_fn else 0, (job or {}).get("name", ""),
                              (job or {}).get("mode", ""))
         except Exception:
-            pass
+            swallowed(log, "decoders:429")
 
     def adopt_sstv(self, dec):
         """Take over an SSTV decoder that already found a VIS header (auto-detect)."""
@@ -858,7 +859,7 @@ class DecoderManager:
                 old_proc.terminate()
                 old_proc.wait(timeout=2)
             except Exception:
-                pass
+                swallowed(log, "decoders:861")
         self.tcp.backlog = list(self.dsd_ring)
         flags = args if args is not None else DSD_MODES.get(sub, ["-ft"])
         if args is None and sub in DSD_TRUNK:
@@ -956,7 +957,7 @@ class DecoderManager:
             self.settings.save()
             self.log("DSD-FME: locked on " + " ".join(flags) + " - remembered for this frequency")
         except Exception:               # noqa: BLE001 - never upset the decoder
-            pass
+            swallowed(log, "decoders:959")
 
     def _dsd_recall(self):
         """-> index into DSD_CYCLE of the frame type that locked here before, or None."""
@@ -1020,7 +1021,7 @@ class DecoderManager:
             try:
                 self.on_dsd_line(line)
             except Exception:      # noqa: BLE001 - the list must never upset the decoder
-                pass
+                swallowed(log, "decoders:1023")
         return not line.startswith(("Digital Speech Decoder", "Build", "mbelib", "Audio In",
                                     "Audio Out", "TCP"))
 
@@ -1144,7 +1145,7 @@ class DecoderManager:
                     self.log(f"Recording check: noise {q['rms']} counts, signal {q['excess_db']:+.1f} dB over the noise at mid-pass"
                              + ("" if c is None else f", centred {c:+.0f} kHz from the tuned frequency"))
             except Exception:                                # noqa: BLE001
-                pass
+                swallowed(log, "decoders:1147")
             lines = []
             p = _popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             for raw in iter(p.stdout.readline, b""):
@@ -1159,7 +1160,7 @@ class DecoderManager:
                 for ln in keep[-4:]:
                     self.log("SatDump: " + ln[-160:])
             except Exception:                                # noqa: BLE001
-                pass
+                swallowed(log, "decoders:1162")
             pngs = glob.glob(os.path.join(out, "**", "*.png"), recursive=True)
             self.log(f"SatDump finished – {len(pngs)} images")
             shown = 0
@@ -1175,7 +1176,7 @@ class DecoderManager:
             try:
                 fill = imgcheck.folder_fill(out)                 # how filled-in the pictures are (the pass report shows it)
             except Exception:                                    # noqa: BLE001
-                pass
+                swallowed(log, "decoders:1178")
             floor = 0
             try:
                 floor = int(self.settings.get("tidy_min_fill", 0) or 0)

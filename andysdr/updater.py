@@ -32,6 +32,7 @@ import zipfile
 from .config import APP_NAME, GITHUB_REPO, VERSION, app_dir, data_dir
 
 log = logging.getLogger("andysdr.updater")
+from .quietlog import swallowed  # noqa: E402
 
 CHECK_EVERY = 12 * 3600           # seconds between automatic checks
 FIRST_CHECK_DELAY = 25            # seconds after start-up (let the radio settle first)
@@ -203,7 +204,7 @@ class Updater:
                 with _urlopen(urllib.request.Request(base + name, method="HEAD", headers={"User-Agent": UA}), timeout=20) as r:
                     size = int(r.headers.get("Content-Length") or 0)
             except Exception:                        # noqa: BLE001
-                pass
+                swallowed(log, "updater:206")
             assets.append({"name": name, "browser_download_url": base + name, "size": size})
         return {"tag_name": tag, "html_url": self.page_url, "assets": assets,
                 "body": "GitHub is limiting requests just now, so the release notes are not shown here - they are on the release page."}

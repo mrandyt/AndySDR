@@ -31,6 +31,7 @@ from .config import VERSION, data_dir, resource_dir
 from .updater import Updater
 
 log = logging.getLogger("andysdr.server")
+from .quietlog import swallowed  # noqa: E402
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 
@@ -148,7 +149,7 @@ def downloads_dir():
                 ctypes.windll.ole32.CoTaskMemFree(buf)
                 return path
         except Exception:
-            pass
+            swallowed(log, "server:151")
     return os.path.join(os.path.expanduser("~"), "Downloads")
 
 
@@ -396,7 +397,7 @@ class Server:
                     writer.write(chunk)
                     await writer.drain()
         except Exception:
-            pass
+            swallowed(log, "server:399")
         writer.close()
 
     async def _send(self, writer, code, body, ctype, extra=None):
@@ -409,7 +410,7 @@ class Server:
         try:
             await writer.drain()
         except Exception:
-            pass
+            swallowed(log, "server:412")
         writer.close()
 
     def _is_local(self, ip):
@@ -479,7 +480,7 @@ class Server:
             try:
                 writer.close()
             except Exception:
-                pass
+                swallowed(log, "server:482")
             self._broadcast("state", self.radio.state())
 
     async def _sender(self, c):

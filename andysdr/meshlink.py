@@ -19,6 +19,7 @@ import time
 from .config import data_dir
 
 log = logging.getLogger("andysdr.mesh")
+from .quietlog import swallowed  # noqa: E402
 
 MAX_HISTORY = 3000
 # UK/EU narrow preset used by most UK MeshCore users
@@ -183,11 +184,11 @@ class MeshLink:
             try:
                 await mc.stop_auto_message_fetching()
             except Exception:  # noqa: BLE001
-                pass
+                swallowed(log, "meshlink:186")
             try:
                 await mc.disconnect()
             except Exception:  # noqa: BLE001
-                pass
+                swallowed(log, "meshlink:190")
         self.status = "disconnected"
         self._push()
 
@@ -244,7 +245,7 @@ class MeshLink:
             try:
                 await mc.commands.set_time(int(time.time()))
             except Exception:  # noqa: BLE001
-                pass
+                swallowed(log, "meshlink:247")
             await self._load_contacts()
             await self._load_channels()
             await self._battery()
@@ -289,7 +290,7 @@ class MeshLink:
                     await self._load_contacts()
                     self._push()
             except Exception:  # noqa: BLE001
-                pass
+                swallowed(log, "meshlink:292")
 
     # ------------------------------------------------------------------ device data
     async def _load_contacts(self):
@@ -334,7 +335,7 @@ class MeshLink:
             if r.type != _lib().EventType.ERROR:
                 self.battery = (r.payload or {}).get("level")
         except Exception:  # noqa: BLE001
-            pass
+            swallowed(log, "meshlink:337")
 
     async def _drain(self):
         lib = _lib()
@@ -393,7 +394,7 @@ class MeshLink:
                 await self._load_contacts()
                 self._push()
             except Exception:  # noqa: BLE001
-                pass
+                swallowed(log, "meshlink:396")
 
         async def on_disc(ev):
             if self.status == "connected":
@@ -535,5 +536,5 @@ class MeshLink:
         try:
             self._submit(self._disconnect()).result(timeout=3)
         except Exception:  # noqa: BLE001
-            pass
+            swallowed(log, "meshlink:538")
         self.loop.call_soon_threadsafe(self.loop.stop)

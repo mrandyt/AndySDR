@@ -23,6 +23,7 @@ import threading
 import time
 
 log = logging.getLogger("andysdr.ism")
+from .quietlog import swallowed  # noqa: E402
 
 MAX_SENSORS = 300
 MAX_VALUES = 40
@@ -145,12 +146,12 @@ class IsmSensors:
         try:
             self.emit("ism", out)
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "ism:148")
         if self.on_new:
             try:
                 self.on_new(row, summary(row))
             except Exception:      # noqa: BLE001
-                pass
+                swallowed(log, "ism:153")
         return out
 
     # ------------------------------------------------------------------ for the screens
@@ -168,7 +169,7 @@ class IsmSensors:
         try:
             self.emit("ism_status", self.status)
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "ism:171")
 
     def clear(self):
         with self._lock:
@@ -177,7 +178,7 @@ class IsmSensors:
         try:
             self.emit("ism_all", {"rows": [], "total": 0, "status": dict(self.status)})
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "ism:180")
 
     CSV_BASE = ("first_heard", "last_heard", "model", "id", "channel", "messages", "frequency_mhz", "rssi_db", "snr_db")
 

@@ -19,6 +19,7 @@ import threading
 import time
 
 log = logging.getLogger("andysdr.lastheard")
+from .quietlog import swallowed  # noqa: E402
 
 MAX_ROWS = 200
 SAME_CALL_GAP_S = 4.0        # voice bursts closer together than this belong to the same transmission
@@ -167,7 +168,7 @@ class LastHeard:
                 try:
                     self.on_new(new_row, describe(new_row))
                 except Exception:      # noqa: BLE001
-                    pass
+                    swallowed(log, "lastheard:170")
 
     def _new_row(self, h, now):
         text = isinstance(h["src"], str)                       # M17: the callsign itself
@@ -195,7 +196,7 @@ class LastHeard:
         try:
             self.emit("heard", self._public(row))
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "lastheard:198")
 
     def flush(self):
         """Sends every transmission that changed since it was last sent (also used by the timer)."""
@@ -244,7 +245,7 @@ class LastHeard:
         try:
             self.emit("heard_all", [])
         except Exception:      # noqa: BLE001
-            pass
+            swallowed(log, "lastheard:247")
 
     def relookup(self):
         """After the callsign list has been (re)downloaded: fill in names for rows that were heard before it arrived."""
