@@ -33,6 +33,7 @@ const MODES = ["NFM", "FM", "AM", "WFM", "USB", "LSB", "CW", "DIG", "DIG25"];
 const MODE_BW = { NFM: 6000, FM: 8500, WFM: 100000, AM: 4500, USB: 1500, LSB: 1500, CW: 250, DIG: 6250, DIG25: 12500 };
 const STEPS = [100, 500, 1000, 5000, 6250, 8330, 10000, 12500, 25000, 50000, 100000];
 const THEME_TEXT = {
+  andysdr: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   bluedark: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   bluelight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   modern: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
@@ -395,6 +396,15 @@ class Knob {
     const p = (this.value - this.min) / ((this.max - this.min) || 1);
     this.el.querySelector(".knob-cap").style.setProperty("--rot", `${-135 + p * 270}deg`);
     this.out.textContent = this.fmt(this.value);
+    if (this.slider) { if (!this.sliding) this.slider.value = this.value; this.sliderOut.textContent = this.out.textContent; }
+  }
+  // a plain slider that drives the same value as the knob (the new style shows sliders instead of knobs)
+  link(slider, out) {
+    this.slider = slider; this.sliderOut = out;
+    slider.min = this.min; slider.max = this.max; slider.step = this.step;
+    slider.addEventListener("input", () => { if (explainOn) return; this.sliding = true; this.set(+slider.value, true); this.sliding = false; });
+    slider.addEventListener("dblclick", () => this.set(this.def, true));
+    this.render();
   }
 }
 const knobs = {
@@ -406,6 +416,8 @@ const knobs = {
     fmt: (v) => (S.agc ? "AUTO" : v.toFixed(0) + (DEV.kind === "sdrplay" || /sdrplay/.test(DEV.key || "") ? "%" : "dB")),
     onChange: (v) => { if (S.agc) send({ cmd: "agc", on: false }); send({ cmd: "gain", value: v }); } }),
 };
+
+knobs.vol.link($("sVol"), $("sVolO")); knobs.sq.link($("sSq"), $("sSqO")); knobs.gain.link($("sGain"), $("sGainO"));
 
 /* ======================================================= keypad */
 function key(k) {
@@ -611,7 +623,7 @@ const sctx = specC.getContext("2d"), wctx = wfC.getContext("2d");
 let palette = [];
 let autoLo = null;
 function makePalette() {
-  const modern = /^modern/.test(document.body.dataset.theme || "");
+  const modern = /^(modern|andysdr)/.test(document.body.dataset.theme || "");   // blue waterfall, no green
   const stops = modern
     ? [[0, [0, 0, 10]], [0.25, [10, 30, 120]], [0.5, [20, 120, 220]], [0.72, [60, 200, 235]], [0.88, [170, 235, 250]], [1, [255, 255, 255]]]
     : [[0, [0, 0, 8]], [0.25, [10, 30, 110]], [0.45, [0, 140, 200]], [0.62, [60, 210, 90]], [0.78, [250, 220, 40]], [0.9, [250, 110, 20]], [1, [255, 255, 255]]];
@@ -2432,7 +2444,9 @@ function setTheme(t, save = true) {
   if (save) { localStorage.setItem("andysdr_theme", t); send({ cmd: "settings", values: { theme: t }, quiet: true }); }
 }
 $("themeSel").onchange = () => setTheme($("themeSel").value);
-setTheme(localStorage.getItem("andysdr_theme") || "modern", false);
+// 1.36.0: show the new look once after the update; the old styles stay in Settings > Display > Style
+try { if (!localStorage.getItem("andysdr_gui136")) { localStorage.setItem("andysdr_gui136", "1"); localStorage.setItem("andysdr_theme", "andysdr"); } } catch (e) { /* private window */ }
+setTheme(localStorage.getItem("andysdr_theme") || "andysdr", false);
 
 /* ----- toasts ----- */
 function toast(text, level = "info") {

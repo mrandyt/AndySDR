@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.35.1"
+VERSION = "1.36.0"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -84,7 +84,7 @@ DEFAULTS = {
     "decoder": "",                # active decoder id
     "decoder_paths": {},          # user overrides of external decoder exe paths
     "window_open_browser": False,
-    "theme": "modern",            # modern | modernlight | bluedark | bluelight | softdark | softlight | steel | steelgrey
+    "theme": "andysdr",            # modern | modernlight | bluedark | bluelight | softdark | softlight | steel | steelgrey
     "auto_decoder": True,         # start a memory channel's decoder automatically
     "auto_identify": True,        # identify signals and start the right decoder by itself
     "schedule": [],               # timed captures (WEFAX, SSTV, LRPT, recordings)

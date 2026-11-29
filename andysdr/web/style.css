@@ -1631,3 +1631,44 @@ body.cr .rx2p { display: none; }           /* the control-room layout docks the 
 .trunkcard { margin-top: 8px; }
 .trunk-state { display: flex; flex-direction: column; gap: 3px; }
 .trunk-state .warn { color: var(--warn, #e8a33d); }
+
+
+/* ============================================================
+   1.36.0 "AndySDR" style: charcoal panels, one blue accent, blue LCD,
+   plain sliders for volume / squelch / RF gain instead of knobs.
+   Other styles never show the sliders.
+   ============================================================ */
+.sliders { display: none; }
+[data-theme="andysdr"] {
+  --page: #1d2024; --panel: #23272d; --panel2: #2a2e34; --line: #15171a;
+  --text: #e3e7ec; --muted: #8d97a3; --accent: #3d8fe0; --accent-ink: #08172b;
+  --top: transparent; --top-ink: #e3e7ec; --top-ink2: #8d97a3;
+  --body: #23272d; --body-edge: #15171a;
+  --key: #3a3f47; --key-ink: #e3e7ec; --key-hot: #3d8fe0; --key-hot-ink: #08172b;
+  --lcd: #0a1624; --lcd-on: #7cc8ff; --lcd-off: rgba(124,200,255,.07);
+  --knob: #3a3f47; --knob-ring: #515862; --grille: #23272d;
+  --scope-line: #7cc8ff; --scope-fill: rgba(61,143,224,.20);
+  --ok: #4aa8ff; --warn: #d6b84a;
+  --radius: 4px; --radius-sm: 3px;
+}
+[data-theme="andysdr"] .knobs { display: none; }
+[data-theme="andysdr"] .grille { display: none; }
+[data-theme="andysdr"] .sliders { display: flex; flex-direction: column; gap: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
+[data-theme="andysdr"] .sl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "lab out" "rng rng"; row-gap: 4px; }
+[data-theme="andysdr"] .sl-lab { grid-area: lab; font-size: 11px; letter-spacing: 1.5px; color: var(--muted); font-weight: 600; }
+[data-theme="andysdr"] .sl-row output { grid-area: out; font-family: var(--mono); font-size: 13px; color: var(--text); }
+[data-theme="andysdr"] .sl-row input[type=range] { grid-area: rng; width: 100%; margin: 0; accent-color: var(--accent); height: 22px; cursor: pointer; }
+[data-theme="andysdr"] .pill-on { background: #1f4f8a; color: #e6f1ff; }
+[data-theme="andysdr"] .led.on, [data-theme="andysdr"] .led.green.on { background: #4aa8ff; box-shadow: 0 0 8px #4aa8ff; }
+[data-theme="andysdr"] .lcd { border-color: #14161a; box-shadow: inset 0 0 18px rgba(0,0,0,.6); }
+[data-theme="andysdr"] .lcd::after { display: none; }
+[data-theme="andysdr"] .radio, [data-theme="andysdr"] .card, [data-theme="andysdr"] .scope, [data-theme="andysdr"] .panel { border-radius: 4px; box-shadow: none; }
+[data-theme="andysdr"] .topbar { border-bottom: 2px solid var(--accent); }
+[data-theme="andysdr"] .key { border-radius: 3px; box-shadow: 0 1px 0 #111; background: linear-gradient(#444b54, #363c44); }
+[data-theme="andysdr"] .key-hot, [data-theme="andysdr"] .key-enter { background: var(--accent); }
+[data-theme="andysdr"] .help-btn, [data-theme="andysdr"] .btn { border-radius: 3px; }
+[data-theme="andysdr"] { --c-go: #4aa8ff; --c-go-bg: rgba(74,168,255,.15); --c-go-ink: #04111f; }
+[data-theme="andysdr"] .rope.sql s { background: #4aa8ff; box-shadow: 0 0 8px 1px rgba(74,168,255,.7); }
+[data-theme="andysdr"] .rope s i { background-image: linear-gradient(90deg, #2f6fc0 0%, #4aa8ff 35%, #9ad4ff 55%, #f7e41f 75%, #ff3b30 100%); }
+[data-theme="andysdr"] .lcd-flags span#fScan.on, [data-theme="andysdr"] .lcd-flags span#fSrch.on { color: #4aa8ff; border-color: #4aa8ff; }
+[data-theme="andysdr"] .mled.on { background: #4aa8ff; box-shadow: 0 0 10px #4aa8ff; }
