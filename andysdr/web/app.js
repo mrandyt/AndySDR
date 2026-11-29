@@ -2716,7 +2716,14 @@ function hotspotSettings(force) {
     const sq = st.sq != null ? st.sq : Math.min(knobs.sq.value, HOT_DEF.sq);
     if (sq !== knobs.sq.value) knobs.sq.set(sq, true);
     if (S.auto_identify !== false) { try { localStorage.setItem("andysdr_hotspot_autoid", "1"); } catch (e) { /* */ } send({ cmd: "auto_identify", on: false }); }
-  } else if (!on && hotOn) {
+  }
+  if (on && !hotspotSettings.started && !(S.decoder === "dsd" && /^(dmr|auto)/.test(S.decoder_sub || "dmr"))) {
+    hotspotSettings.started = true;              // arrived on the hotspot with no DMR decoder (e.g. after a restart): start it once
+    if (S.mode !== "DIG") send({ cmd: "tune", freq: h.freq, mode: "DIG" });
+    send({ cmd: "decoder", id: "dsd", sub: "dmr" });
+  }
+  if (!on) hotspotSettings.started = false;
+  if (!on && hotOn) {
     hotOn = false;
     let back = false; try { back = localStorage.getItem("andysdr_hotspot_autoid") === "1"; localStorage.removeItem("andysdr_hotspot_autoid"); } catch (e) { /* */ }
     if (back) send({ cmd: "auto_identify", on: true });

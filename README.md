@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.39.2** – **Talkgroup and caller on the display.** During a DMR, P25 or NXDN call the name line under the frequency shows the talkgroup and who is talking (e.g. ▶ TG 2350 UNITED KINGDOM · M7JZK ROBIN); the band name comes back a few seconds after the call ends.
+**Latest: 1.39.3** – **The hotspot always decodes.** Arriving on your saved hotspot's frequency (including right after AndySDR restarts or updates) now starts the DMR decoder in DIG mode by itself, so you hear voice instead of the raw digital buzz. Switch the decoder off yourself and it stays off until you next tune to the hotspot.
+
+1.39.2 – **Talkgroup and caller on the display.** During a DMR, P25 or NXDN call the name line under the frequency shows the talkgroup and who is talking (e.g. ▶ TG 2350 UNITED KINGDOM · M7JZK ROBIN); the band name comes back a few seconds after the call ends.
 
 1.39.1 – **Your hotspot sets itself up.** On your saved hotspot's frequency AndySDR switches Auto ID off and opens the squelch, keeps your RF gain, and remembers the gain and squelch you use there; Auto ID comes back when you tune away. PLAY NOW, All on/off and quick sets show one message instead of one per talkgroup. Fixed: saving the hotspot with EDIT could wipe its talkgroup.
 
