@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.37.1** – **BrandMeister listener: login fixed.** BrandMeister refused the listener's hotspot details because it reported no frequency; it now reports 434.000 MHz (nothing is ever transmitted). If BrandMeister still refuses, the message shows its reply and points to SelfCare > My Devices > Device Logs.
+**Latest: 1.37.2** – **BrandMeister: the no-radio listener is switched off; the talkgroup changer stays.** BrandMeister only lets real hotspots with a transmitter log in the way the listener did, and asks software without a radio to use a different protocol, so the listener and its "Listen now" button are hidden until it can be rebuilt that way. Settings > Decoders > BrandMeister talkgroups still lists, adds and removes your hotspot's static talkgroups with your API key.
+
+1.37.1 – **BrandMeister listener: login fixed.** BrandMeister refused the listener's hotspot details because it reported no frequency; it now reports 434.000 MHz (nothing is ever transmitted). If BrandMeister still refuses, the message shows its reply and points to SelfCare > My Devices > Device Logs.
 
 1.37.0 – **BrandMeister: listen over the internet, and change your static talkgroups from AndySDR.** Settings > Decoders > BrandMeister over the internet. (1) Listen with no radio or hotspot: type your DMR ID with two extra digits, callsign and Hotspot Security password, then press Listen now; AndySDR logs in like a hotspot that never transmits and plays your static talkgroups, with Last heard, the watch list and phone alerts working as normal. (2) Static talkgroups: paste a BrandMeister API key (SelfCare > Security > API Keys) and the hotspot ID, then add or remove talkgroups from a list - works for BlueDV, Pi-Star or the listener. The key and password stay on this PC.
 

@@ -483,7 +483,7 @@ class DecoderManager:
                         self.log(TRUNK_NAMES.get(sub, "Trunked") + ": following calls from the control channel. "
                                  "Leave the radio on the control channel; AndySDR retunes itself for each call.")
                 self._launch_dsd(sub, first)
-                if sub == "bm":
+                if sub == "bm" and self.settings.get("bm_listener_enabled", False):
                     from .netdmr import NetDmr
                     self.netdmr = NetDmr(self.settings, self.tcp.send, self._bm_status)
                     self.netdmr.start()
