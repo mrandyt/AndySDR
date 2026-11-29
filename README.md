@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.33.3** – **RF gain no longer jumps to full at about 32%.** On an RSP2 the knob switched the front-end (LNA) step at one point, and that step changed the gain by about 11 dB in one tick. The knob now moves the total gain smoothly, by about 1 dB per step, using the RSP2 table from the SDRplay API. Other receivers keep the old mapping for now.
+**Latest: 1.34.0** – **Radio Reference UK import and ACARS positions.** Importing a Radio Reference UK CSV now leaves out duplicate frequencies (the nearest station wins), lists the nearest first and keeps the distance and bearing, shown in a new **Dist** column in Memory. It also reads the User, Place and CTCSS/DCS columns. ACARS messages that carry a position now say where it is ("22 mi WNW of Prestwick · 230 mi NNW of you") instead of only coordinates; the coordinates show when you hover. Errors the program used to ignore silently are now written to the log once, and a few unused variables are gone.
+
+1.33.3 – **RF gain no longer jumps to full at about 32%.** On an RSP2 the knob switched the front-end (LNA) step at one point, and that step changed the gain by about 11 dB in one tick. The knob now moves the total gain smoothly, by about 1 dB per step, using the RSP2 table from the SDRplay API. Other receivers keep the old mapping for now.
 
 **Before that: 1.33.2** – **the DMR / P25 / NXDN lock now survives squelch gaps.** 1.33.1 held the mode only while the squelch was open; each time the channel went quiet between bursts it forgot the mode and flipped again. The mode now stays put across those gaps, and is only forgotten when you retune.
 
