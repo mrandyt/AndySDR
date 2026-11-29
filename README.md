@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.37.2** – **BrandMeister: the no-radio listener is switched off; the talkgroup changer stays.** BrandMeister only lets real hotspots with a transmitter log in the way the listener did, and asks software without a radio to use a different protocol, so the listener and its "Listen now" button are hidden until it can be rebuilt that way. Settings > Decoders > BrandMeister talkgroups still lists, adds and removes your hotspot's static talkgroups with your API key.
+**Latest: 1.38.0** – **STATIC TG button, and BlueDV starts with AndySDR.** DIGITAL › My Hotspot now has a STATIC TG button: tick talkgroups on or off (everything ticked is passed to your hotspot, so ticking several scans them), quick sets (UK, Shropshire, Worldwide, Parrot), "heard … ago" markers from calls AndySDR has decoded, and the full BrandMeister list with search and a UK-only filter. Uses your BrandMeister API key. Settings › Decoders › BrandMeister talkgroups also has "Start BlueDV when AndySDR starts" (never opens a second copy).
+
+1.37.2 – **BrandMeister: the no-radio listener is switched off; the talkgroup changer stays.** BrandMeister only lets real hotspots with a transmitter log in the way the listener did, and asks software without a radio to use a different protocol, so the listener and its "Listen now" button are hidden until it can be rebuilt that way. Settings > Decoders > BrandMeister talkgroups still lists, adds and removes your hotspot's static talkgroups with your API key.
 
 1.37.1 – **BrandMeister listener: login fixed.** BrandMeister refused the listener's hotspot details because it reported no frequency; it now reports 434.000 MHz (nothing is ever transmitted). If BrandMeister still refuses, the message shows its reply and points to SelfCare > My Devices > Device Logs.
 

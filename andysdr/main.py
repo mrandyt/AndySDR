@@ -126,6 +126,13 @@ def main():
         return
 
     autostart.sync(settings)        # keep Windows' sign-in start list agreeing with the setting
+    try:
+        from . import companion
+        msg = companion.start(settings)          # BlueDV alongside AndySDR, when switched on in Settings
+        if msg:
+            log.info(msg)
+    except Exception:
+        log.exception("companion start")
 
     radio = Radio(settings)
     server = Server(radio, settings)

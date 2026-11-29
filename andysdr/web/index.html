@@ -129,6 +129,7 @@
           <div class="q-row hot-row">
             <button class="key q" id="hotGo" title="Tune to your saved DMR hotspot and start the DMR decoder">HOTSPOT</button>
             <button class="key q" id="hotEdit" title="Change the saved hotspot details">EDIT</button>
+            <button class="key q" id="hotTg" title="Choose the BrandMeister talkgroups your hotspot passes on">STATIC TG</button>
           </div>
           <div class="hot-form" id="hotForm" hidden>
             <label>Name <input class="inp" id="hotName" maxlength="30"></label>
@@ -966,6 +967,8 @@
           </div>
           <div class="row wrapline"><button class="btn" id="bmSave">Save</button><button class="btn" id="bmGo">▶ Listen now</button><span class="small" id="bmStat"></span></div>
           </div>
+          <label><input type="checkbox" id="bdvStart"> Start <b>BlueDV</b> when AndySDR starts</label>
+          <div class="row wrapline"><label class="small local-only">BlueDV location <input class="inp" id="bdvPath" style="width:22em" placeholder="found automatically"></label><button class="btn sm local-only" id="bdvPathSave">Save</button></div>
           <h4 style="margin:4px 0 4px">Static talkgroups</h4>
           <p class="small muted">Change which talkgroups BrandMeister sends to a hotspot (BlueDV, Pi-Star, openSPOT …) without opening the BrandMeister website. Make an <b>API key</b> once in SelfCare (your profile, then API keys) and paste it here. It stays on this PC.</p>
           <div class="row wrapline">
@@ -1209,6 +1212,35 @@
       <button class="btn" id="acarsInfoClose">✕ Close</button>
     </div>
     <div class="modal-body" id="acarsInfoBody"></div>
+  </div>
+</div>
+
+<!-- ====================== BRANDMEISTER STATIC TALKGROUPS ====================== -->
+<div class="modal" id="tgModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2>Static talkgroups <span class="muted small" id="tgHot"></span></h2>
+      <span class="grow"></span>
+      <button class="btn" id="tgRefresh">↻ Refresh</button>
+      <button class="btn" id="tgClose">✕ Close</button>
+    </div>
+    <div class="modal-body">
+      <p class="small muted">Every talkgroup switched <b>on</b> is sent to your hotspot, and whichever is active plays, so switching on several is how you scan them. Changes reach the hotspot within about a minute. Fewer, quieter talkgroups mean less chatter.</p>
+      <div class="row wrapline" style="gap:6px"><span class="small muted">Quick sets:</span>
+        <button class="btn sm" data-set="2350,2351,2352">UK (2350, 2351, 2352)</button>
+        <button class="btn sm" data-set="23575">Shropshire (23575)</button>
+        <button class="btn sm" data-set="91">Worldwide (91, busy)</button>
+        <button class="btn sm" data-set="9990">Parrot test (9990)</button>
+      </div>
+      <h3 style="margin:12px 0 4px">My talkgroups</h3>
+      <div id="tgMine" class="small">Loading…</div>
+      <h3 style="margin:14px 0 4px">All BrandMeister talkgroups</h3>
+      <div class="row wrapline" style="gap:8px">
+        <input class="inp" id="tgFind" placeholder="Search number or name – e.g. 235, Wales, Scotland" style="flex:1;min-width:14em">
+        <label class="small"><input type="checkbox" id="tgUk" checked> UK only</label>
+      </div>
+      <div id="tgAll" class="small" style="max-height:40vh;overflow:auto;margin-top:6px">Loading the list…</div>
+    </div>
   </div>
 </div>
 

@@ -164,7 +164,8 @@ function onJSON(m) {
     case "update": onUpdate(d); break;
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
-    case "bm_tg": renderBmTg(d); break;
+    case "bm_tg": renderBmTg(d); TGP.prof = d; renderTgPanel(); break;
+    case "bm_tg_all": TGP.all = d.all || []; renderTgAll(); break;
     case "bm_status":
       $("bmStat").textContent = d.error ? d.error : ({ connecting: "Connecting…", connected: `Connected · ${d.calls} call${d.calls === 1 ? "" : "s"}` +
         (d.last ? ` · last ${d.last.src} → ${d.last.private ? "ID" : "TG"} ${d.last.dst} (TS${d.last.slot})` : ""), off: "Off" })[d.state] || "";
@@ -216,6 +217,7 @@ function onHello(h) {
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
   $("alPass").checked = st.alert_pass !== false; $("alWatch").checked = st.alert_watch !== false; watchSet(st.watch_list);
+  $("bdvStart").checked = !!st.start_bluedv; $("bdvPath").value = st.bluedv_path || "";
   $("bmDev").value = st.bm_device_id || ""; $("bmKey").placeholder = st.bm_api_key_set ? "saved – type to change" : "not set yet";
   $("bmId").value = st.bm_id || ""; $("bmCall").value = st.bm_callsign || ""; $("bmHost").value = st.bm_host || "51.68.220.36";
   $("bmPort").value = st.bm_port || 62031; $("bmPass").placeholder = st.bm_password_set ? "saved – type to change" : "not set yet";
@@ -524,7 +526,7 @@ for (const q of ["#radio", ".panel.scope"]) {
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea, [role=slider]") || !$("loginModal").hidden || document.body.classList.contains("set-open")) return;   // (the Settings page handles its own keys)
   if (e.ctrlKey || e.altKey || e.metaKey) return;                                  // browser shortcuts (Ctrl+S, Alt+Left ...) are never ours
-  if (e.key === "Escape") { if (explainOn) setExplain(false); $("helpModal").hidden = true; $("acarsModal").hidden = true; key("clr"); return; }
+  if (e.key === "Escape") { if (explainOn) setExplain(false); $("helpModal").hidden = true; $("acarsModal").hidden = true; $("tgModal").hidden = true; key("clr"); return; }
   if (e.key === "h" || e.key === "?") { openHelp(); return; }
   if (!kbOver) return;
   if (e.key === "Enter" && e.target.matches("button, a")) return;                 // Enter on a focused button presses that button
@@ -3099,6 +3101,71 @@ function renderBmTg(d) {
     box.textContent = "Removing…"; send({ cmd: "bm_tg", action: "remove", tg: +b.dataset.tg, slot: +b.dataset.slot });
   }));
 }
+/* ----- STATIC TG panel (next to My Hotspot): switch BrandMeister talkgroups on and off, browse the full list ----- */
+const TGP = { prof: null, all: null, busy: false };
+function tgHeard(tg) {          // when AndySDR last decoded a call on this talkgroup (from Last heard)
+  let t = 0;
+  for (const r of LH.rows) if (r.kind === "group" && r.tgt === tg && r.last > t) t = r.last;
+  if (!t) return "";
+  const a = Date.now() / 1000 - t;
+  return a < 120 ? "heard now" : a < 3600 ? `heard ${Math.round(a / 60)} min ago` : a < 86400 ? `heard ${Math.round(a / 3600)} h ago` : "";
+}
+function tgOpen() {
+  $("tgModal").hidden = false;
+  $("tgMine").textContent = "Loading…";
+  send({ cmd: "bm_tg", action: "list" });
+  if (!TGP.all) send({ cmd: "bm_tg", action: "all" }); else renderTgAll();
+}
+function tgSend(action, tg, extra = {}) { $("tgMine").style.opacity = ".5"; send(Object.assign({ cmd: "bm_tg", action, tg, slot: 0 }, extra)); }
+function renderTgPanel() {
+  const d = TGP.prof, box = $("tgMine");
+  if (!box || $("tgModal").hidden) return;
+  box.style.opacity = "";
+  if (!d) return;
+  if (d.error) {
+    box.innerHTML = esc(d.error) + (/key|hotspot ID/i.test(d.error) ? '<br><span class="muted">Set it in SETTINGS → Decoders → BrandMeister talkgroups.</span>' : "");
+    return;
+  }
+  $("tgHot").textContent = "· hotspot " + d.id;
+  const on = d.static.map((x) => Object.assign({ on: true }, x)), off = (d.parked || []).map((x) => Object.assign({ on: false, slot: 0 }, x));
+  const rows = on.concat(off).sort((a, b) => a.tg - b.tg);
+  box.innerHTML = rows.length ? rows.map((x) => {
+    const h = tgHeard(x.tg);
+    return `<div class="row" style="gap:10px;align-items:center;padding:3px 0"><label style="display:flex;gap:6px;align-items:center;min-width:6em"><input type="checkbox" data-tg="${x.tg}" data-slot="${x.slot}" ${x.on ? "checked" : ""}><b>TG ${x.tg}</b></label>` +
+      `<span>${esc(x.name || "")}</span>${h ? `<span class="pill pill-on" style="font-size:10px">${h}</span>` : ""}<span class="grow"></span>` +
+      (x.on ? "" : `<button class="btn sm" data-forget="${x.tg}" title="Take it off this list">✕</button>`) + "</div>";
+  }).join("") : '<span class="muted">No talkgroups yet – use a quick set or the list below.</span>';
+  if (d.auto) box.insertAdjacentHTML("beforeend", `<div class="muted">Auto-static: TG ${d.auto} (set by keying up a radio)</div>`);
+  box.querySelectorAll("input[data-tg]").forEach((c) => (c.onchange = () =>
+    c.checked ? tgSend("add", +c.dataset.tg) : tgSend("remove", +c.dataset.tg, { slot: +c.dataset.slot, park: true })));
+  box.querySelectorAll("button[data-forget]").forEach((b) => (b.onclick = () => tgSend("forget", +b.dataset.forget)));
+  renderTgAll();
+}
+function renderTgAll() {
+  const box = $("tgAll");
+  if (!box || $("tgModal").hidden || !TGP.all) return;
+  const q = $("tgFind").value.trim().toLowerCase(), uk = $("tgUk").checked;
+  const mine = new Set(((TGP.prof && TGP.prof.static) || []).map((x) => x.tg));
+  const list = TGP.all.filter(([id, n]) => (!uk || String(id).startsWith("23")) && (!q || String(id).startsWith(q) || n.toLowerCase().includes(q)));
+  box.innerHTML = list.length ? list.slice(0, 300).map(([id, n]) => {
+    const h = tgHeard(id);
+    return `<div class="row" style="gap:10px;align-items:center;padding:2px 0;border-bottom:1px solid var(--line)"><b style="min-width:5.5em">TG ${id}</b><span>${esc(n)}</span>` +
+      `${h ? `<span class="pill pill-on" style="font-size:10px">${h}</span>` : ""}<span class="grow"></span>` +
+      (mine.has(id) ? '<span class="muted">✓ on</span>' : `<button class="btn sm" data-add="${id}">＋ Add</button>`) + "</div>";
+  }).join("") + (list.length > 300 ? `<div class="muted">… ${list.length - 300} more – type to narrow it down</div>` : "") : '<span class="muted">Nothing matches.</span>';
+  box.querySelectorAll("button[data-add]").forEach((b) => (b.onclick = () => { b.disabled = true; tgSend("add", +b.dataset.add); }));
+}
+$("hotTg").onclick = tgOpen;
+$("bdvStart").onchange = () => send({ cmd: "settings", values: { start_bluedv: $("bdvStart").checked } });
+$("bdvPathSave").onclick = () => send({ cmd: "settings", values: { bluedv_path: $("bdvPath").value } });
+$("tgClose").onclick = () => { $("tgModal").hidden = true; };
+$("tgRefresh").onclick = () => { send({ cmd: "bm_tg", action: "list" }); };
+$("tgFind").oninput = renderTgAll;
+$("tgUk").onchange = renderTgAll;
+document.querySelectorAll("#tgModal [data-set]").forEach((b) => (b.onclick = () => {
+  const have = new Set(((TGP.prof && TGP.prof.static) || []).map((x) => x.tg));
+  b.dataset.set.split(",").map(Number).filter((t) => !have.has(t)).forEach((t, i) => setTimeout(() => tgSend("add", t), i * 700));
+}));
 $("bmGo").onclick = () => { $("dsdSub").value = "bm"; send({ cmd: "decoder", id: "dsd", sub: "bm" }); };
 $("ntfyOn").onchange = () => send({ cmd: "settings", values: { ntfy_enabled: $("ntfyOn").checked } });
 $("ntfySave").onclick = () => send({ cmd: "settings", values: { ntfy_topic: $("ntfyTopic").value, ntfy_server: $("ntfyServer").value } });

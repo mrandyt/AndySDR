@@ -14,6 +14,8 @@ A simplex hotspot keeps its talkgroups on slot 0.
 """
 import json
 import logging
+import os
+import time
 import urllib.error
 import urllib.request
 
@@ -106,6 +108,40 @@ class BmApi:
         except (TypeError, ValueError):
             auto = None
         return {"id": did, "static": subs("staticSubscriptions"), "dynamic": subs("dynamicSubscriptions"), "auto": auto}
+
+    def all_groups(self, max_age=24 * 3600):
+        """Every BrandMeister talkgroup as [[id, name], ...] sorted by number.  Kept for a day in the data folder."""
+        from .config import data_dir
+        path = os.path.join(data_dir(), "bm_talkgroups.json")
+        try:
+            if time.time() - os.path.getmtime(path) < max_age:
+                with open(path, encoding="utf-8") as fh:
+                    return json.load(fh)
+        except (OSError, ValueError):
+            pass
+        d = self._req("GET", "/talkgroup", auth=False)
+        out = []
+        if isinstance(d, dict):
+            for k, v in d.items():
+                try:
+                    out.append([int(k), str(v)[:60]])
+                except (TypeError, ValueError):
+                    continue
+        elif isinstance(d, list):
+            for x in d:
+                try:
+                    out.append([int(x.get("ID") or x.get("id")), str(x.get("Name") or x.get("name") or "")[:60]])
+                except (TypeError, ValueError, AttributeError):
+                    continue
+        out.sort()
+        if out:
+            self._names.update({k: v for k, v in out})
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(out, fh)
+            except OSError:
+                pass
+        return out
 
     def _slot(self, slot):
         try:

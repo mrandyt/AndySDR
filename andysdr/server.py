@@ -526,7 +526,8 @@ class Server:
                                                  "alert_pager", "alert_emergency", "alert_priority", "alert_capture", "alert_watch", "alert_pass",
                                                  "watch_list", "dmr_db_auto", "start_with_windows",
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
-                                                 "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id")}
+                                                 "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id",
+                                                 "start_bluedv", "bluedv_path")}
                          | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
@@ -822,6 +823,7 @@ class Server:
                            "bm_password": lambda v: str(v)[:64],
                            "bm_api_key": lambda v: str(v).strip()[:2000],
                            "bm_device_id": lambda v: re.sub(r"\D", "", str(v))[:9],
+                           "start_bluedv": bool, "bluedv_path": lambda v: str(v).strip().strip('"')[:260],
                            "dmr_db_auto": bool, "start_with_windows": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
                 for k, v in m.get("values", {}).items():
                     if k in allowed:
@@ -965,16 +967,34 @@ class Server:
                 # BrandMeister static talkgroups: list / add / remove (runs off the event loop - it is a web call)
                 act = m.get("action", "list")
 
+                def parked(tg, on):
+                    p = [int(x) for x in (self.s.get("bm_tg_parked") or []) if str(x).isdigit()]
+                    p = [x for x in p if x != tg] + ([tg] if on else [])
+                    self.s["bm_tg_parked"] = p[-60:]
+                    self.s.save()
+
                 def work():
+                    if act == "all":
+                        return {"all": self.bmapi.all_groups()}
                     if act == "add":
                         self.bmapi.add(int(m["tg"]), m.get("slot", 0))
+                        parked(int(m["tg"]), False)
                     elif act == "remove":
                         self.bmapi.remove(int(m["tg"]), m.get("slot", 0))
-                    return self.bmapi.profile()
+                        parked(int(m["tg"]), bool(m.get("park")))
+                    elif act == "forget":
+                        parked(int(m["tg"]), False)
+                    prof = self.bmapi.profile()
+                    prof["parked"] = [{"tg": t, "name": self.bmapi.name(t)} for t in (self.s.get("bm_tg_parked") or [])
+                                      if t not in {x["tg"] for x in prof["static"]}]
+                    return prof
                 try:
                     prof = await asyncio.get_running_loop().run_in_executor(None, work)
-                    self._broadcast("bm_tg", prof)
-                    if act != "list":
+                    if act == "all":
+                        self._reply(c, "bm_tg_all", prof)
+                    else:
+                        self._broadcast("bm_tg", prof)
+                    if act in ("add", "remove"):
                         self._reply(c, "event", {"level": "info", "text": ("Added" if act == "add" else "Removed") +
                                                  f" TG {m['tg']} - BrandMeister applies it within a minute"})
                 except (bmapi.BmApiError, ValueError, KeyError) as e:
