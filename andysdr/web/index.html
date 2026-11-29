@@ -1072,6 +1072,15 @@
         <label><input type="checkbox" id="alWatch"> Someone on your <b>watch list</b> is heard (DMR · P25 · NXDN · M17)</label>
         <div class="row wrapline"><button class="btn" id="alTest">Send a test alert</button></div>
       </div>
+      <div class="card" data-help="ntfy" data-find="ntfy phone push notification alerts iphone android">
+        <h3>📱 Alerts on your phone (ntfy)</h3>
+        <p class="small muted">Sends the same alerts to the free <b>ntfy</b> app on any phone, with nothing else to install. Install ntfy, tap <b>+</b> and subscribe to the topic name below. Anyone who knows the topic name can read your alerts, so keep it private. Needs this PC to be online.</p>
+        <label><input type="checkbox" id="ntfyOn"> Send alerts to my phone</label>
+        <div class="row wrapline"><label class="small">Topic name <input class="inp" id="ntfyTopic" spellcheck="false" style="width:18em" placeholder="made up for you when you switch on"></label>
+          <label class="small">Server <input class="inp" id="ntfyServer" spellcheck="false" style="width:13em" placeholder="https://ntfy.sh"></label>
+          <button class="btn" id="ntfySave">Save</button><button class="btn" id="ntfyTest">Send a test to my phone</button></div>
+        <div class="small muted">The alert types above (pages, emergencies, priority, captures, passes, watch list) decide what is sent.</div>
+      </div>
         <div class="card" data-help="watchlist" data-find="watch list callsign talkgroup dmr beep notify">
         <h3>🔔 Watch list</h3>
         <p class="small muted">One per line: a callsign (<code>M7FEP</code>, or <code>G4*</code> for every callsign starting G4), a radio ID or talkgroup number (<code>2356184</code>), or <code>TG235</code> for a talkgroup only. When one is heard AndySDR pops up a notice and beeps here, and the phone app notifies you too.</p>
