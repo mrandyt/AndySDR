@@ -24,6 +24,7 @@ import urllib.parse
 
 from . import acarsinfo, autostart, capturemeta
 from .alerts import Alerts, KINDS as ALERT_KINDS, clean_watch_list
+from . import ntfy
 from . import diagnose
 from . import repeaters
 from .dsp import BANDWIDTHS
@@ -198,6 +199,7 @@ class Server:
         radio.add_listener(self._from_radio)
         self.updater = Updater(settings, self._from_radio, shutdown=radio.stop)
         self.alerts = Alerts(settings, on_add=self._alert_added)
+        self.ntfy = ntfy.Ntfy(settings)
         self._last_check = None
 
     # ---------------------------------------------------------------- radio -> clients
@@ -215,6 +217,7 @@ class Server:
 
     def _alert_added(self, item):
         """A watch-list hit also pops up on every PC / tablet screen that has AndySDR open (the rest are for the phone app)."""
+        self.ntfy.send(item)                       # and goes to the phone through ntfy when that is switched on
         if item.get("kind") != "watch" or self.loop is None:
             return
         try:
@@ -519,7 +522,8 @@ class Server:
                                                  "deemphasis_us", "theme",
                                                  "update_check", "update_auto_download", "hidden_buttons", "tidy_min_fill",
                                                  "alert_pager", "alert_emergency", "alert_priority", "alert_capture", "alert_watch", "alert_pass",
-                                                 "watch_list", "dmr_db_auto", "start_with_windows")},
+                                                 "watch_list", "dmr_db_auto", "start_with_windows",
+                                                 "ntfy_enabled", "ntfy_topic", "ntfy_server")},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
             "server": {"addresses": lan_addresses(), "port": self.s["server_port"],
@@ -806,12 +810,15 @@ class Server:
                            "password": str, "mute_digital_audio": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool,
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
+                           "ntfy_enabled": bool, "ntfy_topic": ntfy.clean_topic, "ntfy_server": ntfy.clean_server,
                            "dmr_db_auto": bool, "start_with_windows": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
                 for k, v in m.get("values", {}).items():
                     if k in allowed:
                         if k == "password" and (not self._is_local(c.peer) or len(str(v)) < 4):
                             continue
                         self.s[k] = allowed[k](v)
+                if self.s.get("ntfy_enabled") and not ntfy.clean_topic(self.s.get("ntfy_topic")):
+                    self.s["ntfy_topic"] = ntfy.new_topic()          # a long random name nobody else will guess
                 self.s.save()
                 if "start_with_windows" in m.get("values", {}):
                     want = bool(self.s["start_with_windows"])

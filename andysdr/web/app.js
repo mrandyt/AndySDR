@@ -210,6 +210,7 @@ function onHello(h) {
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
   $("alPass").checked = st.alert_pass !== false; $("alWatch").checked = st.alert_watch !== false; watchSet(st.watch_list);
+  $("ntfyOn").checked = !!st.ntfy_enabled; $("ntfyTopic").value = st.ntfy_topic || ""; $("ntfyServer").value = st.ntfy_server || "https://ntfy.sh";
   $("tidyFill").value = st.tidy_min_fill || 0;
   $("updAuto").checked = st.update_check !== false; $("updDl").checked = !!st.update_auto_download;
   showAutostart(h.autostart, st.start_with_windows);
@@ -3044,6 +3045,9 @@ $("updDl").onchange = () => send({ cmd: "settings", values: { update_auto_downlo
 [["alPager", "alert_pager"], ["alEmerg", "alert_emergency"], ["alPri", "alert_priority"], ["alCap", "alert_capture"], ["alPass", "alert_pass"], ["alWatch", "alert_watch"]].forEach(([id, key]) =>
   ($(id).onchange = () => send({ cmd: "settings", values: { [key]: $(id).checked }, quiet: true })));
 $("alTest").onclick = () => send({ cmd: "alert_test" });
+$("ntfyOn").onchange = () => send({ cmd: "settings", values: { ntfy_enabled: $("ntfyOn").checked } });
+$("ntfySave").onclick = () => send({ cmd: "settings", values: { ntfy_topic: $("ntfyTopic").value, ntfy_server: $("ntfyServer").value } });
+$("ntfyTest").onclick = () => { if (!$("ntfyOn").checked) { toast("Switch on 'Send alerts to my phone' first", "warn"); return; } send({ cmd: "alert_test" }); };
 
 /* ----- watch list: callsigns / IDs / talkgroups to be told about (same rules as andysdr/alerts.py) ----- */
 const WATCH = { list: [] };
