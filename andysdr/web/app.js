@@ -2,6 +2,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 /* LCD text lines: when the text is wider than the line it slides to and fro so all of it can be read */
+const ONAIR = { until: 0, t: null };     // "now on air" talkgroup / caller on the display (see onAir)
 function lcdText(el, text) {
   if (!el) return;
   if (el._txt === text) return;
@@ -295,7 +296,7 @@ function renderLCD() {
   else if (S.channel) tag = S.channel.name || `BANK ${S.channel.bank} CH ${S.channel.ch}`;
   else if (S.scan === "search" || S.scan_prev === "search") tag = `SEARCH ${fmtMHz(S.search.start, 3)}-${fmtMHz(S.search.stop, 3)}`;
   else { const b = S.freq ? bandsAt(S.freq).filter((x) => !x.point)[0] : null; tag = b ? b.name.toUpperCase() : "MANUAL"; }
-  lcdText($("lcdTag"), tag);
+  if (Date.now() > ONAIR.until) { lcdText($("lcdTag"), tag); $("lcdTag").classList.remove("onair"); }   // a call in progress keeps its caller / talkgroup
   const flag = (id, on) => $(id).classList.toggle("on", !!on);
   flag("fScan", S.scan === "scan" || (S.scan === "hold" && S.scan_prev === "scan"));
   flag("fSrch", S.scan === "search" || (S.scan === "hold" && S.scan_prev === "search"));
@@ -3417,8 +3418,20 @@ setInterval(() => { if (ISM.rows.length && $("tab-ism").classList.contains("acti
 
 /* ======================================================= last heard (DMR / P25 / NXDN / M17) */
 const LH = { rows: [], db: null, t: null };
+// "now on air": while a digital voice call is going, the name line under the frequency shows the talkgroup and caller
+function onAir(r) {
+  if (!r || !["DMR", "P25", "NXDN"].includes(r.proto)) return;
+  if (r.last && Date.now() / 1000 - r.last > 6) return;          // an old entry being refreshed, not a live call
+  const to = r.kind === "private" ? `PRIVATE ${r.tgt}` : `TG ${r.tgt}${r.tgname ? " " + r.tgname : ""}`;
+  const who = r.call || r.src;
+  ONAIR.until = Date.now() + 4000;
+  const el = $("lcdTag"); el.classList.add("onair");
+  lcdText(el, `${to} · ${who}${r.name ? " " + r.name : ""}`.toUpperCase());
+  clearTimeout(ONAIR.t); ONAIR.t = setTimeout(() => { if (Date.now() > ONAIR.until && typeof renderLCD === "function") renderLCD(); }, 4100);
+}
 function lhUpsert(r) {
   r._rx = Date.now();
+  try { onAir(r); } catch (e) { /* display only */ }
   const i = LH.rows.findIndex((x) => x.id === r.id);
   if (i >= 0) LH.rows[i] = r; else { LH.rows.unshift(r); if (LH.rows.length > 200) LH.rows.length = 200; }
   if (!LH.t) LH.t = setTimeout(() => { LH.t = null; renderHeard(); }, 250);

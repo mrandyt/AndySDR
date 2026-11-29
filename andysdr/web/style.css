@@ -1714,3 +1714,7 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 
 .tgplay-row { grid-template-columns: 1fr auto !important; margin-top: 4px; }
 .tgplay-row select { min-width: 0; }
+
+/* talkgroup + caller on the name line during a call */
+#lcdTag.onair { color: var(--lcd-on, #7cc8ff); }
+#lcdTag.onair::before { content: "▶ "; }

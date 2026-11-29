@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.39.1** – **Your hotspot sets itself up.** On your saved hotspot's frequency AndySDR switches Auto ID off and opens the squelch, keeps your RF gain, and remembers the gain and squelch you use there; Auto ID comes back when you tune away. PLAY NOW, All on/off and quick sets show one message instead of one per talkgroup. Fixed: saving the hotspot with EDIT could wipe its talkgroup.
+**Latest: 1.39.2** – **Talkgroup and caller on the display.** During a DMR, P25 or NXDN call the name line under the frequency shows the talkgroup and who is talking (e.g. ▶ TG 2350 UNITED KINGDOM · M7JZK ROBIN); the band name comes back a few seconds after the call ends.
+
+1.39.1 – **Your hotspot sets itself up.** On your saved hotspot's frequency AndySDR switches Auto ID off and opens the squelch, keeps your RF gain, and remembers the gain and squelch you use there; Auto ID comes back when you tune away. PLAY NOW, All on/off and quick sets show one message instead of one per talkgroup. Fixed: saving the hotspot with EDIT could wipe its talkgroup.
 
 1.39.0 – **Talkgroup PLAY NOW, and a tidier, smaller AndySDR style.** DIGITAL › My Hotspot has a drop-down of your BrandMeister talkgroups and a ▶ PLAY NOW button that switches the hotspot to just that one (the others are kept, switched off). The STATIC TG panel has ON/OFF buttons, ▶ Only this, All on and All off. In the AndySDR style, Mode, Band and a new Memory list (every saved channel by bank) are drop-downs instead of rows of buttons, and panels and buttons are smaller so the spectrum gets more room.
 
