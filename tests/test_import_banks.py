@@ -21,7 +21,7 @@ m = Memory(); [m.clear_bank(b) for b in range(10)]
 m.import_channels(2, chans(5), False, "MINE")
 a, o = m.import_channels(1, chans(250), False, "BIG", 4)
 check("a bank that already has channels is never touched", len(m.data["banks"]["2"]["channels"]) == 5 and m.data["banks"]["2"]["name"] == "MINE", used(m))
-check("...so the spill skips it (1 then 3,4 not possible: 4 banks 1-4)", used(m) == {"1": 100, "2": 5, "3": 100, "4": 50}, used(m))
+check("...so the spill skips it (1 then 3,4 not possible: 4 banks 1-4)", used(m) == {"1": 100, "2": 5, "3": 100, "4": 45}, used(m))   # 4 holds 45: the 5 frequencies already in bank 2 are not added twice
 m = Memory(); [m.clear_bank(b) for b in range(10)]
 m.import_channels(2, chans(5), False, "MINE")
 m.import_channels(1, chans(250), True, "BIG", 3)
