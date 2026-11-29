@@ -124,10 +124,13 @@ def parse_dmrd(pkt):
             "data": bytes(pkt[20:53])}
 
 
-def config_packet(rid, callsign, freq_hz=0, lat=0.0, lon=0.0, location="", software="AndySDR"):
-    """RPTC: who this 'hotspot' is.  Simplex ('4'), no transmit power - it never transmits."""
+DEFAULT_FREQ_HZ = 434000000          # reported only: BrandMeister refuses a hotspot with no frequency (it never transmits)
+
+
+def config_packet(rid, callsign, freq_hz=DEFAULT_FREQ_HZ, lat=0.0, lon=0.0, location="", software="AndySDR"):
+    """RPTC: who this 'hotspot' is.  Simplex ('4'), 1 W shown - nothing is ever transmitted."""
     body = ("%-8.8s%09u%09u%02u%02u%8.8s%9.9s%03d%-20.20s%-19.19s%c%-124.124s%-40.40s%-40.40s" % (
-        callsign.upper(), freq_hz, freq_hz, 0, 1, "%08.4f" % lat, "%09.4f" % lon, 0, location, "Receive only",
+        callsign.upper(), freq_hz, freq_hz, 1, 1, "%08.4f" % lat, "%09.4f" % lon, 0, location, "Receive only",
         "4", "", software, "AndySDR receive only"))
     return b"RPTC" + struct.pack(">I", rid) + body.encode("ascii", "replace")
 
@@ -231,10 +234,17 @@ class NetDmr:
             lat, lon = float(lat or 0), float(lon or 0)
         except (TypeError, ValueError):
             lat, lon = 0.0, 0.0
-        self._send(config_packet(rid, call, 0, lat, lon))
+        try:
+            freq = int(float(self.s.get("bm_freq_hz") or DEFAULT_FREQ_HZ))
+        except (TypeError, ValueError):
+            freq = DEFAULT_FREQ_HZ
+        self._send(config_packet(rid, call, freq, lat, lon))
         r = self._recv(5)
         if not r or not r.startswith(b"RPTACK"):
-            self._set("error", "BrandMeister did not accept the hotspot details")
+            got = r[:6].decode("ascii", "replace") if r else "no answer"
+            log.warning("BrandMeister refused RPTC (%s) for %d", got, rid)
+            self._set("error", f"BrandMeister did not accept the hotspot details ({got}). Check SelfCare > My Devices > "
+                               "Device Logs for the reason")
             return False
         self._set("connected")
         log.info("BrandMeister: logged in as %s (%d) at %s", call, rid, self._addr()[0])
