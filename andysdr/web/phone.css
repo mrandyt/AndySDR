@@ -120,22 +120,23 @@ body.phone-land[data-pp="radio"] .lcd .lcd-keys, body.phone-land[data-pp="radio"
 body.phone #tab-mem .tablewrap { overflow: visible; border: 0; background: none; }
 body.phone #memTable, body.phone #memTable tbody { display: block; width: 100%; }
 body.phone #memTable thead { display: none; }
-body.phone #memTable tr[data-ch] { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-areas: "freq freq freq ch" "name name name name" "mode mode dec dec" "lo dly act act"; gap: 8px 10px; align-items: center;
+body.phone #memTable tr[data-ch] { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-areas: "freq freq freq ch" "name name name dist" "mode mode dec dec" "lo dly act act"; gap: 8px 10px; align-items: center;
   padding: 12px; margin: 0 0 10px; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 14px; background: var(--panel2, rgba(255,255,255,.04)); }
 body.phone #memTable td { display: block; padding: 0; border: 0; min-width: 0; }
 body.phone #memTable td:nth-child(1) { grid-area: ch; font-size: 12px; opacity: .7; text-align: right; }
 body.phone #memTable td:nth-child(2) { grid-area: freq; font-size: 22px; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 body.phone #memTable td:nth-child(3) { grid-area: mode; }
 body.phone #memTable td:nth-child(4) { grid-area: name; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 36px; display: flex; align-items: center; }
-body.phone #memTable td:nth-child(5) { display: none; }
-body.phone #memTable td:nth-child(6) { grid-area: dec; }
-body.phone #memTable td:nth-child(7) { grid-area: lo; }
-body.phone #memTable td:nth-child(8) { grid-area: dly; }
-body.phone #memTable td:nth-child(7), body.phone #memTable td:nth-child(8) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-body.phone #memTable td:nth-child(7)::before { content: "L/O"; font-size: 12px; opacity: .7; }
-body.phone #memTable td:nth-child(8)::before { content: "DLY"; font-size: 12px; opacity: .7; }
-body.phone #memTable td:nth-child(9) { grid-area: act; display: flex; gap: 6px; justify-content: flex-end; }
-body.phone #memTable td:nth-child(9) .btn { min-height: 44px; min-width: 44px; padding: 0 10px; }
+body.phone #memTable td:nth-child(6) { display: none; }
+body.phone #memTable td:nth-child(5) { grid-area: dist; font-size: 12px; opacity: .7; text-align: right; white-space: nowrap; }
+body.phone #memTable td:nth-child(7) { grid-area: dec; }
+body.phone #memTable td:nth-child(8) { grid-area: lo; }
+body.phone #memTable td:nth-child(9) { grid-area: dly; }
+body.phone #memTable td:nth-child(8), body.phone #memTable td:nth-child(9) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+body.phone #memTable td:nth-child(8)::before { content: "L/O"; font-size: 12px; opacity: .7; }
+body.phone #memTable td:nth-child(9)::before { content: "DLY"; font-size: 12px; opacity: .7; }
+body.phone #memTable td:nth-child(10) { grid-area: act; display: flex; gap: 6px; justify-content: flex-end; }
+body.phone #memTable td:nth-child(10) .btn { min-height: 44px; min-width: 44px; padding: 0 10px; }
 body.phone #memTable select { min-height: 44px; width: 100%; }
 body.phone #memTable input[type=checkbox] { width: 24px; height: 24px; }
 body.phone #memTable td[colspan] { grid-column: 1 / -1; padding: 12px; }

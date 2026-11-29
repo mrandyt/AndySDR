@@ -101,7 +101,7 @@ def parse_radioreference_csv(raw_text):
     rows = list(csv.reader(io.StringIO(text), dialect))
     rows = [r for r in rows if any(c.strip() for c in r)]
     if not rows:
-        return {"channels": [], "talkgroups": [], "skipped": 0}
+        return {"channels": [], "talkgroups": [], "skipped": 0, "duplicates": 0}
 
     # find header row (first row containing a "freq" or "decimal" column)
     hdr_i = 0
@@ -115,16 +115,25 @@ def parse_radioreference_csv(raw_text):
 
     c_freq = _find_col(headers, "Frequency Output", "Frequency", "Freq", "Output", contains=("freq",))
     c_dec = _find_col(headers, "Decimal", "DEC", "TGID")
-    c_alpha = _find_col(headers, "Alpha Tag", "AlphaTag", "Alpha", "Name", "Callsign", "Licensee")
-    c_desc = _find_col(headers, "Description", "Desc", "Agency", "Agency/Category", "Location",
+    c_alpha = _find_col(headers, "Alpha Tag", "AlphaTag", "Alpha", "Name", "Callsign", "Licensee", "User")
+    c_desc = _find_col(headers, "Description", "Desc", "Agency", "Agency/Category", "Place", "Location",
                        contains=("desc",))
     c_mode = _find_col(headers, "Mode", "Type", "Modulation", contains=("mode",))
     c_tag = _find_col(headers, "Tag", "Service Tag", "Category", "Group")
-    c_tone = _find_col(headers, "PL Tone", "Tone", "CTCSS", "CC", "Color Code", "NAC", "RAN",
+    c_tone = _find_col(headers, "PL Tone", "Tone", "CTCSS", "CTCSS/DCS", "CC/RAN/NAC", "CC", "Color Code", "NAC", "RAN",
                        contains=("tone",))
+
+    c_dist = _find_col(headers, "Distance", "Dist")
+    c_bear = _find_col(headers, "Bearing")
 
     def cell(r, c):
         return r[c].strip() if c is not None and c < len(r) else ""
+
+    def num(t):
+        try:
+            return float(t)
+        except (TypeError, ValueError):
+            return None
 
     channels, talkgroups, skipped = [], [], 0
     if c_freq is None and c_dec is not None:
@@ -136,7 +145,7 @@ def parse_radioreference_csv(raw_text):
             talkgroups.append({"tgid": int(dec), "name": cell(r, c_alpha) or cell(r, c_desc),
                                "description": cell(r, c_desc), "mode": cell(r, c_mode),
                                "tag": cell(r, c_tag)})
-        return {"channels": [], "talkgroups": talkgroups, "skipped": skipped}
+        return {"channels": [], "talkgroups": talkgroups, "skipped": skipped, "duplicates": 0}
 
     for r in body:
         f = parse_frequency(cell(r, c_freq if c_freq is not None else 0))
@@ -151,7 +160,23 @@ def parse_radioreference_csv(raw_text):
             "tag": cell(r, c_tag), "tone": cell(r, c_tone),
             "rr_mode": cell(r, c_mode),
         })
-    return {"channels": channels, "talkgroups": talkgroups, "skipped": skipped}
+        d = num(cell(r, c_dist))
+        if d is not None:                                # miles from the postcode searched (Radio Reference UK)
+            channels[-1]["dist"] = d
+            b = num(cell(r, c_bear))
+            if b is not None:
+                channels[-1]["bearing"] = int(b)
+    # one entry per frequency: the nearest station wins, then sort nearest first (when distances are given)
+    best = {}
+    for ch in channels:
+        k = round(ch["freq"] / 10.0)
+        if k not in best or ch.get("dist", 1e9) < best[k].get("dist", 1e9):
+            best[k] = ch
+    dupes = len(channels) - len(best)
+    channels = list(best.values())
+    if any("dist" in ch for ch in channels):
+        channels.sort(key=lambda ch: ch.get("dist", 1e9))
+    return {"channels": channels, "talkgroups": talkgroups, "skipped": skipped, "duplicates": dupes}
 
 
 class MemoryBank:
@@ -284,7 +309,14 @@ class MemoryBank:
                      "imported": time.strftime("%Y-%m-%d %H:%M")}
             self.data["banks"][str(first)]["source"] = stamp
         pos = 0                                          # index into `allowed`
+        have = {round(e["freq"] / 10.0) for bk in self.data["banks"].values()
+                for e in bk["channels"].values() if e.get("freq")}
+        self.last_dupes = 0
         for c in channels:
+            if round(c["freq"] / 10.0) in have:          # already in memory (any bank): never add it twice
+                self.last_dupes += 1
+                continue
+            have.add(round(c["freq"] / 10.0))
             slot = self.free_slot(allowed[pos])
             while slot is None:                          # this bank is full: move on to the next empty allowed bank
                 pos += 1

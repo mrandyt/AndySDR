@@ -784,6 +784,7 @@ class Server:
                 self._broadcast("memory", r.memory.all())
                 self._reply(c, "import_result", {"added": added, "overflow": overflow, "file": m.get("filename") or "",
                                                  "skipped": res["skipped"],
+                                                 "duplicates": res.get("duplicates", 0) + getattr(r.memory, "last_dupes", 0),
                                                  "talkgroups": len(res["talkgroups"])})
             elif cmd == "clear_activity":
                 r.clear_activity()

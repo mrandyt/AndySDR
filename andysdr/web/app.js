@@ -165,7 +165,7 @@ function onJSON(m) {
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
     case "import_result":
       $("csvResult").textContent = `Imported ${d.added} channels` + (d.file ? ` from ${d.file}` : "") + (d.talkgroups ? `, ${d.talkgroups} talkgroups` : "") +
-        (d.skipped ? `, skipped ${d.skipped} rows` : "") + (d.overflow ? `, ${d.overflow} did not fit – raise "using … bank(s)" (only empty banks are used) or split the file` : "");
+        (d.duplicates ? `, ${d.duplicates} duplicate frequencies left out` : "") + (d.skipped ? `, skipped ${d.skipped} rows` : "") + (d.overflow ? `, ${d.overflow} did not fit – raise "using … bank(s)" (only empty banks are used) or split the file` : "");
       toast($("csvResult").textContent);
       break;
   }
@@ -1440,12 +1440,13 @@ function renderMemory() {
       <td class="f" data-act="go">${fmtMHz(c.freq, 5)}</td>
       <td><select data-act="mode">${MODES.map((m) => `<option ${m === c.mode ? "selected" : ""}>${m}</option>`).join("")}</select></td>
       <td data-act="name" title="Click to rename">${esc(c.name) || "<span class=muted>(name)</span>"}</td>
+      <td class="muted" title="Miles and compass bearing from the postcode you searched">${c.dist == null ? "" : c.dist.toFixed(1) + " mi" + (c.bearing == null ? "" : " " + String(c.bearing).padStart(3, "0") + "°")}</td>
       <td class="muted">${esc(c.tag)}</td>
       <td><select data-act="decoder"><option value="">—</option>${decoders.map((d) => `<option value="${d.id}" ${d.id === c.decoder ? "selected" : ""}>${d.id}</option>`).join("")}</select></td>
       <td><input type="checkbox" data-act="lockout" ${c.lockout ? "checked" : ""}></td>
       <td><input type="checkbox" data-act="delay" ${c.delay !== false ? "checked" : ""}></td>
       <td><button class="btn sm" data-act="go">▶</button> <button class="btn sm" data-act="pri">PRI</button> <button class="btn sm danger" data-act="del">✕</button></td></tr>`;
-  }).join("") : `<tr><td colspan="9" class="muted">Bank ${curBank} is empty. Tune a frequency and press PGM, or import a RadioReference CSV above.</td></tr>`;
+  }).join("") : `<tr><td colspan="10" class="muted">Bank ${curBank} is empty. Tune a frequency and press PGM, or import a RadioReference CSV above.</td></tr>`;
   $("memTable").querySelectorAll("tr[data-ch]").forEach((tr) => {
     const ch = +tr.dataset.ch;
     tr.querySelectorAll("[data-act]").forEach((el) => {
