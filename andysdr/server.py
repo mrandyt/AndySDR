@@ -994,7 +994,7 @@ class Server:
                         self._reply(c, "bm_tg_all", prof)
                     else:
                         self._broadcast("bm_tg", prof)
-                    if act in ("add", "remove"):
+                    if act in ("add", "remove") and not m.get("quiet"):
                         self._reply(c, "event", {"level": "info", "text": ("Added" if act == "add" else "Removed") +
                                                  f" TG {m['tg']} - BrandMeister applies it within a minute"})
                 except (bmapi.BmApiError, ValueError, KeyError) as e:

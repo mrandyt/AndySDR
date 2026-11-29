@@ -342,6 +342,7 @@ function renderLCD() {
 }
 
 function renderState() {
+  try { hotspotSettings(false); } catch (e) { /* hotspot not set up */ }
   renderLCD();
   if (typeof morseOpen === "function" && !$("morseBox").hidden) renderMorse();
   renderVfo();
@@ -422,10 +423,10 @@ const knobs = {
   vol: new Knob($("kVol"), $("oVol"), { min: 0, max: 100, step: 2, def: 70, value: +(localStorage.getItem("andysdr_vol") || 70),
     fmt: (v) => v + "%", onChange: (v) => { localStorage.setItem("andysdr_vol", v); player.setVolume(v / 100); } }),
   sq: new Knob($("kSq"), $("oSq"), { min: -120, max: -10, step: 1, def: -60, value: -60,
-    fmt: (v) => (v <= -119 ? "OPEN" : v + "dB"), onChange: (v) => send({ cmd: "squelch", value: v }) }),
+    fmt: (v) => (v <= -119 ? "OPEN" : v + "dB"), onChange: (v) => { send({ cmd: "squelch", value: v }); hotRemember(); } }),
   gain: new Knob($("kGain"), $("oGain"), { min: 0, max: 50, step: 1, def: 30, value: 30,
     fmt: (v) => (S.agc ? "AUTO" : v.toFixed(0) + (DEV.kind === "sdrplay" || /sdrplay/.test(DEV.key || "") ? "%" : "dB")),
-    onChange: (v) => { if (S.agc) send({ cmd: "agc", on: false }); send({ cmd: "gain", value: v }); } }),
+    onChange: (v) => { if (S.agc) send({ cmd: "agc", on: false }); send({ cmd: "gain", value: v }); hotRemember(); } }),
 };
 
 knobs.vol.link($("sVol"), $("sVolO")); knobs.sq.link($("sSq"), $("sSqO")); knobs.gain.link($("sGain"), $("sGainO"));
@@ -2697,11 +2698,39 @@ function renderHotspot() {
     $("hotName").value = h.name; $("hotFreq").value = mhz; $("hotCc").value = h.cc; $("hotTs").value = String(h.ts); $("hotTg").value = h.tg;
   }
 }
+/* Listening to your own hotspot (BlueDV dongle, Pi-Star...): it sits a few feet away, so it needs low gain, an open
+   squelch and Auto ID off, or the start of each call is lost.  These are applied whenever the radio is on the hotspot
+   frequency, remembered (gain and squelch) if you change them there, and Auto ID is put back when you tune away. */
+const HOT_DEF = { sq: -110 };
+let hotOn = false;
+function hotStore() { try { return JSON.parse(localStorage.getItem("andysdr_hotspot_rx") || "{}"); } catch (e) { return {}; } }
+function hotspotSettings(force) {
+  const h = S.hotspot; if (!h || !S.freq) return;
+  const on = Math.abs(S.freq - h.freq) < 3000;
+  if (on && (!hotOn || force)) {
+    hotOn = true;
+    const st = hotStore();
+    // first time: keep the gain you have and only open the squelch; after that, what you last used here
+    if (st.gain != null && st.gain !== knobs.gain.value) knobs.gain.set(st.gain, true);
+    const sq = st.sq != null ? st.sq : Math.min(knobs.sq.value, HOT_DEF.sq);
+    if (sq !== knobs.sq.value) knobs.sq.set(sq, true);
+    if (S.auto_identify !== false) { try { localStorage.setItem("andysdr_hotspot_autoid", "1"); } catch (e) { /* */ } send({ cmd: "auto_identify", on: false }); }
+  } else if (!on && hotOn) {
+    hotOn = false;
+    let back = false; try { back = localStorage.getItem("andysdr_hotspot_autoid") === "1"; localStorage.removeItem("andysdr_hotspot_autoid"); } catch (e) { /* */ }
+    if (back) send({ cmd: "auto_identify", on: true });
+  }
+}
+function hotRemember() {          // you changed gain or squelch while on the hotspot: use that next time
+  if (!hotOn) return;
+  try { localStorage.setItem("andysdr_hotspot_rx", JSON.stringify({ gain: knobs.gain.value, sq: knobs.sq.value })); } catch (e) { /* */ }
+}
 function hotspotInit() {
   $("hotGo").addEventListener("click", () => {
     const h = S.hotspot; if (!h) return;
     send({ cmd: "tune", freq: h.freq, mode: "DIG" }); send({ cmd: "stepsize", hz: 12500 });
     send({ cmd: "decoder", id: "dsd", sub: "dmr" });
+    hotspotSettings(true);
   });
   $("hotEdit").addEventListener("click", () => { $("hotForm").hidden = !$("hotForm").hidden; renderHotspot(); });
   $("hotSave").addEventListener("click", () => {
@@ -3195,15 +3224,15 @@ function renderTgPanel() {
   const bar = `<div class="row" style="gap:6px;margin-bottom:6px"><button class="btn sm" id="tgAllOn">All on</button><button class="btn sm" id="tgAllOff">All off</button>` +
     `<span class="small muted">${on.length} on · ${off.length} off</span></div>`;
   if (rows.length) box.insertAdjacentHTML("afterbegin", bar);
-  if ($("tgAllOn")) $("tgAllOn").onclick = () => off.forEach((x, i) => setTimeout(() => tgSend("add", x.tg), i * 500));
-  if ($("tgAllOff")) $("tgAllOff").onclick = () => on.forEach((x, i) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true }), i * 500));
+  if ($("tgAllOn")) $("tgAllOn").onclick = () => off.forEach((x, i) => setTimeout(() => tgSend("add", x.tg, { quiet: true }), i * 500)); toast(`Switching ${off.length} talkgroups on – about a minute`);
+  if ($("tgAllOff")) $("tgAllOff").onclick = () => on.forEach((x, i) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true, quiet: true }), i * 500)); toast(`Switching ${on.length} talkgroups off – about a minute`);
   renderTgAll();
 }
 function tgOnly(tg) {          // hear just this one: switch it on, park every other static talkgroup
   const d = TGP.prof; if (!d || d.error) return;
   let i = 0;
-  if (!d.static.some((x) => x.tg === tg)) setTimeout(() => tgSend("add", tg), (i++) * 500);
-  d.static.filter((x) => x.tg !== tg).forEach((x) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true }), (i++) * 500));
+  if (!d.static.some((x) => x.tg === tg)) setTimeout(() => tgSend("add", tg, { quiet: true }), (i++) * 500);
+  d.static.filter((x) => x.tg !== tg).forEach((x) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true, quiet: true }), (i++) * 500));
   toast(`Switching to TG ${tg} only – BrandMeister applies it within a minute`);
 }
 function renderTgAll() {
@@ -3220,7 +3249,7 @@ function renderTgAll() {
   }).join("") + (list.length > 300 ? `<div class="muted">… ${list.length - 300} more – type to narrow it down</div>` : "") : '<span class="muted">Nothing matches.</span>';
   box.querySelectorAll("button[data-add]").forEach((b) => (b.onclick = () => { b.disabled = true; tgSend("add", +b.dataset.add); }));
 }
-$("hotTg").onclick = tgOpen;
+$("hotStaticTg").onclick = tgOpen;
 $("bdvStart").onchange = () => send({ cmd: "settings", values: { start_bluedv: $("bdvStart").checked } });
 $("bdvPathSave").onclick = () => send({ cmd: "settings", values: { bluedv_path: $("bdvPath").value } });
 $("tgClose").onclick = () => { $("tgModal").hidden = true; };
@@ -3229,7 +3258,7 @@ $("tgFind").oninput = renderTgAll;
 $("tgUk").onchange = renderTgAll;
 document.querySelectorAll("#tgModal [data-set]").forEach((b) => (b.onclick = () => {
   const have = new Set(((TGP.prof && TGP.prof.static) || []).map((x) => x.tg));
-  b.dataset.set.split(",").map(Number).filter((t) => !have.has(t)).forEach((t, i) => setTimeout(() => tgSend("add", t), i * 700));
+  b.dataset.set.split(",").map(Number).filter((t) => !have.has(t)).forEach((t, i) => setTimeout(() => tgSend("add", t, { quiet: true }), i * 700)); toast("Adding " + b.textContent);
 }));
 $("bmGo").onclick = () => { $("dsdSub").value = "bm"; send({ cmd: "decoder", id: "dsd", sub: "bm" }); };
 $("ntfyOn").onchange = () => send({ cmd: "settings", values: { ntfy_enabled: $("ntfyOn").checked } });
