@@ -119,18 +119,24 @@
       </div>
       <!-- quick-access buttons (built in app.js) -->
       <div class="quick" id="quick" data-page="tune">
-        <div class="q-group" data-help="qmode" data-pg="tune"><span class="q-lab">MODE</span><div class="q-row" id="qMode"></div></div>
+        <div class="q-group" data-help="qmode" data-pg="tune"><span class="q-lab">MODE</span><select class="ad-sel" id="adMode" aria-label="Mode"></select><div class="q-row" id="qMode"></div></div>
+        <div class="q-group ad-only" data-help="memory" data-pg="tune"><span class="q-lab">MEMORY</span><select class="ad-sel" id="adMem" aria-label="Memory channel"><option value="">Choose a channel…</option></select></div>
         <div class="q-group" data-help="qbw" data-pg="tune"><span class="q-lab">WIDTH</span>
           <div class="q-row bw-row"><select id="bwSel" title="Channel bandwidth (filter width) for this mode"></select>
             <button class="key q" id="bwSug" title="Use the suggested bandwidth">★</button></div>
           <div class="bw-why" id="bwWhy"></div></div>
-        <div class="q-group" data-help="qband" data-pg="tune"><span class="q-lab">BAND</span><div class="q-row" id="qBand"></div></div>
+        <div class="q-group" data-help="qband" data-pg="tune"><span class="q-lab">BAND</span><select class="ad-sel" id="adBand" aria-label="Band"></select><div class="q-row" id="qBand"></div></div>
         <div class="q-group" data-help="qhot" data-pg="digital"><span class="q-lab">MY HOTSPOT</span>
           <div class="q-row hot-row">
             <button class="key q" id="hotGo" title="Tune to your saved DMR hotspot and start the DMR decoder">HOTSPOT</button>
             <button class="key q" id="hotEdit" title="Change the saved hotspot details">EDIT</button>
             <button class="key q" id="hotTg" title="Choose the BrandMeister talkgroups your hotspot passes on">STATIC TG</button>
           </div>
+          <div class="q-row tgplay-row">
+            <select id="tgPlaySel" title="Your BrandMeister talkgroups"><option value="">Talkgroups – press STATIC TG to set up</option></select>
+            <button class="key q" id="tgPlayGo" title="Switch your hotspot to this talkgroup only">▶ PLAY NOW</button>
+          </div>
+          <div class="small muted" id="tgPlayNow"></div>
           <div class="hot-form" id="hotForm" hidden>
             <label>Name <input class="inp" id="hotName" maxlength="30"></label>
             <label>Frequency MHz <input class="inp" id="hotFreq" inputmode="decimal"></label>

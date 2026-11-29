@@ -217,6 +217,7 @@ function onHello(h) {
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
   $("alPass").checked = st.alert_pass !== false; $("alWatch").checked = st.alert_watch !== false; watchSet(st.watch_list);
+  if (st.bm_api_key_set && (st.bm_device_id || st.bm_id)) send({ cmd: "bm_tg", action: "list" });
   $("bdvStart").checked = !!st.start_bluedv; $("bdvPath").value = st.bluedv_path || "";
   $("bmDev").value = st.bm_device_id || ""; $("bmKey").placeholder = st.bm_api_key_set ? "saved – type to change" : "not set yet";
   $("bmId").value = st.bm_id || ""; $("bmCall").value = st.bm_callsign || ""; $("bmHost").value = st.bm_host || "51.68.220.36";
@@ -1486,6 +1487,7 @@ function renderMemory() {
     });
   });
   highlightMemRow();
+  renderMemDrop();
   renderLCD();
 }
 function renderMemPager(total, pages) {
@@ -2576,8 +2578,38 @@ function buildQuick() {
     }
   });
 }
+/* ----- "AndySDR" style: drop-down lists instead of rows of buttons (the buttons stay for the other styles) ----- */
+function buildDrops() {
+  $("adMode").innerHTML = MODES.map((m) => `<option value="${m}">${m}</option>`).join("");
+  $("adMode").onchange = () => { const b = $("qMode").querySelector(`button[data-m="${$("adMode").value}"]`); if (b) b.click(); };
+  const opts = (sel) => [...$("qBand").querySelectorAll(sel)].map((b) => `<option value="${b.dataset.b}">${b.textContent}</option>`).join("");
+  const EV = ["AIR", "MARINE", "PMR", "2M", "70CM", "CB", "FM BC"];
+  const all = [...$("qBand").querySelectorAll("button[data-b]")];
+  $("adBand").innerHTML = `<option value="">Choose a band…</option><optgroup label="Everyday">` +
+    all.filter((b) => EV.includes(b.textContent)).map((b) => `<option value="${b.dataset.b}">${esc(b.textContent + (b.title ? " – " + b.title.split(".")[0] : ""))}</option>`).join("") +
+    `</optgroup><optgroup label="Data &amp; satellites">` +
+    all.filter((b) => !EV.includes(b.textContent)).map((b) => `<option value="${b.dataset.b}">${esc(b.textContent + (b.title ? " – " + b.title.split(".")[0] : ""))}</option>`).join("") + "</optgroup>";
+  $("adBand").onchange = () => { const b = $("qBand").querySelector(`button[data-b="${$("adBand").value}"]`); if (b) b.click(); };
+  $("adMem").onchange = () => { const v = $("adMem").value; if (!v) return; const [bk, ch] = v.split(":").map(Number); send({ cmd: "recall", bank: bk, ch }); };
+}
+function renderMemDrop() {
+  if (!MEM || !$("adMem")) return;
+  let h = '<option value="">Choose a channel…</option>';
+  for (let b = 0; b < 10; b++) {
+    const bk = MEM.banks[b], keys = Object.keys(bk.channels).sort((x, y) => x - y);
+    if (!keys.length) continue;
+    h += `<optgroup label="${b} – ${esc(bk.name)}">` + keys.map((k) => { const c = bk.channels[k];
+      return `<option value="${b}:${k}">${esc(c.name || fmtMHz(c.freq, 4))} · ${fmtMHz(c.freq, 4)}</option>`; }).join("") + "</optgroup>";
+  }
+  $("adMem").innerHTML = h;
+  const ch = S && S.channel; $("adMem").value = ch && ch.bank != null ? `${ch.bank}:${ch.ch}` : "";
+}
 function renderQuick() {
   if (!$("qMode").firstChild) return;
+  if (!$("adMode").options.length) buildDrops();
+  $("adMode").value = S.mode;
+  { const f0 = (S.freq || 0) / 1e6, hit = [...$("qBand").querySelectorAll("button[data-b]")].find((b) => { const r = Q_BANDS[+b.dataset.b][4]; return f0 >= r[0] && f0 <= r[1]; });
+    $("adBand").value = hit ? hit.dataset.b : ""; }
   const f = (S.freq || 0) / 1e6;
   $("qMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.m === S.mode));
   $("qBand").querySelectorAll("button").forEach((b) => { const r = Q_BANDS[+b.dataset.b][4]; b.classList.toggle("on", f >= r[0] && f <= r[1]); });
@@ -3117,7 +3149,26 @@ function tgOpen() {
   if (!TGP.all) send({ cmd: "bm_tg", action: "all" }); else renderTgAll();
 }
 function tgSend(action, tg, extra = {}) { $("tgMine").style.opacity = ".5"; send(Object.assign({ cmd: "bm_tg", action, tg, slot: 0 }, extra)); }
+function renderTgPlay() {          // the drop-down + PLAY NOW under MY HOTSPOT
+  const d = TGP.prof, sel = $("tgPlaySel");
+  if (!sel) return;
+  if (!d || d.error) { if (d && d.error) $("tgPlayNow").textContent = d.error; return; }
+  const all = d.static.map((x) => Object.assign({ on: true }, x)).concat((d.parked || []).map((x) => Object.assign({ on: false }, x))).sort((a, b) => a.tg - b.tg);
+  const keep = sel.value;
+  sel.innerHTML = all.length ? all.map((x) => `<option value="${x.tg}">TG ${x.tg} – ${esc(x.name || "")}${x.on ? " ●" : ""}</option>`).join("")
+    : '<option value="">No talkgroups yet – press STATIC TG</option>';
+  if (keep && all.some((x) => String(x.tg) === keep)) sel.value = keep;
+  else if (d.static.length === 1) sel.value = String(d.static[0].tg);
+  $("tgPlayNow").textContent = d.static.length === 1 ? `Playing TG ${d.static[0].tg} ${d.static[0].name || ""}` :
+    d.static.length ? `${d.static.length} talkgroups on (● in the list)` : "No talkgroup on";
+}
+$("tgPlayGo").onclick = () => {
+  const tg = parseInt($("tgPlaySel").value, 10);
+  if (!(tg > 0)) { tgOpen(); return; }
+  tgOnly(tg);
+};
 function renderTgPanel() {
+  renderTgPlay();
   const d = TGP.prof, box = $("tgMine");
   if (!box || $("tgModal").hidden) return;
   box.style.opacity = "";
@@ -3131,15 +3182,29 @@ function renderTgPanel() {
   const rows = on.concat(off).sort((a, b) => a.tg - b.tg);
   box.innerHTML = rows.length ? rows.map((x) => {
     const h = tgHeard(x.tg);
-    return `<div class="row" style="gap:10px;align-items:center;padding:3px 0"><label style="display:flex;gap:6px;align-items:center;min-width:6em"><input type="checkbox" data-tg="${x.tg}" data-slot="${x.slot}" ${x.on ? "checked" : ""}><b>TG ${x.tg}</b></label>` +
-      `<span>${esc(x.name || "")}</span>${h ? `<span class="pill pill-on" style="font-size:10px">${h}</span>` : ""}<span class="grow"></span>` +
+    return `<div class="tg-row${x.on ? " on" : ""}"><label class="tg-sw" title="${x.on ? "On – click to stop hearing it" : "Off – click to hear it"}"><input type="checkbox" data-tg="${x.tg}" data-slot="${x.slot}" ${x.on ? "checked" : ""}><span>${x.on ? "ON" : "OFF"}</span></label>` +
+      `<b>TG ${x.tg}</b><span>${esc(x.name || "")}</span>${h ? `<span class="pill pill-on" style="font-size:10px">${h}</span>` : ""}<span class="grow"></span>` +
+      `<button class="btn sm" data-only="${x.tg}" title="Hear only this talkgroup: every other one is switched off (kept in this list)">▶ Only this</button>` +
       (x.on ? "" : `<button class="btn sm" data-forget="${x.tg}" title="Take it off this list">✕</button>`) + "</div>";
   }).join("") : '<span class="muted">No talkgroups yet – use a quick set or the list below.</span>';
   if (d.auto) box.insertAdjacentHTML("beforeend", `<div class="muted">Auto-static: TG ${d.auto} (set by keying up a radio)</div>`);
   box.querySelectorAll("input[data-tg]").forEach((c) => (c.onchange = () =>
     c.checked ? tgSend("add", +c.dataset.tg) : tgSend("remove", +c.dataset.tg, { slot: +c.dataset.slot, park: true })));
   box.querySelectorAll("button[data-forget]").forEach((b) => (b.onclick = () => tgSend("forget", +b.dataset.forget)));
+  box.querySelectorAll("button[data-only]").forEach((b) => (b.onclick = () => tgOnly(+b.dataset.only)));
+  const bar = `<div class="row" style="gap:6px;margin-bottom:6px"><button class="btn sm" id="tgAllOn">All on</button><button class="btn sm" id="tgAllOff">All off</button>` +
+    `<span class="small muted">${on.length} on · ${off.length} off</span></div>`;
+  if (rows.length) box.insertAdjacentHTML("afterbegin", bar);
+  if ($("tgAllOn")) $("tgAllOn").onclick = () => off.forEach((x, i) => setTimeout(() => tgSend("add", x.tg), i * 500));
+  if ($("tgAllOff")) $("tgAllOff").onclick = () => on.forEach((x, i) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true }), i * 500));
   renderTgAll();
+}
+function tgOnly(tg) {          // hear just this one: switch it on, park every other static talkgroup
+  const d = TGP.prof; if (!d || d.error) return;
+  let i = 0;
+  if (!d.static.some((x) => x.tg === tg)) setTimeout(() => tgSend("add", tg), (i++) * 500);
+  d.static.filter((x) => x.tg !== tg).forEach((x) => setTimeout(() => tgSend("remove", x.tg, { slot: x.slot, park: true }), (i++) * 500));
+  toast(`Switching to TG ${tg} only – BrandMeister applies it within a minute`);
 }
 function renderTgAll() {
   const box = $("tgAll");
