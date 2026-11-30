@@ -3170,6 +3170,7 @@ $("bmTgAdd").onclick = () => {
   if (!(tg > 0)) { toast("Type a talkgroup number first", "warn"); return; }
   $("bmTgList").textContent = "Adding…"; send({ cmd: "bm_tg", action: "add", tg, slot: 0 }); $("bmTgNew").value = "";
 };
+$("bmTgBrowse").onclick = () => tgOpen();
 $("bmTgLoad").onclick = () => { $("bmTgList").textContent = "Loading…"; send({ cmd: "bm_tg", action: "list" }); };
 function renderBmTg(d) {
   const box = $("bmTgList");
