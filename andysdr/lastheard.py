@@ -25,7 +25,7 @@ MAX_ROWS = 200
 SAME_CALL_GAP_S = 4.0        # voice bursts closer together than this belong to the same transmission
 PUSH_EVERY_S = 1.0           # a running transmission is re-sent to the screens about once a second
 
-RE_SYNC = re.compile(r"Sync:\s*[+-]?\s*(DMR|P25|NXDN|dPMR|YSF|D-STAR|M17|X2-TDMA|ProVoice)", re.I)
+RE_SYNC = re.compile(r"Sync:\s*[+-]?\s*(DMR|P25|NXDN|dPMR|YSF|D-?STAR|M17|X2-TDMA|ProVoice)", re.I)
 RE_CC = re.compile(r"Color Code\s*=\s*(\d+)", re.I)
 RE_DMR = re.compile(r"\bSLOT\s*(\d)\b.*?\bTGT\s*=\s*(\d+)\s+SRC\s*=\s*(\d+)(.*)$", re.I)
 RE_FLCO = re.compile(r"FLCO\s*=\s*0x([0-9A-F]+)", re.I)
@@ -33,6 +33,9 @@ RE_P25_GRP = re.compile(r"\bGroup\s+(\d+)\s+Source\s+(\d+)", re.I)
 RE_P25_UU = re.compile(r"\bTarget\s+(\d+)\s+Source\s+(\d+)", re.I)
 RE_NXDN = re.compile(r"\bSrc\s*=\s*(\d+)\s*-\s*Dst/TG\s*=\s*(\d+)", re.I)
 RE_M17 = re.compile(r"\bCAN:\s*(\d+)\s+DST:\s*(\S+)\s+SRC:\s*(\S+)", re.I)
+# Fusion (YSF) and D-STAR send callsigns: "DST: ALL        SRC: G4ABC" / " DST: CQCQCQ   SRC: M7FEP   ID51"
+RE_CS_SRC = re.compile(r"\bSRC:\s*([A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4})\b", re.I)
+RE_CS_DST = re.compile(r"\bDST:\s*([A-Z0-9*/-]{2,10})(?=\s)", re.I)
 RE_NAC = re.compile(r"\bNAC(?:/CC)?:\s*([0-9A-F]+)", re.I)
 
 PRIVATE_FLCO = {0x03, 0x07, 0x13, 0x23}      # unit-to-unit and Capacity Plus private calls
@@ -43,7 +46,7 @@ def parse(line, ctx):
     "Sync:" protocol and colour code / NAC so that a later line can say which system it belongs to."""
     m = RE_SYNC.search(line)
     if m:
-        ctx["proto"] = {"D-STAR": "D-STAR"}.get(m.group(1).upper(), m.group(1).upper() if m.group(1).upper() != "DPMR" else "dPMR")
+        ctx["proto"] = {"D-STAR": "D-STAR", "DSTAR": "D-STAR"}.get(m.group(1).upper(), m.group(1).upper() if m.group(1).upper() != "DPMR" else "dPMR")
     m = RE_CC.search(line)
     if m:
         ctx["cc"] = m.group(1)
@@ -61,6 +64,20 @@ def parse(line, ctx):
         return {"proto": "M17", "slot": 0, "src": src, "tgt": dst,
                 "kind": "group" if dst in ("BROADCAST", "ALL") or dst.startswith("#") else "private",
                 "emerg": False, "enc": "encrypted" in low or "scrambl" in low}
+    if ctx.get("proto") in ("YSF", "D-STAR"):
+        m = RE_CS_SRC.search(line)
+        if m:
+            src = m.group(1).upper()
+            d = RE_CS_DST.search(line + " ")
+            dst = d.group(1).upper() if d and d.group(1).upper() != "SRC:" else ""
+            if dst in ("CQCQCQ", "ALL", "*****"):
+                dst = "ALL" if ctx["proto"] == "YSF" else "CQCQCQ"
+            if dst:
+                ctx["cs_last"] = (src, dst)
+            elif ctx.get("cs_last", ("", ""))[0] == src:   # later frames often carry no destination: same call
+                dst = ctx["cs_last"][1]
+            return {"proto": ctx["proto"], "slot": 0, "src": src, "tgt": dst, "kind": "group",
+                    "emerg": "urgent" in low or "emergency" in low, "enc": False}
     m = RE_DMR.search(line)
     if m:
         slot, tgt, src, tail = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)

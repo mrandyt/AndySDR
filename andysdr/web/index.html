@@ -128,7 +128,9 @@
         <div class="q-group" data-help="qband" data-pg="tune"><span class="q-lab">BAND</span><select class="ad-sel" id="adBand" aria-label="Band"></select><div class="q-row" id="qBand"></div></div>
         <div class="q-group" data-help="qhot" data-pg="digital"><span class="q-lab">MY HOTSPOT</span>
           <div class="q-row hot-row">
-            <button class="key q" id="hotGo" title="Tune to your saved DMR hotspot and start the DMR decoder">HOTSPOT</button>
+            <button class="key q" id="hotGo" title="Tune to your saved hotspot and start the decoder for the modes picked beside it">HOTSPOT</button>
+            <select id="hotMode" title="Which digital modes to decode from your hotspot. ALL hears DMR, Fusion and D-Star (whatever BlueDV sends)">
+              <option value="all">ALL</option><option value="dmr">DMR</option><option value="ysf">FUSION</option><option value="dstar">D-STAR</option></select>
             <button class="key q" id="hotEdit" title="Change the saved hotspot details">EDIT</button>
             <button class="key q" id="hotStaticTg" title="Choose the BrandMeister talkgroups your hotspot passes on">STATIC TG</button>
           </div>
@@ -333,7 +335,7 @@
         <option value="p25p1">P25 Phase 1</option><option value="p25p2">P25 Phase 2</option>
         <option value="nxdn48">NXDN 4800</option><option value="nxdn96">NXDN 9600</option>
         <option value="dpmr">dPMR</option><option value="ysf">YSF / C4FM</option>
-        <option value="m17">M17</option><option value="dstar">D-STAR</option>
+        <option value="m17">M17</option><option value="dstar">D-STAR</option><option value="hotspot">Hotspot: DMR + Fusion + D-STAR</option>
         <option value="dmr_inv">DMR (inverted)</option><option value="dpmr_inv">dPMR (inverted)</option><option value="provoice">ProVoice</option><option value="x2tdma">X2-TDMA</option>
         <optgroup label="Trunked – follows each call onto its own channel">
           <option value="dmr_trunk">DMR trunked (Tier III / Capacity+ / Connect+)</option>

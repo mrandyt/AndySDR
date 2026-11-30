@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.39.4"
+VERSION = "1.40.0"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -58,7 +58,7 @@ DEFAULTS = {
     "gain_cal": {},               # the best RF gain found for each band and receiver (see gaincal)
     "start_with_windows": False,  # put AndySDR in Windows' sign-in start list so a restart cannot cost a pass
     "keep_iq": False,             # keep the raw Meteor IQ recording after SatDump has made the pictures (large files)
-    "hotspot_name": "My hotspot", "hotspot_freq": 438800000, "hotspot_cc": 1, "hotspot_ts": 2, "hotspot_tg": "",   # saved DMR hotspot
+    "hotspot_name": "My hotspot", "hotspot_freq": 438800000, "hotspot_cc": 1, "hotspot_ts": 2, "hotspot_tg": "", "hotspot_mode": "all",   # saved hotspot (mode: all/dmr/ysf/dstar)
     "notch_on": False, "notch_hz": 1000, "notch_q": 20, "auto_notch": False,   # audio notch filters
     "noise_blanker": True,        # remove impulse noise (ignition, switching) in AM / SSB / CW
     "bw_auto": True,              # channel bandwidth follows the suggestion (decoder / Auto ID / band plan)

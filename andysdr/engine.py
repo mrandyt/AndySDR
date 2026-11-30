@@ -1147,9 +1147,14 @@ class Radio:
             self._push_state(True)
         self.call(do)
 
-    def set_hotspot(self, name=None, freq=None, cc=None, ts=None, tg=None):
-        """Save the DMR hotspot profile (frequency, colour code, timeslot, talkgroup)."""
+    HOTSPOT_MODES = ("all", "dmr", "ysf", "dstar")
+
+    def set_hotspot(self, name=None, freq=None, cc=None, ts=None, tg=None, mode=None):
+        """Save the hotspot profile (frequency, colour code, timeslot, talkgroup, and which digital modes to decode:
+        all = DMR + Fusion + D-Star together, or one of them on its own)."""
         def do():
+            if mode in self.HOTSPOT_MODES:
+                self.s["hotspot_mode"] = mode
             if name is not None:
                 self.s["hotspot_name"] = str(name)[:30] or "My hotspot"
             if freq:
@@ -1868,7 +1873,8 @@ class Radio:
             "dsd_gate": bool(self.s.get("dsd_gate", False)),
             "bw": self.rx.bandwidth() if self.rx else 0, "bw_auto": bool(self.s.get("bw_auto", True)),
             "auto_owned": self.auto_owned,
-            "hotspot": {"name": str(self.s.get("hotspot_name", "My hotspot")), "freq": int(self.s.get("hotspot_freq", 435000000)),
+            "hotspot": {"mode": self.s.get("hotspot_mode", "all") if self.s.get("hotspot_mode") in self.HOTSPOT_MODES else "all",
+                        "name": str(self.s.get("hotspot_name", "My hotspot")), "freq": int(self.s.get("hotspot_freq", 435000000)),
                         "cc": int(self.s.get("hotspot_cc", 1)), "ts": int(self.s.get("hotspot_ts", 2)), "tg": str(self.s.get("hotspot_tg", ""))},
             "notch": {"on": bool(self.s.get("notch_on", False)), "hz": float(self.s.get("notch_hz", 1000)),
                       "q": float(self.s.get("notch_q", 20)), "auto": bool(self.s.get("auto_notch", False)),

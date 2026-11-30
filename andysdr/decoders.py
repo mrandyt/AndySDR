@@ -61,6 +61,7 @@ DSD_MODES = {
     "nxdn48": ["-fi"], "nxdn96": ["-fn"], "dpmr": ["-fm"], "ysf": ["-fy"], "m17": ["-fz"],
     "provoice": ["-fp"], "x2tdma": ["-fx"],
     "dstar": ["-fd"],                                   # D-STAR voice
+    "hotspot": ["-fa"],                                 # your own hotspot: DMR + YSF (Fusion) + D-STAR at once
     "dmr_inv": ["-fs", "-xr"], "dpmr_inv": ["-fm", "-xd"],
     "bm": ["-fs"],                                      # BrandMeister over the internet (andysdr.netdmr): no radio needed   # inverted-polarity DMR / dPMR (some radios and RTL dongles)
 }

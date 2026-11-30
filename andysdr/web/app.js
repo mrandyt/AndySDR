@@ -2691,6 +2691,7 @@ function suggestBw() {
 function renderHotspot() {
   const h = S.hotspot; if (!h || !$("hotGo")) return;
   $("hotGo").textContent = h.name.toUpperCase();
+  if ($("hotMode") && document.activeElement !== $("hotMode")) $("hotMode").value = h.mode || "all";
   const mhz = (h.freq / 1e6).toFixed(4);
   let t = `${mhz} MHz · colour code ${h.cc} · timeslot ${h.ts}` + (h.tg ? ` · TG ${h.tg}` : "");
   if (h.freq >= 435e6 && h.freq <= 438e6) t += " – note: 435–438 MHz is the amateur-satellite segment in the UK band plan, check where your hotspot is allowed to work";
@@ -2717,10 +2718,10 @@ function hotspotSettings(force) {
     if (sq !== knobs.sq.value) knobs.sq.set(sq, true);
     if (S.auto_identify !== false) { try { localStorage.setItem("andysdr_hotspot_autoid", "1"); } catch (e) { /* */ } send({ cmd: "auto_identify", on: false }); }
   }
-  if (on && !hotspotSettings.started && !(S.decoder === "dsd" && /^(dmr|auto)/.test(S.decoder_sub || "dmr"))) {
-    hotspotSettings.started = true;              // arrived on the hotspot with no DMR decoder (e.g. after a restart): start it once
+  if (on && !hotspotSettings.started && !(S.decoder === "dsd" && (S.decoder_sub || "dmr") === hotSub())) {
+    hotspotSettings.started = true;              // arrived on the hotspot without its decoder (e.g. after a restart): start it once
     if (S.mode !== "DIG") send({ cmd: "tune", freq: h.freq, mode: "DIG" });
-    send({ cmd: "decoder", id: "dsd", sub: "dmr" });
+    send({ cmd: "decoder", id: "dsd", sub: hotSub() });
   }
   if (!on) hotspotSettings.started = false;
   if (!on && hotOn) {
@@ -2728,6 +2729,11 @@ function hotspotSettings(force) {
     let back = false; try { back = localStorage.getItem("andysdr_hotspot_autoid") === "1"; localStorage.removeItem("andysdr_hotspot_autoid"); } catch (e) { /* */ }
     if (back) send({ cmd: "auto_identify", on: true });
   }
+}
+// the decoder for the modes picked beside the HOTSPOT button: ALL = DMR + Fusion (YSF) + D-Star together
+function hotSub() {
+  const m = (S.hotspot && S.hotspot.mode) || "all";
+  return m === "all" ? "hotspot" : m;
 }
 function hotRemember() {          // you changed gain or squelch while on the hotspot: use that next time
   if (!hotOn) return;
@@ -2737,8 +2743,15 @@ function hotspotInit() {
   $("hotGo").addEventListener("click", () => {
     const h = S.hotspot; if (!h) return;
     send({ cmd: "tune", freq: h.freq, mode: "DIG" }); send({ cmd: "stepsize", hz: 12500 });
-    send({ cmd: "decoder", id: "dsd", sub: "dmr" });
+    send({ cmd: "decoder", id: "dsd", sub: hotSub() });
     hotspotSettings(true);
+  });
+  $("hotMode").addEventListener("change", () => {
+    const mode = $("hotMode").value;
+    S.hotspot = Object.assign({}, S.hotspot, { mode });
+    send({ cmd: "hotspot_save", mode });
+    if (hotOn) send({ cmd: "decoder", id: "dsd", sub: hotSub() });   // already listening: switch now
+    toast({ all: "Hotspot: DMR, Fusion and D-Star", dmr: "Hotspot: DMR only", ysf: "Hotspot: Fusion only", dstar: "Hotspot: D-Star only" }[mode], "info");
   });
   $("hotEdit").addEventListener("click", () => { $("hotForm").hidden = !$("hotForm").hidden; renderHotspot(); });
   $("hotSave").addEventListener("click", () => {
@@ -3427,9 +3440,11 @@ setInterval(() => { if (ISM.rows.length && $("tab-ism").classList.contains("acti
 const LH = { rows: [], db: null, t: null };
 // "now on air": while a digital voice call is going, the name line under the frequency shows the talkgroup and caller
 function onAir(r) {
-  if (!r || !["DMR", "P25", "NXDN"].includes(r.proto)) return;
+  if (!r || !["DMR", "P25", "NXDN", "YSF", "D-STAR", "M17"].includes(r.proto)) return;
   if (r.last && Date.now() / 1000 - r.last > 6) return;          // an old entry being refreshed, not a live call
-  const to = r.kind === "private" ? `PRIVATE ${r.tgt}` : `TG ${r.tgt}${r.tgname ? " " + r.tgname : ""}`;
+  const callsignMode = typeof r.src === "string";                // Fusion / D-Star / M17 carry callsigns, not IDs
+  const to = callsignMode ? `${r.proto === "YSF" ? "FUSION" : r.proto}${r.tgt ? " → " + r.tgt : ""}`
+    : r.kind === "private" ? `PRIVATE ${r.tgt}` : `TG ${r.tgt}${r.tgname ? " " + r.tgname : ""}`;
   const who = r.call || r.src;
   ONAIR.until = Date.now() + 4000;
   const el = $("lcdTag"); el.classList.add("onair");
@@ -4289,7 +4304,7 @@ const HELP = {
   watchlist: ["Watch list", "Type the callsigns, radio IDs and talkgroups you want to be told about, one per line. M7FEP is one callsign; G4* is every callsign starting G4; 2356184 is a radio ID or a talkgroup with that number; TG235 means talkgroup 235 only. The moment one of them is heard on DMR, P25, NXDN or M17 you get a pop-up and a short beep on every screen that has AndySDR open, and the Android app sends a notification. The same person is only announced again after three minutes. Click the 🔔 beside anybody in Last heard to add or remove them. Turn the beep off with the Beep on this screen box."],
   lastheard: ["Last heard", "Every DMR, P25, NXDN or M17 transmission AndySDR decodes becomes one row: the time, who was talking (callsign and name from the RadioID list, or just the ID if they are not registered), the talkgroup it was sent to (or the person for a private call), the system (DMR slot, colour code, P25 NAC, M17 channel access number), the frequency and how long they talked. Newest is at the top; a dot marks a call in progress. Export CSV saves the whole list as a spreadsheet. Click a frequency to tune to it, a callsign to look it up on QRZ.com. 🔒 means encrypted – the IDs show but the speech cannot be decoded; 🚨 is an emergency call. The callsign list is downloaded by the PC itself from RadioID.net the first time, then refreshed every four weeks (or press Update callsign list now); if the internet is down the old list is kept. Talkgroup names come from the BrandMeister list and from any talkgroups you imported from RadioReference. The tablet and phone show the same list through the PC, so they need no download of their own. M17 stations send their callsign in the signal, so they are shown even without the list."],
   qjump: ["Tune / Digital / Tools pages", "The three buttons under the display switch the group of quick buttons below them, so nothing has to be scrolled. TUNE: mode, filter width and band. DIGITAL: your hotspot, the digital voice bands (DMR, P25, M17, TETRA) and the decoder buttons. TOOLS: notch filters, skip / lock-out, audio switches and the pictures, replay and recordings buttons. AndySDR remembers the page you used last. ⚙ CUSTOMISE hides the buttons you will never use: press it, tap any button to hide it, then press DONE; SHOW HIDDEN brings them all back. The list is kept on the radio PC, so the PC, the tablet and the phone all show the same buttons."],
-  qhot: ["My hotspot", "Your saved DMR hotspot. Press the big button to tune to it, switch to digital mode and start the DMR decoder in one go – the callsigns and talkgroups your hotspot passes appear in the decoder list. EDIT lets you change the name, frequency (MHz), colour code, timeslot and talkgroup; SAVE keeps them for next time. Keep RF GAIN low when the hotspot is close to the receiver."],
+  qhot: ["My hotspot", "Your saved hotspot (e.g. BlueDV with an MMDVM dongle). Press the big button to tune to it, switch to digital mode and start the decoder in one go – the callsigns and talkgroups your hotspot passes appear in the decoder list and under the frequency. The box beside it picks what to decode: ALL hears DMR, Fusion (YSF) and D-Star – whatever BlueDV is sending; pick DMR, FUSION or D-STAR on its own if one mode is all you use, as a single mode locks on a little faster. BlueDV cannot play the voice on the PC itself without an AMBE3000 stick, so AndySDR is what you hear it through. EDIT lets you change the name, frequency (MHz), colour code, timeslot and talkgroup; SAVE keeps them for next time. Keep RF GAIN low when the hotspot is close to the receiver."],
   qdigi: ["Digital voice band", "Pick DMR, dPMR, P25, M17, NXDN or TETRA (Airwave) from the list: AndySDR tunes to the bottom of that band, sets the mode and step for it and starts the matching decoder. SEARCH BAND then sweeps the whole band and stops on any activity so the decoder can lock on (SKIP moves on to the next one). TETRA and TETRAPOL show signalling only; encrypted voice cannot be decoded."],
   qnotch: ["Notch filters", "Cut an annoying steady whistle or carrier out of what you hear (it does not touch what the decoders receive). NOTCH is one filter you aim yourself: switch it on, then drag the slider until the whistle disappears – the pitch shows in Hz; NARROW removes only that pitch, WIDE also takes a little around it. AUTO listens for steady whistles, heterodynes and carriers in the audio and notches them by itself (up to three, released a couple of seconds after the whistle goes); speech passes through. Both work in every mode. The Hz are the pitch of the audio, not the radio frequency – to get rid of a carrier that is a different signal, move the receiver or narrow the WIDTH. The radio's own FM / DAB broadcast notches are separate switches under Device settings (RSP2 / RSPdx etc.)."],
   qlock: ["Skip / lock out", "Stops the scanner dwelling on something you don't want to hear. While it is stopped on a transmission (or searching) press SKIP and it carries straight on to the next channel – nothing is locked out, so it is visited again next time round. SKIP 10 MIN also carries straight on, but then ignores that channel for ten minutes; it is scanned again when the time is up (or when AndySDR is restarted). LOCK OUT is the permanent version (the L/O key): a memory channel stays locked out until you untick L/O in the MEMORY tab. UNSKIP clears all temporary skips and search lockouts at once – the number shows how many are being ignored and hovering lists them. Keyboard: N = skip to the next channel, I = skip for 10 minutes."],
