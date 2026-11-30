@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.40.0"
+VERSION = "1.41.0"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -92,7 +92,9 @@ DEFAULTS = {
     "mesh_conn": {},              # MeshCore companion board: {"kind": serial|tcp|ble, "target": ..., "auto": True}        # e.g. ["192.168.1.20:1234"]
     "tetra_udp_port": 42000,
     "dsd_extra_args": "",
-    "bm_host": "51.68.220.36", "bm_port": 62031, "bm_id": "", "bm_callsign": "", "bm_password": "", "bm_api_key": "", "bm_device_id": "", "bm_tg_parked": [], "start_bluedv": False, "bluedv_path": "",   # BrandMeister listener / talkgroup changer
+    "bm_host": "51.68.220.36", "bm_port": 62031, "bm_id": "", "bm_callsign": "", "bm_password": "", "bm_api_key": "", "bm_device_id": "", "bm_tg_parked": [], "start_bluedv": False, "bluedv_path": "",
+    "hotspot_modem_port": "", "hotspot_rf_level": 20, "hotspot_tx_offset": 0, "hotspot_rx_offset": 0,   # AndySDR as hotspot software (instead of BlueDV)
+    # BrandMeister listener / talkgroup changer
     "dsd_dc_remove": True,           # centre the discriminator audio before DSD-FME (cures tuning-error decode failures)
     "dsd_memory": {},                 # frequency (kHz) -> the DSD-FME frame type that locked there, so Auto starts on it
     "dsd_gate": False,                # feed DSD-FME silence while the squelch is closed (stops "voice" decoded from noise)

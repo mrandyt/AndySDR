@@ -527,7 +527,8 @@ class Server:
                                                  "watch_list", "dmr_db_auto", "start_with_windows",
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
                                                  "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id",
-                                                 "start_bluedv", "bluedv_path")}
+                                                 "start_bluedv", "bluedv_path", "hotspot_modem_port", "hotspot_rf_level",
+                                                 "hotspot_tx_offset", "hotspot_rx_offset")}
                          | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
@@ -824,6 +825,10 @@ class Server:
                            "bm_api_key": lambda v: str(v).strip()[:2000],
                            "bm_device_id": lambda v: re.sub(r"\D", "", str(v))[:9],
                            "start_bluedv": bool, "bluedv_path": lambda v: str(v).strip().strip('"')[:260],
+                           "hotspot_modem_port": lambda v: re.sub(r"[^A-Za-z0-9/._-]", "", str(v)).strip()[:40],
+                           "hotspot_rf_level": lambda v: max(0, min(100, int(float(v)))),
+                           "hotspot_tx_offset": lambda v: max(-20000, min(20000, int(float(v)))),
+                           "hotspot_rx_offset": lambda v: max(-20000, min(20000, int(float(v)))),
                            "dmr_db_auto": bool, "start_with_windows": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
                 for k, v in m.get("values", {}).items():
                     if k in allowed:

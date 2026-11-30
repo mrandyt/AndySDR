@@ -127,11 +127,12 @@ def parse_dmrd(pkt):
 DEFAULT_FREQ_HZ = 434000000          # reported only: BrandMeister refuses a hotspot with no frequency (it never transmits)
 
 
-def config_packet(rid, callsign, freq_hz=DEFAULT_FREQ_HZ, lat=0.0, lon=0.0, location="", software="AndySDR"):
-    """RPTC: who this 'hotspot' is.  Simplex ('4'), 1 W shown - nothing is ever transmitted."""
+def config_packet(rid, callsign, freq_hz=DEFAULT_FREQ_HZ, lat=0.0, lon=0.0, location="", software="AndySDR",
+                  cc=1, power=1, description="Receive only", package="AndySDR receive only"):
+    """RPTC: who this hotspot is (simplex, '4')."""
     body = ("%-8.8s%09u%09u%02u%02u%8.8s%9.9s%03d%-20.20s%-19.19s%c%-124.124s%-40.40s%-40.40s" % (
-        callsign.upper(), freq_hz, freq_hz, 1, 1, "%08.4f" % lat, "%09.4f" % lon, 0, location, "Receive only",
-        "4", "", software, "AndySDR receive only"))
+        callsign.upper(), freq_hz, freq_hz, power, cc, "%08.4f" % lat, "%09.4f" % lon, 0, location, description,
+        "4", "", software, package))
     return b"RPTC" + struct.pack(">I", rid) + body.encode("ascii", "replace")
 
 
@@ -152,6 +153,7 @@ class NetDmr:
         self._run = False
         self._t = None
         self.sock = None
+        self.modem = None             # andysdr.mmdvm.Modem when AndySDR is the hotspot software (instead of BlueDV)
 
     # ------------------------------------------------------------------ control
     def start(self):
@@ -163,6 +165,9 @@ class NetDmr:
 
     def stop(self):
         self._run = False
+        if self.modem is not None:
+            self.modem.close()
+            self.modem = None
         if self.sock is not None:
             try:
                 self.sock.sendto(b"RPTCL" + struct.pack(">I", self._rid()), self._addr())
@@ -176,6 +181,7 @@ class NetDmr:
 
     def status(self):
         return {"state": self.state, "error": self.error, "calls": self.calls, "last": self.last,
+                "modem": self.modem.description if self.modem is not None else "",
                 "host": self.s.get("bm_host") or DEFAULT_HOST, "id": self._rid()}
 
     # ------------------------------------------------------------------ helpers
@@ -205,6 +211,28 @@ class NetDmr:
             return data
         except socket.timeout:
             return None
+
+    # ------------------------------------------------------------------ the hotspot dongle
+    def modem_port(self):
+        return str(self.s.get("hotspot_modem_port") or "").strip()
+
+    def _open_modem(self, modem_factory=None):
+        """Open the dongle (once).  Returns False, with the reason shown, if it cannot be used."""
+        if self.modem is not None or not self.modem_port():
+            return True
+        from .mmdvm import Modem
+        try:
+            m = (modem_factory or Modem)(self.modem_port(), int(self.s.get("hotspot_freq") or DEFAULT_FREQ_HZ),
+                                         cc=int(self.s.get("hotspot_cc") or 1),
+                                         rf_level=int(self.s.get("hotspot_rf_level", 20) or 20),
+                                         tx_offset=int(self.s.get("hotspot_tx_offset", 0) or 0),
+                                         rx_offset=int(self.s.get("hotspot_rx_offset", 0) or 0))
+            m.open()
+        except Exception as e:      # noqa: BLE001
+            self._set("error", str(e))
+            return False
+        self.modem = m
+        return True
 
     # ------------------------------------------------------------------ login
     def _login(self):
@@ -238,7 +266,12 @@ class NetDmr:
             freq = int(float(self.s.get("bm_freq_hz") or DEFAULT_FREQ_HZ))
         except (TypeError, ValueError):
             freq = DEFAULT_FREQ_HZ
-        self._send(config_packet(rid, call, freq, lat, lon))
+        if self.modem is not None:
+            freq = self.modem.freq
+            self._send(config_packet(rid, call, freq, lat, lon, cc=self.modem.cc, power=1,
+                                     description="AndySDR hotspot", package=(self.modem.description or "MMDVM")[:40]))
+        else:
+            self._send(config_packet(rid, call, freq, lat, lon))
         r = self._recv(5)
         if not r or not r.startswith(b"RPTACK"):
             got = r[:6].decode("ascii", "replace") if r else "no answer"
@@ -256,7 +289,7 @@ class NetDmr:
         while self._run:
             try:
                 self.sock = self.sock_factory()
-                if not self._login():
+                if not self._open_modem() or not self._login():
                     self.sock.close()
                     self.sock = None
                     for _ in range(int(backoff * 10)):
@@ -313,6 +346,11 @@ class NetDmr:
                      d["slot"] + 1)
         self.last = {"src": d["src"], "dst": d["dst"], "slot": d["slot"] + 1, "private": d["private"],
                      "t": round(self.clock(), 1)}
+        if self.modem is not None:
+            try:
+                self.modem.send_dmr(d["data"], d["ftype"], d["dtype"])
+            except Exception:     # noqa: BLE001
+                swallowed(log, "netdmr:modem")
         try:
             self.on_audio(timeslot_pair(d["data"], d["slot"]))
             if d["ftype"] == 2 and d["dtype"] == 2:          # voice terminator: let the decoder finish the call

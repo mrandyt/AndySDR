@@ -37,6 +37,8 @@ def start(settings, platform=sys.platform, opener=None, runner=subprocess.run):
     """Start BlueDV if the setting is on.  Returns a short message for the log, or ''."""
     if not settings.get("start_bluedv") or not platform.startswith("win"):
         return ""
+    if settings.get("hotspot_modem_port"):
+        return "BlueDV not started: AndySDR is running the hotspot dongle itself"
     exe = find_bluedv(str(settings.get("bluedv_path") or "").strip())
     if not exe:
         return "BlueDV was not found - set its location in Settings > Decoders"

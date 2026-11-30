@@ -168,7 +168,7 @@ function onJSON(m) {
     case "bm_tg": renderBmTg(d); TGP.prof = d; renderTgPanel(); break;
     case "bm_tg_all": TGP.all = d.all || []; renderTgAll(); break;
     case "bm_status":
-      $("bmStat").textContent = d.error ? d.error : ({ connecting: "Connecting…", connected: `Connected · ${d.calls} call${d.calls === 1 ? "" : "s"}` +
+      $("bmStat").textContent = d.error ? d.error : ({ connecting: "Connecting…", connected: `Connected${d.modem ? " · dongle " + d.modem.split(" ")[0] : ""} · ${d.calls} call${d.calls === 1 ? "" : "s"}` +
         (d.last ? ` · last ${d.last.src} → ${d.last.private ? "ID" : "TG"} ${d.last.dst} (TS${d.last.slot})` : ""), off: "Off" })[d.state] || "";
       break;
     case "import_result":
@@ -222,6 +222,7 @@ function onHello(h) {
   $("bdvStart").checked = !!st.start_bluedv; $("bdvPath").value = st.bluedv_path || "";
   $("bmDev").value = st.bm_device_id || ""; $("bmKey").placeholder = st.bm_api_key_set ? "saved – type to change" : "not set yet";
   $("bmId").value = st.bm_id || ""; $("bmCall").value = st.bm_callsign || ""; $("bmHost").value = st.bm_host || "51.68.220.36";
+  $("hsPort").value = st.hotspot_modem_port || ""; $("hsPower").value = st.hotspot_rf_level != null ? st.hotspot_rf_level : 20;
   $("bmPort").value = st.bm_port || 62031; $("bmPass").placeholder = st.bm_password_set ? "saved – type to change" : "not set yet";
   $("ntfyOn").checked = !!st.ntfy_enabled; $("ntfyTopic").value = st.ntfy_topic || ""; $("ntfyServer").value = st.ntfy_server || "https://ntfy.sh";
   $("tidyFill").value = st.tidy_min_fill || 0;
@@ -3152,7 +3153,9 @@ $("updDl").onchange = () => send({ cmd: "settings", values: { update_auto_downlo
   ($(id).onchange = () => send({ cmd: "settings", values: { [key]: $(id).checked }, quiet: true })));
 $("alTest").onclick = () => send({ cmd: "alert_test" });
 $("bmSave").onclick = () => {
-  const v = { bm_id: $("bmId").value, bm_callsign: $("bmCall").value, bm_host: $("bmHost").value, bm_port: $("bmPort").value };
+  const v = { bm_id: $("bmId").value, bm_callsign: $("bmCall").value, bm_host: $("bmHost").value, bm_port: $("bmPort").value,
+              hotspot_modem_port: $("hsPort").value.trim().toUpperCase().replace(/^(\d+)$/, "COM$1") };
+  if ($("hsPower").value) v.hotspot_rf_level = $("hsPower").value;
   if ($("bmPass").value) v.bm_password = $("bmPass").value;
   send({ cmd: "settings", values: v }); $("bmPass").value = "";
   if (v.bm_password) $("bmPass").placeholder = "saved – type to change";
@@ -3282,7 +3285,11 @@ document.querySelectorAll("#tgModal [data-set]").forEach((b) => (b.onclick = () 
   const have = new Set(((TGP.prof && TGP.prof.static) || []).map((x) => x.tg));
   b.dataset.set.split(",").map(Number).filter((t) => !have.has(t)).forEach((t, i) => setTimeout(() => tgSend("add", t, { quiet: true }), i * 700)); toast("Adding " + b.textContent);
 }));
-$("bmGo").onclick = () => { $("dsdSub").value = "bm"; send({ cmd: "decoder", id: "dsd", sub: "bm" }); };
+$("bmGo").onclick = () => {
+  $("bmSave").click();                                   // whatever is typed in counts
+  if (!$("hsPort").value.trim()) { toast("Enter the dongle's COM port first (Device Manager, USB-SERIAL CH340 – e.g. COM9)", "error"); return; }
+  setTimeout(() => { $("dsdSub").value = "bm"; send({ cmd: "decoder", id: "dsd", sub: "bm" }); }, 500);
+};
 $("ntfyOn").onchange = () => send({ cmd: "settings", values: { ntfy_enabled: $("ntfyOn").checked } });
 $("ntfySave").onclick = () => send({ cmd: "settings", values: { ntfy_topic: $("ntfyTopic").value, ntfy_server: $("ntfyServer").value } });
 $("ntfyTest").onclick = () => { if (!$("ntfyOn").checked) { toast("Switch on 'Send alerts to my phone' first", "warn"); return; } send({ cmd: "alert_test" }); };
