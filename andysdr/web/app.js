@@ -4539,11 +4539,15 @@ function renderSurvey(d) {
   const mins = Math.max(1, Math.round((d.t1 - d.t0) / 60)), dur = mins >= 120 ? (mins / 60).toFixed(1) + " hours" : mins + " min";
   const fmt = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   $("svInfo").textContent = `${(d.lo / 1e6).toFixed(4)} – ${(d.hi / 1e6).toFixed(4)} MHz · ${d.step / 1000} kHz steps · ${d.mode} · ${dur} · ${d.sweeps} sweeps · ` +
-    `${d.rows.length} active frequencies` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
+    `${d.rows.length} transmissions` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
+  const sm = d.summary || {}, lab = { busy: "busy", occasional: "occasional", constant: "constant (carrier / interference)", wideband: "wideband data", wide: "wide (TV / DAB)" };
+  $("svInfo").insertAdjacentHTML("beforeend", "<br><b>" + Object.keys(lab).filter((k) => sm[k]).map((k) => `${sm[k]} ${lab[k]}`).join(" · ") + "</b>" +
+    (d.sweeps < 5 ? ' <span class="muted">– only a few sweeps so far: leave it longer for a fair picture</span>' : ""));
   $("svCsv").hidden = !d.file;
   $("svTbl").querySelector("tbody").innerHTML = d.rows.map((r) => {
     const bs = typeof bandsAt === "function" ? bandsAt(r.freq) : [], band = bs.length ? bs[0].name : "";
-    return `<tr><td class="f" data-svf="${r.freq}" title="Tune to it">${fmtMHz(r.freq, 5)}</td><td>${esc(r.name)}</td><td class="muted">${esc(band)}</td>` +
+    const span = r.hi - r.lo > d.step ? `<br><span class="muted small">${(r.lo / 1e6).toFixed(3)}–${(r.hi / 1e6).toFixed(3)}</span>` : "";
+    return `<tr class="sv-${r.cat || ""}"><td class="f" data-svf="${r.freq}" title="Tune to it">${fmtMHz(r.freq, 5)}${span}</td><td>${esc(r.kind || "")}</td><td>${esc(r.name)}</td><td class="muted">${esc(band)}</td>` +
       `<td>${r.count}</td><td>${r.pct}%</td><td>${r.peak}</td><td>${fmt(r.first)}</td><td>${fmt(r.last)}</td>` +
       `<td>${r.hour == null ? "" : String(r.hour).padStart(2, "0") + ":00"}</td><td><button class="btn sm" data-svstore="${r.freq}">Store</button></td></tr>`;
   }).join("");

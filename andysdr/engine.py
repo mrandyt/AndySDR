@@ -70,6 +70,55 @@ MUTE_WHEN_DECODING = ("dsd", "tetra", "tetrapol", "pager", "data")
 REPLAY_MAX_S = 120                    # the replay buffer remembers up to two minutes of what you heard
 
 
+def survey_audit(rows, step, sweeps):
+    """One row per transmission, and what each looks like.
+    Hits on neighbouring steps are one signal (a 12.5 kHz station is seen on two or three 5 kHz steps; a TV
+    multiplex on hundreds): they are merged into one row at the strongest point, covering lo - hi.  Then each is
+    labelled: wide signal (digital TV / DAB / wideband data), constant (on in nearly every sweep: a carrier,
+    beacon, continuous data or interference), busy, or occasional."""
+    rows = sorted(rows, key=lambda x: x["freq"])
+    gap = max(2 * step, 15000)
+    groups, cur = [], []
+    for r in rows:
+        if cur and r["freq"] - cur[-1]["freq"] > gap:
+            groups.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        groups.append(cur)
+    out = []
+    many = sweeps >= 5
+    for g in groups:
+        best = max(g, key=lambda x: x["peak"])
+        lo, hi = g[0]["freq"], g[-1]["freq"]
+        width = hi - lo + step
+        row = dict(best, lo=lo, hi=hi, width=width,
+                   count=max(x["count"] for x in g), first=min(x["first"] for x in g), last=max(x["last"] for x in g),
+                   name=next((x["name"] for x in g if x["name"]), ""))
+        row["pct"] = max(x["pct"] for x in g)
+        if width >= 5_000_000:
+            kind = "wide signal – probably digital TV" if 470e6 <= best["freq"] <= 790e6 else "wide signal (several MHz)"
+        elif width >= 1_000_000:
+            kind = "wide signal – probably DAB radio" if 174e6 <= best["freq"] <= 240e6 else "wide signal (about 1-2 MHz)"
+        elif width >= 100_000:
+            kind = "wideband data / several channels side by side"
+        elif many and row["pct"] >= 90:
+            kind = "constant – carrier, beacon, continuous data or interference"
+        elif many and row["pct"] >= 30:
+            kind = "busy – frequent transmissions"
+        else:
+            kind = "occasional transmissions"
+        row["kind"] = kind
+        row["cat"] = kind.split()[0]               # busy / occasional / constant / wideband / wide
+        out.append(row)
+    order = {"busy": 0, "occasional": 1, "constant": 2, "wideband": 3, "wide": 4}
+    out.sort(key=lambda x: (order.get(x["cat"], 5), -x["count"], -x["peak"]))
+    summary = {}
+    for x in out:
+        summary[x["cat"]] = summary.get(x["cat"], 0) + 1
+    return out, summary
+
+
 class Radio:
     def __init__(self, settings):
         self.s = settings
@@ -1761,9 +1810,9 @@ class Radio:
                          "peak": round(r["peak"], 1), "first": r["first"], "last": r["last"],
                          "hour": busiest if r["hours"][busiest] else None,
                          "name": names.get(int(round(f / 1000)), "")})
-        rows.sort(key=lambda x: (-x["count"], -x["peak"]))
+        rows, summary = survey_audit(rows, sv["step"], sv["sweeps"])
         rep = {"lo": sv["lo"], "hi": sv["hi"], "step": sv["step"], "mode": sv["mode"], "t0": sv["t0"], "t1": now,
-               "sweeps": sv["sweeps"], "rows": rows, "running": not final}
+               "sweeps": sv["sweeps"], "rows": rows, "summary": summary, "running": not final}
         if final and rows:
             try:
                 folder = os.path.join(data_dir(), "surveys")
@@ -1771,10 +1820,11 @@ class Radio:
                 name = time.strftime("survey_%Y%m%d_%H%M_", time.localtime(sv["t0"])) + f"{sv['lo'] / 1e6:.3f}-{sv['hi'] / 1e6:.3f}MHz.csv"
                 with open(os.path.join(folder, name), "w", encoding="utf-8-sig", newline="") as fh:
                     w = csv.writer(fh)
-                    w.writerow(["frequency MHz", "memory name", "times heard", "% of sweeps active", "peak dB",
-                                "first heard", "last heard", "busiest hour"])
+                    w.writerow(["frequency MHz", "covers MHz", "what it looks like", "memory name", "times heard",
+                                "% of sweeps active", "peak dB", "first heard", "last heard", "busiest hour"])
                     for x in rows:
-                        w.writerow([f"{x['freq'] / 1e6:.5f}", x["name"], x["count"], x["pct"], x["peak"],
+                        cov = f"{x['lo'] / 1e6:.4f}-{x['hi'] / 1e6:.4f}" if x["hi"] - x["lo"] > sv["step"] else ""
+                        w.writerow([f"{x['freq'] / 1e6:.5f}", cov, x["kind"], x["name"], x["count"], x["pct"], x["peak"],
                                     time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x["first"])),
                                     time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x["last"])),
                                     "" if x["hour"] is None else f"{x['hour']:02d}:00"])

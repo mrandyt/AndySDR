@@ -1728,3 +1728,5 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 .tm-row.playing { background: color-mix(in srgb, var(--accent, #3b82f6) 15%, transparent); }
 .tm-row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #histTbl td:last-child { white-space: pre-wrap; word-break: break-word; }
+
+#svTbl tr.sv-constant td, #svTbl tr.sv-wide td, #svTbl tr.sv-wideband td { opacity: .6; }

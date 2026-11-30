@@ -30,9 +30,26 @@ r.survey = {"t0": 1_800_000_000.0, "lo": 144000000, "hi": 146000000, "step": 125
                             "hours": [0] * 24}}}
 r.survey["rows"][144800000]["hours"][14] = 10
 rep = r.survey_report()
-check("busiest first, % of sweeps", [x["freq"] for x in rep["rows"]] == [144800000, 145500000] and rep["rows"][0]["pct"] == 100.0
-      and rep["rows"][1]["pct"] == 60.0)
-check("memory name and busiest hour", rep["rows"][1]["name"] == "S20 calling" and rep["rows"][1]["hour"] == 9 and rep["running"])
+check("busy before constant, % of sweeps", [x["freq"] for x in rep["rows"]] == [145500000, 144800000] and rep["rows"][0]["pct"] == 60.0
+      and rep["rows"][1]["pct"] == 100.0 and rep["rows"][0]["kind"].startswith("busy") and rep["rows"][1]["kind"].startswith("constant"))
+check("memory name and busiest hour", rep["rows"][0]["name"] == "S20 calling" and rep["rows"][0]["hour"] == 9 and rep["running"])
+from andysdr.engine import survey_audit  # noqa: E402
+
+
+def row(f, n, peak):
+    return {"freq": f, "count": n, "pct": n * 10.0, "peak": peak, "first": 1.0, "last": 2.0, "hour": None, "name": ""}
+
+
+rows = [row(145500000, 3, -70), row(145510000, 4, -60), row(145520000, 2, -75)]        # one 12.5 kHz station on 3 steps
+rows += [row(494000000 + i * 10000, 10, -85) for i in range(800)]                     # a TV multiplex
+rows += [row(446006250, 1, -90)]
+out, summ = survey_audit(rows, 10000, 10)
+check("neighbouring steps merged: one row per transmission", len(out) == 3)
+st = [x for x in out if 145.4e6 < x["freq"] < 145.6e6][0]
+check("merged row sits on the strongest point, keeps the highest count", st["freq"] == 145510000 and st["count"] == 4)
+tv = [x for x in out if x["freq"] > 490e6][0]
+check("TV multiplex is one 'digital TV' row covering 494-502 MHz", "digital TV" in tv["kind"] and tv["lo"] == 494000000 and tv["width"] == 8000000)
+check("summary counts", summ.get("busy") == 1 and summ.get("occasional") == 1 and summ.get("wide") == 1)
 emitted = []
 r.scan = {"state": "search"}
 r._emit = lambda k, p: emitted.append((k, p))
