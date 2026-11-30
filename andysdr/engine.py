@@ -5,6 +5,7 @@ import queue
 import threading
 import time
 import wave
+import csv
 import io
 from collections import deque
 
@@ -114,6 +115,7 @@ class Radio:
         self.mode = self.s["mode"]
         self.scan = {"state": "manual"}   # manual | scan | search | hold
         self.activity = {}                # search hits
+        self.survey = None                # a band survey (Sweep & log) in progress
         self.search_lockouts = set()
         self.temp_lock = {}               # ("m", bank, ch) or ("f", Hz) -> (expires_at, label)  -  temporary "skip for a while"
         self.discard = 0
@@ -1721,6 +1723,11 @@ class Radio:
                 c += span
             self.scan = {"state": "search", "lo": a, "hi": b, "hops": hops, "hop": -1,
                          "phase": "hop", "spec_n": 0, "acc": None, "resume_at": 0, "dir": 1}
+            if self.s["search_mode"] == "log":         # Sweep & log = a band survey: a report when it stops
+                self.survey = {"t0": time.time(), "lo": a, "hi": b, "step": int(self.s["search_step"]), "mode": self.mode,
+                               "sweeps": 0, "visits": 0, "rows": {}}
+            else:
+                self.survey = None
             self._push_state(True)
         self.call(do)
 
@@ -1730,6 +1737,51 @@ class Radio:
     def _stop_scan(self):
         if self.scan["state"] != "manual":
             self.scan = {"state": "manual"}
+        sv = getattr(self, "survey", None)
+        if sv:
+            self.survey = None
+            rep = self.survey_report(sv, final=True)
+            if rep["sweeps"] or rep["rows"]:
+                self._emit("survey_report", rep)
+
+    def survey_report(self, sv=None, final=False):
+        """The band survey so far: every channel heard, busiest first, with how often it was active."""
+        sv = sv or getattr(self, "survey", None)
+        if not sv:
+            return {"sweeps": 0, "rows": [], "running": False}
+        now = time.time()
+        sweeps = max(1, sv["sweeps"])
+        names = {}
+        for b, c, e in self.memory.scan_list():
+            names.setdefault(int(round(e["freq"] / 1000)), e.get("name", ""))
+        rows = []
+        for f, r in list(sv["rows"].items()):
+            busiest = max(range(24), key=lambda h: r["hours"][h])
+            rows.append({"freq": f, "count": r["count"], "pct": round(min(100.0, 100.0 * r["count"] / sweeps), 1),
+                         "peak": round(r["peak"], 1), "first": r["first"], "last": r["last"],
+                         "hour": busiest if r["hours"][busiest] else None,
+                         "name": names.get(int(round(f / 1000)), "")})
+        rows.sort(key=lambda x: (-x["count"], -x["peak"]))
+        rep = {"lo": sv["lo"], "hi": sv["hi"], "step": sv["step"], "mode": sv["mode"], "t0": sv["t0"], "t1": now,
+               "sweeps": sv["sweeps"], "rows": rows, "running": not final}
+        if final and rows:
+            try:
+                folder = os.path.join(data_dir(), "surveys")
+                os.makedirs(folder, exist_ok=True)
+                name = time.strftime("survey_%Y%m%d_%H%M_", time.localtime(sv["t0"])) + f"{sv['lo'] / 1e6:.3f}-{sv['hi'] / 1e6:.3f}MHz.csv"
+                with open(os.path.join(folder, name), "w", encoding="utf-8-sig", newline="") as fh:
+                    w = csv.writer(fh)
+                    w.writerow(["frequency MHz", "memory name", "times heard", "% of sweeps active", "peak dB",
+                                "first heard", "last heard", "busiest hour"])
+                    for x in rows:
+                        w.writerow([f"{x['freq'] / 1e6:.5f}", x["name"], x["count"], x["pct"], x["peak"],
+                                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x["first"])),
+                                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x["last"])),
+                                    "" if x["hour"] is None else f"{x['hour']:02d}:00"])
+                rep["file"] = name
+            except OSError:
+                swallowed(log, "engine:survey_csv")
+        return rep
 
     def clear_activity(self):
         self.call(lambda: (self.activity.clear(), self._emit("activity", [])))
@@ -1807,6 +1859,11 @@ class Radio:
             sc["phase"] = "hop"
         if sc["phase"] == "hop":
             sc["hop"] = (sc["hop"] + 1) % len(sc["hops"])
+            sv = getattr(self, "survey", None)
+            if sv and sc["hop"] == 0:
+                if sv["visits"]:
+                    sv["sweeps"] += 1             # one more full pass over the band
+                sv["visits"] += 1
             c = sc["hops"][sc["hop"]]
             if self.dev.center != c:
                 self.dev.set_center(c)
@@ -1833,6 +1890,15 @@ class Radio:
                         not (self.temp_lock and self._temp_locked_freq(f, now, max(2500, step // 2))):
                     hits.append((f, lvl))
                     self._log_hit(f, lvl, "")
+                    sv = getattr(self, "survey", None)
+                    if sv:
+                        r = sv["rows"].get(f)
+                        if r is None:
+                            r = sv["rows"][f] = {"count": 0, "peak": lvl, "first": now, "last": now, "hours": [0] * 24}
+                        r["count"] += 1
+                        r["peak"] = max(r["peak"], lvl)
+                        r["last"] = now
+                        r["hours"][time.localtime(now).tm_hour] += 1
             if hits and self.s["search_mode"] == "stop":
                 f, lvl = max(hits, key=lambda h: h[1])
                 self.freq = f      # keep hardware centre, just move the channel

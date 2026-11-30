@@ -311,6 +311,16 @@ class Server:
             else:
                 await self._send(writer, 200, data, "audio/wav", extra={"Cache-Control": "no-store"})
             return
+        if path == "/api/survey.csv":                 # a saved band survey report
+            name = os.path.basename((query.get("name") or [""])[0])
+            p = os.path.join(data_dir(), "surveys", name)
+            if not name.endswith(".csv") or not os.path.isfile(p):
+                await self._send(writer, 404, b"No such survey", "text/plain")
+            else:
+                with open(p, "rb") as f:
+                    data = f.read()
+                await self._send(writer, 200, data, "text/csv", extra={"Content-Disposition": f'attachment; filename="{name}"'})
+            return
         if path == "/api/tm.wav":                     # Time machine: one recent call
             p = self.radio.tm.path((query.get("id") or [""])[0])
             if not p:
@@ -917,6 +927,8 @@ class Server:
                     self._broadcast("autostart", autostart.status())
                 elif not m.get("quiet"):
                     self._reply(c, "event", {"level": "info", "text": "Settings saved"})
+            elif cmd == "survey_report":
+                self._reply(c, "survey_report", r.survey_report())
             elif cmd == "tm_list":
                 calls = await asyncio.get_running_loop().run_in_executor(None, r.tm.calls)
                 self._reply(c, "tm_list", {"calls": calls})

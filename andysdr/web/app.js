@@ -165,6 +165,7 @@ function onJSON(m) {
     case "update": onUpdate(d); break;
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
+    case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
     case "bm_tg": renderBmTg(d); TGP.prof = d; renderTgPanel(); break;
@@ -4284,13 +4285,13 @@ const HELP = {
   k_typefreq: ["Type a frequency", "Click the big frequency on the display, type the frequency in MHz (for example 153.025 or 8.04) and press Enter or GO. On a keyboard you can also just start typing digits and press Enter."],
   k_arrows: ["▲ ▼", "Step up/down by the STEP size. While scanning or searching they set the direction / skip to the next channel. The keyboard arrow keys (and 0-9, S, M, P, L, N) do the same only while the mouse pointer is over the radio or the spectrum - anywhere else they scroll the page as normal."],
   tm: ["Time machine", "AndySDR keeps every call it heard in the last 24 hours (up to about 300 MB), newest first. Analogue calls are cut at the pauses; digital voice (DMR, P25, NXDN, Fusion, D-Star, and your FreeDMR hotspot) is saved by DSD-FME one call per file, with the talkgroup and caller. Press ▶ to hear a call again, 💾 to keep it for good in Recordings. Older calls are deleted by themselves."],
+  search: ["Search and band survey", "Pick a range (or a UK quick range), a step and a mode. Stop on signal halts on each station so you can listen. Band survey sweeps the range again and again without stopping – leave it running for an hour or overnight – and when you press Stop it shows a report of every frequency that was active: how often (as a share of all sweeps), how strong, first and last heard and its busiest hour, with the band-plan name. The report is also saved as a spreadsheet (data folder > surveys). 📋 Survey report shows it so far without stopping. Tap a frequency to tune to it, Store to put it in the memory bank shown on the radio."],
   hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes and FT8 – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
   layout: ["Layout", "Control room puts the radio on the left, a big spectrum in the middle and seven panels around it (memory, decoder log, pictures, scheduler, recordings with instant replay, live activity, pager messages) so you can see everything at once. Each panel has a drop-down to choose what it shows – every tab is available – and a ⤢ button to make it full size. Classic is the original tabbed page; Auto uses Control room on big screens only."],
   zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. Shift+scroll still steps the tuning frequency."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
   import: ["RadioReference UK import", "On radioreference.com open a UK county/agency database page and use its CSV download (premium) – or select the frequency table on the page, copy it and save it as a .txt file. Choose the file, pick the bank, and Import. AndySDR recognises Frequency, Alpha Tag, Description, Mode, Tag and Tone columns, converts FMN/AM/DMR/P25/NXDN/TETRA modes, and attaches the right decoder. Talkgroup lists (Decimal/Alpha Tag) are stored as talkgroups. Only the chosen bank is filled (100 channels) unless you raise 'using … bank(s)', which carries on into the following empty banks - banks you already use are never touched. The bank then shows the database file name, the file's date and when it was imported."],
-  search: ["Search", "Set From/To in MHz, the channel step, mode and sensitivity (lower dB = finds weaker signals but more false hits), then Search. UK quick ranges fill the boxes for you. Results list each active frequency with hit count and strength – click a frequency to listen, Store to save it to the selected bank."],
   decoders: ["Decoders", "Pick what to decode on the current frequency. Digital voice uses DSD-FME (choose DMR, P25, NXDN, dPMR, YSF, M17, D-STAR or Auto; if a DMR or dPMR signal shows sync but only garbage, try the Inverted entry). AndySDR also centres the signal for the decoder automatically so a dongle's tuning error doesn't break decoding; pagers use multimon-ng (POCSAG & FLEX); WEFAX, SSTV and ADS-B aircraft tracking (1090 MHz, see the ADS-B tab) are built in; Meteor-M LRPT records the satellite pass and hands it to SatDump. Decoded text appears in the log and on the LCD bottom line; pager messages are also listed in the PAGER MESSAGES tab. Memory channels can start their decoder automatically."],
   biaspanel: ["Bias-T panel", "Shows whether the bias-T (antenna power) is on and can reach your antenna (RSP2: Antenna B only), the receiver noise floor over the last two minutes, and receiver overloads. No SDR can measure the current it supplies, so a drop in noise floor is used to spot lost power. 'Run power check' switches bias-T off for 6 s then on for 8 s and tells you how many dB the powered antenna or LNA adds - if there is no change, nothing is being powered. Do not run it during a scheduled capture."],
   receiver: ["Receiver", "Choose which SDR to use: every SoapySDR device (RTL-SDR/Nooelec, SDRplay RSP1A/RSP2/RSP2pro/RSPdx/RSPduo, Airspy, HackRF, LimeSDR, Pluto…), rtl_tcp servers on other machines, or the Simulator for practice. Sample rate sets how wide the waterfall is. Antenna picks the input (RSP2: Antenna A, B or Hi-Z). Device switches (bias-T, notch filters, direct sampling) appear underneath automatically."],
@@ -4528,3 +4529,29 @@ $("histCsv").onclick = () => {
   const a = histArgs();
   window.open(`/api/messages.csv?q=${encodeURIComponent(a.q)}&kind=${a.kind}&days=${a.days}&token=${encodeURIComponent(token)}`, "_blank");
 };
+
+/* ----- Band survey report (Sweep & log): every active frequency, busiest first ----- */
+const SV = { rep: null };
+function renderSurvey(d) {
+  SV.rep = d;
+  if (!d.rows || (!d.rows.length && !d.running)) { toast(d.running === false && !d.sweeps ? "No band survey running – choose Band survey and press Search" : "Nothing active found", "info"); return; }
+  $("svModal").hidden = false;
+  const mins = Math.max(1, Math.round((d.t1 - d.t0) / 60)), dur = mins >= 120 ? (mins / 60).toFixed(1) + " hours" : mins + " min";
+  const fmt = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  $("svInfo").textContent = `${(d.lo / 1e6).toFixed(4)} – ${(d.hi / 1e6).toFixed(4)} MHz · ${d.step / 1000} kHz steps · ${d.mode} · ${dur} · ${d.sweeps} sweeps · ` +
+    `${d.rows.length} active frequencies` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
+  $("svCsv").hidden = !d.file;
+  $("svTbl").querySelector("tbody").innerHTML = d.rows.map((r) => {
+    const bs = typeof bandsAt === "function" ? bandsAt(r.freq) : [], band = bs.length ? bs[0].name : "";
+    return `<tr><td class="f" data-svf="${r.freq}" title="Tune to it">${fmtMHz(r.freq, 5)}</td><td>${esc(r.name)}</td><td class="muted">${esc(band)}</td>` +
+      `<td>${r.count}</td><td>${r.pct}%</td><td>${r.peak}</td><td>${fmt(r.first)}</td><td>${fmt(r.last)}</td>` +
+      `<td>${r.hour == null ? "" : String(r.hour).padStart(2, "0") + ":00"}</td><td><button class="btn sm" data-svstore="${r.freq}">Store</button></td></tr>`;
+  }).join("");
+  $("svTbl").querySelectorAll("[data-svf]").forEach((el) => (el.onclick = () => send({ cmd: "tune", freq: +el.dataset.svf, mode: d.mode })));
+  $("svTbl").querySelectorAll("[data-svstore]").forEach((b) => (b.onclick = () => {
+    send({ cmd: "tune", freq: +b.dataset.svstore, mode: d.mode }); setTimeout(() => send({ cmd: "store", bank: curBank }), 300); b.disabled = true;
+  }));
+}
+$("sReport").onclick = () => send({ cmd: "survey_report" });
+$("svClose").onclick = () => ($("svModal").hidden = true);
+$("svCsv").onclick = () => SV.rep && SV.rep.file && window.open(`/api/survey.csv?name=${encodeURIComponent(SV.rep.file)}&token=${encodeURIComponent(token)}`, "_blank");

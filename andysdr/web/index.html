@@ -315,10 +315,11 @@
       <label>Mode <select id="sMode"></select></label>
       <label>Sensitivity <input type="range" id="sThr" min="4" max="25" value="10"> <output id="sThrO">10 dB</output></label>
       <label><input type="radio" name="smode" value="stop" checked> Stop on signal</label>
-      <label><input type="radio" name="smode" value="log"> Sweep &amp; log only</label>
+      <label title="Leave it running: it sweeps the band again and again and gives a report of every active frequency when you press Stop"><input type="radio" name="smode" value="log"> Band survey (sweep &amp; log, report at Stop)</label>
       <button class="btn primary" id="sGo">▶ Search</button>
       <button class="btn" id="sStopBtn">■ Stop</button>
       <button class="btn" id="sClear">Clear list</button>
+      <button class="btn" id="sReport" title="The band survey report so far (it keeps running)">📋 Survey report</button>
     </div>
     <div class="row wrapline presets" id="sPresets"></div>
     <div class="tablewrap">
@@ -1244,6 +1245,17 @@
 </div>
 
 <!-- ====================== BRANDMEISTER STATIC TALKGROUPS ====================== -->
+<div class="modal" id="svModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><h2>Band survey report</h2><span class="grow"></span>
+      <button class="btn" id="svCsv">⬇ Spreadsheet</button><button class="btn" id="svClose">✕ Close</button></div>
+    <div class="modal-body">
+      <p class="small" id="svInfo"></p>
+      <div class="tablewrap"><table class="grid" id="svTbl"><thead><tr><th>MHz</th><th>Known as</th><th>Band</th><th title="How many sweeps found it active">Heard</th>
+        <th title="Share of all sweeps in which it was active">Active %</th><th>Peak dB</th><th>First</th><th>Last</th><th>Busiest hour</th><th></th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+</div>
 <div class="modal" id="tgModal" hidden>
   <div class="modal-box">
     <div class="modal-head">
