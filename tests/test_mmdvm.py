@@ -105,5 +105,34 @@ d = b"DMRD" + bytes([1]) + (2356184).to_bytes(3, "big") + (2350).to_bytes(3, "bi
 n.handle_dmrd(d)
 check("network voice goes to the dongle", fs.out[-1][2] == M.DMR_DATA2)
 
+from andysdr.netdmr import freedmr_options  # noqa: E402
+check("FreeDMR options string", freedmr_options("2350, 23426,x,2350") == "TS2=2350,23426;DIAL=0;VOICE=0;TIMER=0")
+n = NetDmr({"hotspot_modem_port": "COM9", "bm_id": "235618401", "bm_callsign": "M7FEP"}, lambda a: None)
+check("with the dongle it logs in to FreeDMR UK", n.free and n._addr() == ("hotspot.uk.freedmr.link", 62031) and n.net == "FreeDMR")
+class FakeSock:
+    def __init__(self):
+        self.sent, self.replies = [], [b"RPTACK\x01\x02\x03\x04", b"RPTACK", b"RPTACK", b"RPTACK"]
+
+    def sendto(self, b, addr):
+        self.sent.append(b)
+
+    def settimeout(self, t):
+        pass
+
+    def recvfrom(self, n):
+        return self.replies.pop(0), None
+
+
+n = NetDmr({"hotspot_modem_port": "COM9", "bm_id": "235618401", "bm_callsign": "M7FEP", "freedmr_tgs": "2350"}, lambda a: None)
+n.sock = FakeSock()
+import hashlib  # noqa: E402
+ok = n._login()
+kinds = [b[:4] for b in n.sock.sent]
+check("FreeDMR login: RPTL, RPTK with passw0rd, RPTC, RPTO with the talkgroups",
+      ok and kinds == [b"RPTL", b"RPTK", b"RPTC", b"RPTO"]
+      and n.sock.sent[1][8:] == hashlib.sha256(b"\x01\x02\x03\x04passw0rd").digest()
+      and n.sock.sent[3].endswith(b"TS2=2350;DIAL=0;VOICE=0;TIMER=0") and n.state == "connected")
+check("without the dongle it is BrandMeister as before", not NetDmr({}, lambda a: None).free)
+
 print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
 sys.exit(1 if fails else 0)

@@ -5,7 +5,7 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.41.0** – **Test: AndySDR as your hotspot software (DMR), instead of BlueDV.** Settings > Decoders > BrandMeister: enter the dongle COM port, your DMR ID, callsign and hotspot password (as in BlueDV), close BlueDV and press Start hotspot. AndySDR drives the dongle and logs in to BrandMeister; you hear calls straight from the internet and the dongle still sends them over the air. Fusion and D-Star still use BlueDV for now. 1.40.0: Fusion and D-Star from your hotspot (box beside HOTSPOT); All talkgroups button on the Decoders page.
+**Latest: 1.41.1** – **AndySDR as your hotspot on FreeDMR.** BrandMeister only accepts hotspot programs it has approved, so for BrandMeister keep using BlueDV. AndySDR can drive the dongle itself on the FreeDMR network instead: Settings > Decoders > BrandMeister card > "AndySDR as your hotspot on FreeDMR" (COM port, DMR ID, callsign, FreeDMR talkgroups), close BlueDV, press Start FreeDMR hotspot. Also fixed: the HOTSPOT auto-start no longer switches the decoder away from this mode.
 
 1.39.3 – **The hotspot always decodes.** Arriving on your saved hotspot's frequency (including right after AndySDR restarts or updates) now starts the DMR decoder in DIG mode by itself, so you hear voice instead of the raw digital buzz. Switch the decoder off yourself and it stays off until you next tune to the hotspot.
 

@@ -906,10 +906,11 @@ class DecoderManager:
 
     def _bm_status(self, st):
         """Connection changes from the BrandMeister listener: shown in the decoder log, and to the screens."""
-        msg = {"connecting": "BrandMeister: connecting ...", "connected": "BrandMeister: connected - waiting for calls on "
-               "your static talkgroups", "off": "BrandMeister: disconnected"}.get(st["state"], "")
+        net = st.get("net") or "BrandMeister"
+        msg = {"connecting": f"{net}: connecting ...", "connected": f"{net}: connected - waiting for calls on "
+               "your static talkgroups", "off": f"{net}: disconnected"}.get(st["state"], "")
         if st.get("error"):
-            msg = "BrandMeister: " + st["error"]
+            msg = f"{net}: " + st["error"]
         if msg and msg != getattr(self, "_bm_last", ""):
             self._bm_last = msg
             self.log(msg)

@@ -222,7 +222,7 @@ function onHello(h) {
   $("bdvStart").checked = !!st.start_bluedv; $("bdvPath").value = st.bluedv_path || "";
   $("bmDev").value = st.bm_device_id || ""; $("bmKey").placeholder = st.bm_api_key_set ? "saved – type to change" : "not set yet";
   $("bmId").value = st.bm_id || ""; $("bmCall").value = st.bm_callsign || ""; $("bmHost").value = st.bm_host || "51.68.220.36";
-  $("hsPort").value = st.hotspot_modem_port || ""; $("hsPower").value = st.hotspot_rf_level != null ? st.hotspot_rf_level : 20;
+  $("hsPort").value = st.hotspot_modem_port || ""; $("fdTgs").value = st.freedmr_tgs || ""; $("hsPower").value = st.hotspot_rf_level != null ? st.hotspot_rf_level : 20;
   $("bmPort").value = st.bm_port || 62031; $("bmPass").placeholder = st.bm_password_set ? "saved – type to change" : "not set yet";
   $("ntfyOn").checked = !!st.ntfy_enabled; $("ntfyTopic").value = st.ntfy_topic || ""; $("ntfyServer").value = st.ntfy_server || "https://ntfy.sh";
   $("tidyFill").value = st.tidy_min_fill || 0;
@@ -2719,7 +2719,7 @@ function hotspotSettings(force) {
     if (sq !== knobs.sq.value) knobs.sq.set(sq, true);
     if (S.auto_identify !== false) { try { localStorage.setItem("andysdr_hotspot_autoid", "1"); } catch (e) { /* */ } send({ cmd: "auto_identify", on: false }); }
   }
-  if (on && !hotspotSettings.started && !(S.decoder === "dsd" && (S.decoder_sub || "dmr") === hotSub())) {
+  if (on && !hotspotSettings.started && !(S.decoder === "dsd" && [hotSub(), "bm"].includes(S.decoder_sub || "dmr"))) {
     hotspotSettings.started = true;              // arrived on the hotspot without its decoder (e.g. after a restart): start it once
     if (S.mode !== "DIG") send({ cmd: "tune", freq: h.freq, mode: "DIG" });
     send({ cmd: "decoder", id: "dsd", sub: hotSub() });
@@ -3156,6 +3156,7 @@ $("bmSave").onclick = () => {
   const v = { bm_id: $("bmId").value, bm_callsign: $("bmCall").value, bm_host: $("bmHost").value, bm_port: $("bmPort").value,
               hotspot_modem_port: $("hsPort").value.trim().toUpperCase().replace(/^(\d+)$/, "COM$1") };
   if ($("hsPower").value) v.hotspot_rf_level = $("hsPower").value;
+  v.freedmr_tgs = $("fdTgs").value;
   if ($("bmPass").value) v.bm_password = $("bmPass").value;
   send({ cmd: "settings", values: v }); $("bmPass").value = "";
   if (v.bm_password) $("bmPass").placeholder = "saved – type to change";

@@ -335,7 +335,7 @@
         <option value="p25p1">P25 Phase 1</option><option value="p25p2">P25 Phase 2</option>
         <option value="nxdn48">NXDN 4800</option><option value="nxdn96">NXDN 9600</option>
         <option value="dpmr">dPMR</option><option value="ysf">YSF / C4FM</option>
-        <option value="m17">M17</option><option value="dstar">D-STAR</option><option value="hotspot">Hotspot: DMR + Fusion + D-STAR</option><option value="bm">DMR – AndySDR as hotspot (dongle)</option>
+        <option value="m17">M17</option><option value="dstar">D-STAR</option><option value="hotspot">Hotspot: DMR + Fusion + D-STAR</option><option value="bm">DMR – FreeDMR via my dongle</option>
         <option value="dmr_inv">DMR (inverted)</option><option value="dpmr_inv">dPMR (inverted)</option><option value="provoice">ProVoice</option><option value="x2tdma">X2-TDMA</option>
         <optgroup label="Trunked – follows each call onto its own channel">
           <option value="dmr_trunk">DMR trunked (Tier III / Capacity+ / Connect+)</option>
@@ -962,22 +962,19 @@
       <div class="set-grid">
         <div class="card" data-help="brandmeister" data-find="brandmeister bm dmr network internet hotspot talkgroup listen mmdvm bluedv">
           <h3>🌐 BrandMeister talkgroups</h3>
-          <div id="bmListener"><h4 style="margin:4px 0 4px">AndySDR as your hotspot (instead of BlueDV) – DMR, test version</h4>
-          <p class="small muted">AndySDR drives your hotspot dongle itself and logs in to BrandMeister, so BlueDV is not needed for DMR. You hear the calls straight from the internet (no SDR needed for them), and the dongle still sends them over the air on your hotspot frequency for a radio. <b>Close BlueDV first</b> – only one program can use the dongle. Use the same DMR ID and hotspot password as in BlueDV. Fusion and D-Star still need BlueDV for now.</p>
+          <div id="bmListener"><h4 style="margin:4px 0 4px">AndySDR as your hotspot on FreeDMR</h4>
+          <p class="small muted">AndySDR drives your hotspot dongle itself and logs in to the <b>FreeDMR</b> network (UK server). You hear calls straight from the internet, and the dongle also sends them over the air on your hotspot frequency for a radio. For <b>BrandMeister</b> keep using BlueDV – BrandMeister only accepts hotspot programs it has approved. <b>Close BlueDV first</b>: only one program can use the dongle at a time. FreeDMR talkgroup numbers differ from BrandMeister's – see freedmr.uk.</p>
           <div class="row wrapline">
             <label class="small">Dongle COM port <input class="inp" id="hsPort" style="width:6em" placeholder="COM9"></label>
             <label class="small">Power % <input class="inp" id="hsPower" inputmode="numeric" style="width:4em" placeholder="20"></label>
-          </div>
-          <div class="row wrapline">
             <label class="small">DMR ID + 2 digits <input class="inp" id="bmId" inputmode="numeric" style="width:9em" placeholder="234567801"></label>
             <label class="small">Callsign <input class="inp" id="bmCall" style="width:7em" placeholder="M7FEP"></label>
           </div>
           <div class="row wrapline">
-            <label class="small">Hotspot security password <input class="inp" id="bmPass" type="password" style="width:11em" placeholder="unchanged" autocomplete="off"></label>
-            <label class="small">Server <input class="inp" id="bmHost" style="width:9em" placeholder="51.68.220.36"></label>
-            <label class="small">Port <input class="inp" id="bmPort" inputmode="numeric" style="width:5em" placeholder="62031"></label>
+            <label class="small">FreeDMR talkgroups <input class="inp" id="fdTgs" style="width:16em" placeholder="2350, 23426"></label>
+            <span hidden><input id="bmPass" type="password"><input id="bmHost"><input id="bmPort"></span>
           </div>
-          <div class="row wrapline"><button class="btn" id="bmSave">Save</button><button class="btn" id="bmGo">▶ Start hotspot</button><span class="small" id="bmStat"></span></div>
+          <div class="row wrapline"><button class="btn" id="bmSave">Save</button><button class="btn" id="bmGo">▶ Start FreeDMR hotspot</button><span class="small" id="bmStat"></span></div>
           </div>
           <label><input type="checkbox" id="bdvStart"> Start <b>BlueDV</b> when AndySDR starts</label>
           <div class="row wrapline"><label class="small local-only">BlueDV location <input class="inp" id="bdvPath" style="width:22em" placeholder="found automatically"></label><button class="btn sm local-only" id="bdvPathSave">Save</button></div>

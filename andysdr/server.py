@@ -528,7 +528,7 @@ class Server:
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
                                                  "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id",
                                                  "start_bluedv", "bluedv_path", "hotspot_modem_port", "hotspot_rf_level",
-                                                 "hotspot_tx_offset", "hotspot_rx_offset")}
+                                                 "hotspot_tx_offset", "hotspot_rx_offset", "freedmr_tgs")}
                          | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
@@ -826,6 +826,7 @@ class Server:
                            "bm_device_id": lambda v: re.sub(r"\D", "", str(v))[:9],
                            "start_bluedv": bool, "bluedv_path": lambda v: str(v).strip().strip('"')[:260],
                            "hotspot_modem_port": lambda v: re.sub(r"[^A-Za-z0-9/._-]", "", str(v)).strip()[:40],
+                           "freedmr_tgs": lambda v: re.sub(r"[^0-9,]", "", str(v).replace(" ", ","))[:200],
                            "hotspot_rf_level": lambda v: max(0, min(100, int(float(v)))),
                            "hotspot_tx_offset": lambda v: max(-20000, min(20000, int(float(v)))),
                            "hotspot_rx_offset": lambda v: max(-20000, min(20000, int(float(v)))),

@@ -127,6 +127,23 @@ def parse_dmrd(pkt):
 DEFAULT_FREQ_HZ = 434000000          # reported only: BrandMeister refuses a hotspot with no frequency (it never transmits)
 
 
+FREEDMR_HOST = "hotspot.uk.freedmr.link"      # FreeDMR UK (2341); all FreeDMR hotspot logins use the public password
+FREEDMR_PORT = 62031
+FREEDMR_PASSWORD = "passw0rd"
+
+
+def freedmr_options(tgs):
+    """FreeDMR login options: your static talkgroups on timeslot 2 (simplex), no voice prompts, never time out."""
+    if isinstance(tgs, str):
+        tgs = tgs.replace(";", ",").split(",")
+    keep = []
+    for t in tgs or []:
+        t = str(t).strip()
+        if t.isdigit() and 1 <= int(t) <= 99999999 and t not in keep:
+            keep.append(t)
+    return "TS2=" + ",".join(keep[:20]) + ";DIAL=0;VOICE=0;TIMER=0"
+
+
 def config_packet(rid, callsign, freq_hz=DEFAULT_FREQ_HZ, lat=0.0, lon=0.0, location="", software="AndySDR",
                   cc=1, power=1, description="Receive only", package="AndySDR receive only"):
     """RPTC: who this hotspot is (simplex, '4')."""
@@ -154,6 +171,9 @@ class NetDmr:
         self._t = None
         self.sock = None
         self.modem = None             # andysdr.mmdvm.Modem when AndySDR is the hotspot software (instead of BlueDV)
+        # With the dongle, AndySDR logs in to FreeDMR: BrandMeister only accepts hotspot programs it has approved.
+        self.free = bool(str(settings.get("hotspot_modem_port") or "").strip())
+        self.net = "FreeDMR" if self.free else "BrandMeister"
 
     # ------------------------------------------------------------------ control
     def start(self):
@@ -182,7 +202,7 @@ class NetDmr:
     def status(self):
         return {"state": self.state, "error": self.error, "calls": self.calls, "last": self.last,
                 "modem": self.modem.description if self.modem is not None else "",
-                "host": self.s.get("bm_host") or DEFAULT_HOST, "id": self._rid()}
+                "host": self._addr()[0], "id": self._rid(), "net": self.net}
 
     # ------------------------------------------------------------------ helpers
     def _rid(self):
@@ -192,6 +212,8 @@ class NetDmr:
             return 0
 
     def _addr(self):
+        if self.free:
+            return (str(self.s.get("freedmr_host") or FREEDMR_HOST).strip(), FREEDMR_PORT)
         return (str(self.s.get("bm_host") or DEFAULT_HOST).strip(), int(self.s.get("bm_port") or DEFAULT_PORT))
 
     def _set(self, state, error=""):
@@ -237,25 +259,27 @@ class NetDmr:
     # ------------------------------------------------------------------ login
     def _login(self):
         rid = self._rid()
-        pw = str(self.s.get("bm_password") or "")
+        pw = FREEDMR_PASSWORD if self.free else str(self.s.get("bm_password") or "")
         call = str(self.s.get("bm_callsign") or "").strip()
         if not (100000 <= rid <= 999999999) or not pw or not call:
-            self._set("error", "Fill in your DMR ID, callsign and hotspot password in Settings first")
+            self._set("error", "Fill in your DMR ID and callsign" + ("" if self.free else " and hotspot password") +
+                      " in Settings first")
             return False
         idb = struct.pack(">I", rid)
         self._set("connecting")
         self._send(b"RPTL" + idb)
         r = self._recv(5)
         if not r or not r.startswith(b"RPTACK") or len(r) < 10:
-            self._set("error", "BrandMeister did not answer the login" + (f" ({r[:6].decode('ascii', 'replace')})" if r else
+            self._set("error", f"{self.net} did not answer the login" + (f" ({r[:6].decode('ascii', 'replace')})" if r else
                                                                            " - check the server address and your internet"))
             return False
         salt = r[6:10]
         self._send(b"RPTK" + idb + hashlib.sha256(salt + pw.encode("utf-8")).digest())
         r = self._recv(5)
         if not r or not r.startswith(b"RPTACK"):
-            self._set("error", "BrandMeister refused the password. Use the Hotspot Security password from "
-                               "BrandMeister SelfCare (not your SelfCare login), and check the ID")
+            self._set("error", f"{self.net} refused the login - check the DMR ID" if self.free else
+                      "BrandMeister refused the password. Use the Hotspot Security password from "
+                      "BrandMeister SelfCare (not your SelfCare login), and check the ID")
             return False
         lat, lon = self.s.get("adsb_lat"), self.s.get("adsb_lon")
         try:
@@ -275,12 +299,17 @@ class NetDmr:
         r = self._recv(5)
         if not r or not r.startswith(b"RPTACK"):
             got = r[:6].decode("ascii", "replace") if r else "no answer"
-            log.warning("BrandMeister refused RPTC (%s) for %d", got, rid)
-            self._set("error", f"BrandMeister did not accept the hotspot details ({got}). Check SelfCare > My Devices > "
-                               "Device Logs for the reason")
+            log.warning("%s refused RPTC (%s) for %d", self.net, got, rid)
+            self._set("error", f"{self.net} did not accept the hotspot details ({got})" +
+                      ("" if self.free else ". Check SelfCare > My Devices > Device Logs for the reason"))
             return False
+        if self.free:
+            self._send(b"RPTO" + idb + freedmr_options(self.s.get("freedmr_tgs")).encode("ascii"))
+            r = self._recv(5)
+            if not r or not r.startswith(b"RPTACK"):
+                log.warning("FreeDMR did not take the options (%s)", r[:6] if r else "no answer")
         self._set("connected")
-        log.info("BrandMeister: logged in as %s (%d) at %s", call, rid, self._addr()[0])
+        log.info("%s: logged in as %s (%d) at %s", self.net, call, rid, self._addr()[0])
         return True
 
     # ------------------------------------------------------------------ main loop
@@ -329,7 +358,7 @@ class NetDmr:
             if pkt.startswith(b"MSTPONG"):
                 last_pong = self.clock()
             elif pkt.startswith(b"MSTNAK") or pkt.startswith(b"MSTCL"):
-                self._set("connecting", "BrandMeister closed the connection - logging in again")
+                self._set("connecting", f"{self.net} closed the connection - logging in again")
                 return
             elif pkt.startswith(b"DMRD"):
                 last_pong = self.clock()
@@ -342,7 +371,7 @@ class NetDmr:
         if d["stream"] != self._stream:
             self._stream = d["stream"]
             self.calls += 1
-            log.info("BrandMeister call: %d -> %s%d on TS%d", d["src"], "ID " if d["private"] else "TG ", d["dst"],
+            log.info(self.net + " call: %d -> %s%d on TS%d", d["src"], "ID " if d["private"] else "TG ", d["dst"],
                      d["slot"] + 1)
         self.last = {"src": d["src"], "dst": d["dst"], "slot": d["slot"] + 1, "private": d["private"],
                      "t": round(self.clock(), 1)}
