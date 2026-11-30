@@ -5,7 +5,7 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 1.40.0** – **Fusion (YSF) and D-Star from your hotspot.** A box beside the HOTSPOT button picks what to decode: ALL (DMR, Fusion and D-Star together – whatever BlueDV sends), DMR, FUSION or D-STAR. Fusion and D-Star callers now appear in Last heard and under the frequency (e.g. FUSION → ALL · G4ABC). BlueDV cannot play voice on the PC without an AMBE3000 stick, so AndySDR is how you hear it.
+**Latest: 1.40.0** – **Fusion (YSF) and D-Star from your hotspot.** A box beside the HOTSPOT button picks what to decode: ALL (DMR, Fusion and D-Star together – whatever BlueDV sends), DMR, FUSION or D-STAR. Fusion and D-Star callers now appear in Last heard and under the frequency (e.g. FUSION → ALL · G4ABC). BlueDV cannot play voice on the PC without an AMBE3000 stick, so AndySDR is how you hear it. The Decoders page's BrandMeister card has an **All talkgroups…** button that opens the full talkgroup list.
 
 1.39.3 – **The hotspot always decodes.** Arriving on your saved hotspot's frequency (including right after AndySDR restarts or updates) now starts the DMR decoder in DIG mode by itself, so you hear voice instead of the raw digital buzz. Switch the decoder off yourself and it stays off until you next tune to the hotspot.
 
