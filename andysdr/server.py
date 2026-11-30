@@ -34,6 +34,7 @@ from .updater import Updater
 
 log = logging.getLogger("andysdr.server")
 from .quietlog import swallowed  # noqa: E402
+from . import freedmr  # noqa: E402
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 
@@ -544,6 +545,20 @@ class Server:
             except Exception:      # noqa: BLE001
                 swallowed(log, "server:bm_status")
 
+    def _freedmr_relogin(self, r):
+        """A FreeDMR talkgroup change takes effect at login: log in again once the changes stop (several in a row,
+        e.g. "Only this", give one new login)."""
+        h = getattr(self, "_fd_timer", None)
+        if h is not None:
+            h.cancel()
+
+        def go():
+            self._fd_timer = None
+            dm = getattr(r, "decoders", None)
+            if dm is not None and getattr(dm, "netdmr", None) is not None:
+                r.set_decoder("dsd", "bm")
+        self._fd_timer = asyncio.get_running_loop().call_later(2.5, go)
+
     def _images(self):
         """Newest 200 pictures, each with satellite / station name, frequency and time."""
         out = []
@@ -721,6 +736,23 @@ class Server:
                 r.record(bool(m["on"]))
             elif cmd == "decoder":
                 r.set_decoder(m.get("id", ""), m.get("sub", "auto"))
+            elif cmd == "hotspot_net":
+                # The hotspot network picker: FreeDMR runs the dongle from AndySDR (BlueDV is closed first);
+                # BrandMeister / Fusion / D-Star go through BlueDV (AndySDR lets go of the dongle and opens BlueDV).
+                mode = m.get("mode") if m.get("mode") in r.HOTSPOT_MODES else "all"
+                r.set_hotspot(mode=mode)
+                from . import companion
+                loop = asyncio.get_running_loop()
+                if mode == "freedmr":
+                    msg = await loop.run_in_executor(None, lambda: companion.stop(self.s))
+                    r.set_decoder("dsd", "bm")
+                else:
+                    sub = "hotspot" if mode == "all" else mode
+                    r.set_decoder("dsd", sub)            # stops AndySDR's own hotspot, freeing the dongle
+                    await asyncio.sleep(1.0)
+                    msg = await loop.run_in_executor(None, lambda: companion.start(self.s, force=True))
+                if msg:
+                    self._reply(c, "event", {"level": "info", "text": msg})
             elif cmd == "aero_centre":
                 r.aero_centre()
             elif cmd == "device":
@@ -975,6 +1007,21 @@ class Server:
                         r.store_repeaters(int(m.get("bank") or 0), chans, replace=True, bank_name="NEAR REPEATERS", scan=True)
                     else:
                         r.store_repeaters(int(m.get("bank") or 0), chans)
+            elif cmd == "bm_tg" and self.s.get("hotspot_mode") == "freedmr":
+                # The same window for FreeDMR: the list lives in the settings and goes with the hotspot's login
+                act = m.get("action", "list")
+                try:
+                    if act == "all":
+                        self._reply(c, "bm_tg_all", {"all": freedmr.all_groups(), "net": "FreeDMR"})
+                    else:
+                        if act in ("add", "remove", "forget") and freedmr.change(self.s, act, m["tg"], bool(m.get("park"))):
+                            self._freedmr_relogin(r)
+                        self._broadcast("bm_tg", freedmr.profile(self.s))
+                        if act in ("add", "remove") and not m.get("quiet"):
+                            self._reply(c, "event", {"level": "info", "text": ("Added" if act == "add" else "Removed") +
+                                                     f" TG {m['tg']} - the FreeDMR hotspot logs in again with it"})
+                except (ValueError, KeyError) as e:
+                    self._reply(c, "bm_tg", {"error": str(e) or "That did not work"})
             elif cmd == "bm_tg":
                 # BrandMeister static talkgroups: list / add / remove (runs off the event loop - it is a web call)
                 act = m.get("action", "list")

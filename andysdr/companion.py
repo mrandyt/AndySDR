@@ -33,10 +33,13 @@ def running(exe_name, runner=subprocess.run):
         return False
 
 
-def start(settings, platform=sys.platform, opener=None, runner=subprocess.run):
-    """Start BlueDV if the setting is on.  Returns a short message for the log, or ''."""
-    if not settings.get("start_bluedv") or not platform.startswith("win"):
+def start(settings, platform=sys.platform, opener=None, runner=subprocess.run, force=False):
+    """Start BlueDV if the setting is on (or force: the hotspot network picker asked for it).
+    Returns a short message for the log, or ''."""
+    if not (settings.get("start_bluedv") or force) or not platform.startswith("win"):
         return ""
+    if settings.get("hotspot_mode") == "freedmr" and not force:
+        return "BlueDV not started: the hotspot is set to FreeDMR, so AndySDR runs the dongle"
     exe = find_bluedv(str(settings.get("bluedv_path") or "").strip())
     if not exe:
         return "BlueDV was not found - set its location in Settings > Decoders"
@@ -47,3 +50,23 @@ def start(settings, platform=sys.platform, opener=None, runner=subprocess.run):
         return "BlueDV started"
     except OSError as e:
         return f"BlueDV could not be started: {e}"
+
+
+def stop(settings, platform=sys.platform, runner=subprocess.run, sleep=None, tries=10):
+    """Ask BlueDV to close (as if its window's X was clicked) so AndySDR can use the dongle.  Returns a message."""
+    if not platform.startswith("win"):
+        return ""
+    name = os.path.basename(find_bluedv(str(settings.get("bluedv_path") or "").strip()) or "BlueDV.exe")
+    if not running(name, runner):
+        return ""
+    import time
+    try:
+        runner(["taskkill", "/IM", name], capture_output=True, text=True, timeout=8,
+               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as e:     # noqa: BLE001
+        return f"BlueDV could not be closed: {e}"
+    for _ in range(tries):
+        if not running(name, runner):
+            return "BlueDV closed"
+        (sleep or time.sleep)(0.5)
+    return "BlueDV is still open - close it yourself so AndySDR can use the dongle"

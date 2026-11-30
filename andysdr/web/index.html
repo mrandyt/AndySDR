@@ -129,8 +129,9 @@
         <div class="q-group" data-help="qhot" data-pg="digital"><span class="q-lab">MY HOTSPOT</span>
           <div class="q-row hot-row">
             <button class="key q" id="hotGo" title="Tune to your saved hotspot and start the decoder for the modes picked beside it">HOTSPOT</button>
-            <select id="hotMode" title="Which digital modes to decode from your hotspot. ALL hears DMR, Fusion and D-Star (whatever BlueDV sends)">
-              <option value="all">ALL</option><option value="dmr">DMR</option><option value="ysf">FUSION</option><option value="dstar">D-STAR</option></select>
+            <select id="hotMode" title="Network and mode for your hotspot. BlueDV choices: AndySDR hears what BlueDV sends over the air. FreeDMR: AndySDR closes BlueDV and runs the dongle itself">
+              <optgroup label="Through BlueDV (over the air)"><option value="all">BlueDV – all modes</option><option value="dmr">BrandMeister – DMR</option><option value="ysf">Fusion (YSF)</option><option value="dstar">D-Star</option></optgroup>
+              <optgroup label="AndySDR runs the dongle"><option value="freedmr">FreeDMR – DMR</option></optgroup></select>
             <button class="key q" id="hotEdit" title="Change the saved hotspot details">EDIT</button>
             <button class="key q" id="hotStaticTg" title="Choose the BrandMeister talkgroups your hotspot passes on">STATIC TG</button>
           </div>
@@ -1235,7 +1236,13 @@
     </div>
     <div class="modal-body">
       <p class="small muted">Every talkgroup switched <b>on</b> is sent to your hotspot, and whichever is active plays, so switching on several is how you scan them. Changes reach the hotspot within about a minute. Fewer, quieter talkgroups mean less chatter.</p>
-      <div class="row wrapline" style="gap:6px"><span class="small muted">Quick sets:</span>
+      <div class="row wrapline fd-only" style="gap:6px" hidden><span class="small muted">Quick sets:</span>
+        <button class="btn sm" data-set="2350">UK Central (2350)</button>
+        <button class="btn sm" data-set="91">Worldwide (91)</button>
+        <button class="btn sm" data-set="222">Italy (222, busy)</button>
+        <button class="btn sm" data-set="284">Bulgaria (284, busy)</button>
+      </div>
+      <div class="row wrapline bm-only" style="gap:6px"><span class="small muted">Quick sets:</span>
         <button class="btn sm" data-set="2350,2351,2352">UK (2350, 2351, 2352)</button>
         <button class="btn sm" data-set="23575">Shropshire (23575)</button>
         <button class="btn sm" data-set="91">Worldwide (91, busy)</button>
@@ -1243,10 +1250,10 @@
       </div>
       <h3 style="margin:12px 0 4px">My talkgroups</h3>
       <div id="tgMine" class="small">Loading…</div>
-      <h3 style="margin:14px 0 4px">All BrandMeister talkgroups</h3>
+      <h3 style="margin:14px 0 4px" id="tgAllHead">All BrandMeister talkgroups</h3>
       <div class="row wrapline" style="gap:8px">
         <input class="inp" id="tgFind" placeholder="Search number or name – e.g. 235, Wales, Scotland" style="flex:1;min-width:14em">
-        <label class="small"><input type="checkbox" id="tgUk" checked> UK only</label>
+        <label class="small bm-only"><input type="checkbox" id="tgUk" checked> UK only</label>
       </div>
       <div id="tgAll" class="small" style="max-height:40vh;overflow:auto;margin-top:6px">Loading the list…</div>
     </div>
