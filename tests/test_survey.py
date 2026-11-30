@@ -80,5 +80,42 @@ check("spur filter: the 20 repeating spurs found, the 2 real stations kept",
 check("spurs listed last", all(x["cat"] == "spur" for x in out[2:]))
 out, summ = survey_audit(rows[:4] + rows[-2:], 10000, 222, hop)
 check("only two hops alike: not called spurs", "spur" not in summ)
+# --- timer and planned start
+class S2(dict):
+    def save(self):
+        pass
+
+
+r2 = Radio.__new__(Radio)
+r2.job = None
+r2.s = S2(search_threshold_db=15)
+r2.scan = {"state": "search"}
+events, started = [], []
+r2._emit = lambda k, p: events.append((k, p))
+r2._push_state = lambda *a: None
+r2.memory = Mem()
+r2.start_search = lambda *a: started.append(a)
+r2.survey = {"t0": 0.0, "lo": 1, "hi": 2, "step": 5000, "mode": "AM", "sweeps": 3, "visits": 4, "rows": {}, "until": 100.0}
+r2._survey_clock(99.0)
+check("timed survey keeps going before its time", r2.survey is not None)
+r2._survey_clock(100.5)
+check("timed survey stops at its time, with a report", r2.survey is None and any(k == "survey_report" for k, _ in events))
+r2.s["survey_plan"] = {"at": "02:00", "next": 1000.0, "dur": 3600, "lo": 1000000, "hi": 30000000, "step": 5000, "mode": "AM",
+                       "thr": 12, "daily": True}
+r2._survey_clock(999.0)
+check("plan waits for its time", started == [])
+r2._survey_clock(1000.5)
+check("plan starts the survey with its range, length and sensitivity",
+      started == [(1000000, 30000000, 5000, "AM", "log", 3600)] and r2.s["search_threshold_db"] == 12)
+check("every day: next start is tomorrow", r2.s["survey_plan"]["next"] == 1000.0 + 86400)
+r2.s["survey_plan"]["daily"] = False
+r2.s["survey_plan"]["next"] = 2000.0
+r2._survey_clock(2001.0)
+check("once: plan cleared after it starts", r2.s["survey_plan"] is None)
+r2.job = {"id": "pass"}
+r2.s["survey_plan"] = {"at": "02:00", "next": 3000.0, "dur": 60, "lo": 1, "hi": 2, "step": 5000, "daily": False}
+started.clear()
+r2._survey_clock(3001.0)
+check("waits while a satellite pass has the receiver", started == [])
 print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
 sys.exit(1 if fails else 0)

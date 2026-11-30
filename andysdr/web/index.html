@@ -321,6 +321,17 @@
       <button class="btn" id="sClear">Clear list</button>
       <button class="btn" id="sReport" title="The band survey report so far (it keeps running)">📋 Survey report</button>
     </div>
+    <div class="row wrapline sv-time" data-help="search">
+      <b class="small">Band survey timer:</b>
+      <label class="small">Run for <select id="sDur"><option value="0">until I stop it</option><option value="900">15 min</option>
+        <option value="1800">30 min</option><option value="3600">1 hour</option><option value="7200">2 hours</option>
+        <option value="14400">4 hours</option><option value="28800">8 hours</option><option value="43200">12 hours</option></select></label>
+      <label class="small">Start <select id="sWhen"><option value="now">now (▶ Search)</option><option value="at">at a set time</option></select></label>
+      <input class="inp" id="sAt" type="time" value="02:00" hidden>
+      <label class="small" id="sDailyL" hidden><input type="checkbox" id="sDaily"> every day</label>
+      <button class="btn" id="sPlan" hidden>⏰ Plan it</button>
+      <span class="small" id="sPlanInfo"></span>
+    </div>
     <div class="row wrapline presets" id="sPresets"></div>
     <div class="tablewrap">
       <table class="grid" id="actTable">

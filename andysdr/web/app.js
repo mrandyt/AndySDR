@@ -347,6 +347,7 @@ function renderLCD() {
 }
 
 function renderState() {
+  if (typeof renderSvPlan === "function") renderSvPlan();
   if ($("lcdTone")) {
     const tn = S.ctcss && ["NFM", "FM"].includes(S.mode) ? S.ctcss.toFixed(1) : "";
     $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== "CT " + tn) $("lcdTone").textContent = "CT " + tn;
@@ -1555,11 +1556,38 @@ $("sPresets").querySelectorAll("button").forEach((b) => b.onclick = () => {
 function startSearch() {
   const a = parseFloat($("sStart").value), b = parseFloat($("sStop").value);
   if (!(a > 0 && b > 0)) { toast("Set the search range in the Live Activity tab", "warn"); showTab("act"); return; }
+  const smode = document.querySelector("input[name=smode]:checked").value;
   send({ cmd: "search", start: Math.round(a * 1e6), stop: Math.round(b * 1e6), step: +$("sStep").value, mode: $("sMode").value,
-    search_mode: document.querySelector("input[name=smode]:checked").value });
+    search_mode: smode, duration: smode === "log" && +$("sDur").value ? +$("sDur").value : null });
   send({ cmd: "settings", values: { search_threshold_db: +$("sThr").value }, quiet: true });
 }
 $("sThr").onchange = () => send({ cmd: "settings", values: { search_threshold_db: +$("sThr").value }, quiet: true });
+/* Band survey timer: run for a set time, or start by itself at a set time (once or every day) */
+function svTimeUi() {
+  const at = $("sWhen").value === "at";
+  $("sAt").hidden = $("sDailyL").hidden = $("sPlan").hidden = !at;
+}
+$("sWhen").onchange = svTimeUi;
+$("sPlan").onclick = () => {
+  const a = parseFloat($("sStart").value), b = parseFloat($("sStop").value);
+  if (!(a > 0 && b > 0)) { toast("Set the range first (From / To)", "warn"); return; }
+  if (!+$("sDur").value) { toast("Pick how long it should run for", "warn"); return; }
+  send({ cmd: "survey_plan", plan: { at: $("sAt").value || "02:00", dur: +$("sDur").value, lo: Math.round(a * 1e6), hi: Math.round(b * 1e6),
+    step: +$("sStep").value, mode: $("sMode").value, thr: +$("sThr").value, daily: $("sDaily").checked } });
+  toast(`Band survey planned for ${$("sAt").value}${$("sDaily").checked ? " every day" : ""}`, "info");
+};
+function renderSvPlan() {
+  const p = S.search && S.search.plan, u = S.search && S.search.until, el = $("sPlanInfo"); if (!el) return;
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  let h = "";
+  if (u) h += `Running until <b>${hm(u)}</b>. `;
+  if (p) h += `⏰ Planned: <b>${p.daily ? "every day" : new Date(p.next * 1000).toLocaleDateString("en-GB", { weekday: "short" })} ${p.at}</b>, ` +
+    `${(p.lo / 1e6).toFixed(3)}–${(p.hi / 1e6).toFixed(3)} MHz for ${Math.round(p.dur / 60)} min <button class="btn sm" id="sPlanX">Cancel</button>`;
+  if (el.innerHTML !== h) {
+    el.innerHTML = h;
+    if ($("sPlanX")) $("sPlanX").onclick = () => send({ cmd: "survey_plan", plan: null });
+  }
+}
 $("sGo").onclick = startSearch;
 $("sStopBtn").onclick = () => send({ cmd: "manual" });
 $("sClear").onclick = () => send({ cmd: "clear_activity" });
@@ -4288,7 +4316,7 @@ const HELP = {
   k_typefreq: ["Type a frequency", "Click the big frequency on the display, type the frequency in MHz (for example 153.025 or 8.04) and press Enter or GO. On a keyboard you can also just start typing digits and press Enter."],
   k_arrows: ["▲ ▼", "Step up/down by the STEP size. While scanning or searching they set the direction / skip to the next channel. The keyboard arrow keys (and 0-9, S, M, P, L, N) do the same only while the mouse pointer is over the radio or the spectrum - anywhere else they scroll the page as normal."],
   tm: ["Time machine", "AndySDR keeps every call it heard in the last 24 hours (up to about 300 MB), newest first. Analogue calls are cut at the pauses; digital voice (DMR, P25, NXDN, Fusion, D-Star, and your FreeDMR hotspot) is saved by DSD-FME one call per file, with the talkgroup and caller. Press ▶ to hear a call again, 💾 to keep it for good in Recordings. Older calls are deleted by themselves."],
-  search: ["Search and band survey", "Pick a range (or a UK quick range), a step and a mode. Stop on signal halts on each station so you can listen. Band survey sweeps the range again and again without stopping – leave it running for an hour or overnight – and when you press Stop it shows a report of every frequency that was active: how often (as a share of all sweeps), how strong, first and last heard and its busiest hour, with the band-plan name. The report is also saved as a spreadsheet (data folder > surveys). 📋 Survey report shows it so far without stopping. Tap a frequency to tune to it, Store to put it in the memory bank shown on the radio."],
+  search: ["Search and band survey", "Pick a range (or a UK quick range), a step and a mode. Stop on signal halts on each station so you can listen. Band survey sweeps the range again and again without stopping – leave it running for an hour or overnight – and when you press Stop it shows a report of every frequency that was active: how often (as a share of all sweeps), how strong, first and last heard and its busiest hour, with the band-plan name. The report is also saved as a spreadsheet (data folder > surveys). 📋 Survey report shows it so far without stopping. Band survey timer: Run for stops it by itself after that long (with its report); Start at a set time plans it – e.g. 02:00 for 1 hour, once or every day, for baselines – and it is kept even if AndySDR restarts. A satellite pass that needs the receiver pauses it. Tap a frequency to tune to it, Store to put it in the memory bank shown on the radio."],
   hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes and FT8 – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
   layout: ["Layout", "Control room puts the radio on the left, a big spectrum in the middle and seven panels around it (memory, decoder log, pictures, scheduler, recordings with instant replay, live activity, pager messages) so you can see everything at once. Each panel has a drop-down to choose what it shows – every tab is available – and a ⤢ button to make it full size. Classic is the original tabbed page; Auto uses Control room on big screens only."],
   zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. Shift+scroll still steps the tuning frequency."],

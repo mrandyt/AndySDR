@@ -745,7 +745,9 @@ class Server:
                 r.start_scan()
             elif cmd == "search":
                 r.start_search(m.get("start"), m.get("stop"), m.get("step"), m.get("mode"),
-                               m.get("search_mode"))
+                               m.get("search_mode"), m.get("duration"))
+            elif cmd == "survey_plan":
+                r.plan_survey(m.get("plan"))
             elif cmd == "manual":
                 r.stop_scan()
             elif cmd == "recall":

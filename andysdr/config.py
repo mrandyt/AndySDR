@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.45.0"
+VERSION = "1.46.0"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -67,6 +67,7 @@ DEFAULTS = {
     "volume": 0.7,
     "ppm": 0,
     "antenna": "",
+    "survey_plan": None,       # a band survey planned for a set time (see Radio.plan_survey)
     "antenna_hf": "",          # input used below 30 MHz (e.g. "Hi-Z" on an RSP2); "" = the same as above
     "bias_tee": False,
     "dev_switches": {},           # per receiver: bias-T / notch switches restored at start

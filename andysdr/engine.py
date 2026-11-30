@@ -1823,7 +1823,7 @@ class Radio:
                      "t": 0, "resume_at": 0}
         self._push_state(True)
 
-    def start_search(self, start=None, stop=None, step=None, mode=None, search_mode=None):
+    def start_search(self, start=None, stop=None, step=None, mode=None, search_mode=None, duration=None):
         def do():
             if start:
                 self.s["search_start"] = int(start)
@@ -1850,11 +1850,54 @@ class Radio:
                          "phase": "hop", "spec_n": 0, "acc": None, "resume_at": 0, "dir": 1}
             if self.s["search_mode"] == "log":         # Sweep & log = a band survey: a report when it stops
                 self.survey = {"t0": time.time(), "lo": a, "hi": b, "step": int(self.s["search_step"]), "mode": self.mode,
-                               "sweeps": 0, "visits": 0, "rows": {}, "hops": list(hops)}
+                               "sweeps": 0, "visits": 0, "rows": {}, "hops": list(hops),
+                               "until": time.time() + float(duration) if duration else None}
             else:
                 self.survey = None
             self._push_state(True)
         self.call(do)
+
+    def plan_survey(self, plan):
+        """A band survey that starts by itself at a time (HH:MM, local), runs for 'dur' seconds and can repeat
+        every day.  plan = None cancels it.  Kept in the settings, so it survives a restart."""
+        def do():
+            if not plan:
+                self.s["survey_plan"] = None
+            else:
+                hh, mm = [int(x) for x in str(plan["at"]).split(":")[:2]]
+                lt = time.localtime()
+                nxt = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1))
+                if nxt <= time.time() + 5:
+                    nxt += 86400
+                self.s["survey_plan"] = {"at": f"{hh:02d}:{mm:02d}", "next": nxt, "dur": int(plan.get("dur") or 3600),
+                                         "lo": int(plan["lo"]), "hi": int(plan["hi"]), "step": int(plan["step"]),
+                                         "mode": plan.get("mode") or "AM", "thr": plan.get("thr"),
+                                         "daily": bool(plan.get("daily"))}
+            self.s.save()
+            self._push_state(True)
+        self.call(do)
+
+    def _survey_clock(self, now):
+        """Once a second: end a timed survey, start a planned one."""
+        sv = self.survey
+        if sv and sv.get("until") and now >= sv["until"] and self.job is None:
+            self._stop_scan()
+            self._emit("event", {"level": "info", "text": "Band survey finished – its time was up"})
+            self._push_state(True)
+        p = self.s.get("survey_plan")
+        if p and now >= p.get("next", 0) and self.job is None:
+            if p.get("thr") is not None:
+                self.s["search_threshold_db"] = float(p["thr"])
+            if p.get("daily"):
+                p["next"] = p["next"] + 86400 * max(1, int((now - p["next"]) // 86400) + 1)
+                self.s["survey_plan"] = p
+            else:
+                self.s["survey_plan"] = None
+            self.s.save()
+            if self.survey:
+                self._stop_scan()
+            self._emit("event", {"level": "info", "text": f"Planned band survey starting: {p['lo'] / 1e6:g}–{p['hi'] / 1e6:g} MHz"})
+            self.start_search(p["lo"], p["hi"], p["step"], p.get("mode"), "log", p.get("dur"))
 
     def stop_scan(self):
         self.call(lambda: (self._stop_scan(), self._push_state(True)))
@@ -2077,7 +2120,8 @@ class Radio:
             "device": self.dev.label if self.dev else "",
             "search": {"start": self.s["search_start"], "stop": self.s["search_stop"],
                        "step": self.s["search_step"], "mode": self.s["search_mode"],
-                       "threshold": self.s["search_threshold_db"]},
+                       "threshold": self.s["search_threshold_db"],
+                       "until": (self.survey or {}).get("until"), "plan": self.s.get("survey_plan")},
             "priority": self.priority,
             "lockouts": self.lockout_info(),
             "auto_identify": bool(self.s.get("auto_identify", True)),
@@ -2138,6 +2182,13 @@ class Radio:
             if len(pending) < block:
                 continue
             iq, pending = pending[:block], pending[block:]
+            tnow = time.time()
+            if tnow - getattr(self, "_sv_clock_t", 0) >= 1.0:       # band survey timer / planned start, once a second
+                self._sv_clock_t = tnow
+                try:
+                    self._survey_clock(tnow)
+                except Exception:      # noqa: BLE001
+                    swallowed(log, "engine:survey_clock")
             if self.discard > 0:
                 self.discard -= 1
                 self.spec_fresh = False
@@ -2194,6 +2245,7 @@ class Radio:
                 if now - self._tm_t > 1.0:
                     self._tm_t = now
                     self.tm.tick(now)
+
                     if int(now) % 600 == 0:
                         self.tm.prune(now)
                     if self.msgdb is not None and int(now) % 10 == 0:
