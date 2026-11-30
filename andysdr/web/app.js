@@ -2744,7 +2744,7 @@ function hotspotInit() {
   $("hotGo").addEventListener("click", () => {
     const h = S.hotspot; if (!h) return;
     send({ cmd: "tune", freq: h.freq, mode: "DIG" }); send({ cmd: "stepsize", hz: 12500 });
-    send({ cmd: "decoder", id: "dsd", sub: hotSub() });
+    if (S.decoder_sub !== "bm") send({ cmd: "decoder", id: "dsd", sub: hotSub() });   // keep the FreeDMR hotspot running
     hotspotSettings(true);
   });
   $("hotMode").addEventListener("change", () => {

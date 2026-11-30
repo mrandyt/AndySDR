@@ -537,6 +537,12 @@ class Server:
                        "host": socket.gethostname()},
         }
         c.push(_ws_frame(json.dumps({"type": "hello", "data": hello}).encode(), 1), droppable=False)
+        nd = getattr(getattr(r, "decoders", None), "netdmr", None)
+        if nd is not None:             # a page opened while the dongle hotspot is running: show its state straight away
+            try:
+                c.push(_ws_frame(json.dumps({"type": "bm_status", "data": nd.status()}).encode(), 1), droppable=False)
+            except Exception:      # noqa: BLE001
+                swallowed(log, "server:bm_status")
 
     def _images(self):
         """Newest 200 pictures, each with satellite / station name, frequency and time."""
