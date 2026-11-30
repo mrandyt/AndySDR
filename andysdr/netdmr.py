@@ -373,8 +373,11 @@ class NetDmr:
             self.calls += 1
             log.info(self.net + " call: %d -> %s%d on TS%d", d["src"], "ID " if d["private"] else "TG ", d["dst"],
                      d["slot"] + 1)
+        new_call = self.last is None or (self.last["src"], self.last["dst"]) != (d["src"], d["dst"])
         self.last = {"src": d["src"], "dst": d["dst"], "slot": d["slot"] + 1, "private": d["private"],
                      "t": round(self.clock(), 1)}
+        if new_call:
+            self._set(self.state)            # the screens show the new caller and the call count
         if self.modem is not None:
             try:
                 self.modem.send_dmr(d["data"], d["ftype"], d["dtype"])
