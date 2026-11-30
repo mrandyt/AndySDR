@@ -632,7 +632,8 @@ class SatRx:
                         self._fc_t = now
                         try:
                             off = freqcheck.carrier_offset(spec_db, dev.center, fs, self.freq, half)
-                            fc.add(now - self.t_start, off, el=self.pass_el,
+                            el_now = getattr(self, "cur_el", None)        # pass_el is the look-angle function, not a number
+                            fc.add(now - self.t_start, off, el=el_now if isinstance(el_now, (int, float)) else None,
                                    doppler=(self.freq - fc.freq) if fc.freq else None)
                         except Exception:                # noqa: BLE001
                             log.exception("second receiver frequency check")
