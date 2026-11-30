@@ -1730,3 +1730,4 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 #histTbl td:last-child { white-space: pre-wrap; word-break: break-word; }
 
 #svTbl tr.sv-constant td, #svTbl tr.sv-wide td, #svTbl tr.sv-wideband td { opacity: .6; }
+#svTbl tr.sv-spur td { opacity: .35; }

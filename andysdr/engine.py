@@ -70,13 +70,42 @@ MUTE_WHEN_DECODING = ("dsd", "tetra", "tetrapol", "pager", "data")
 REPLAY_MAX_S = 120                    # the replay buffer remembers up to two minutes of what you heard
 
 
-def survey_audit(rows, step, sweeps):
+def find_spurs(rows, hop, step):
+    """Receiver spurs: a weak 'signal' at the same place in several hops of the sweep (e.g. 0.7 MHz into every
+    1.93 MHz hop) is made by the receiver, not a transmitter.  Returns the set of frequencies that are spurs.
+    A row much stronger than the others at that place (a real station that happens to sit there) is kept."""
+    if hop <= 0:
+        return set()
+    tol = max(step * 2, 20000)
+    have = sorted((r for r in rows if r.get("off") is not None), key=lambda r: r["off"])
+    clusters, cur = [], []
+    for r in have:
+        if cur and r["off"] - cur[-1]["off"] > tol:
+            clusters.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        clusters.append(cur)
+    spurs = set()
+    for g in clusters:
+        if len({int(round((r["freq"] - r["off"]) / hop)) for r in g}) < 3:     # needs the same place in 3+ hops
+            continue
+        med = float(np.median([r["peak"] for r in g]))
+        for r in g:
+            if r["peak"] <= med + 6:
+                spurs.add(r["freq"])
+    return spurs
+
+
+def survey_audit(rows, step, sweeps, hop=0):
     """One row per transmission, and what each looks like.
     Hits on neighbouring steps are one signal (a 12.5 kHz station is seen on two or three 5 kHz steps; a TV
     multiplex on hundreds): they are merged into one row at the strongest point, covering lo - hi.  Then each is
     labelled: wide signal (digital TV / DAB / wideband data), constant (on in nearly every sweep: a carrier,
     beacon, continuous data or interference), busy, or occasional."""
-    rows = sorted(rows, key=lambda x: x["freq"])
+    spurs = find_spurs(rows, hop, step)
+    spur_rows = [r for r in rows if r["freq"] in spurs]
+    rows = sorted((r for r in rows if r["freq"] not in spurs), key=lambda x: x["freq"])
     gap = max(2 * step, 15000)
     groups, cur = [], []
     for r in rows:
@@ -111,7 +140,9 @@ def survey_audit(rows, step, sweeps):
         row["kind"] = kind
         row["cat"] = kind.split()[0]               # busy / occasional / constant / wideband / wide
         out.append(row)
-    order = {"busy": 0, "occasional": 1, "constant": 2, "wideband": 3, "wide": 4}
+    for r in spur_rows:
+        out.append(dict(r, lo=r["freq"], hi=r["freq"], width=step, kind="receiver spur – not a transmission", cat="spur"))
+    order = {"busy": 0, "occasional": 1, "constant": 2, "wideband": 3, "wide": 4, "spur": 6}
     out.sort(key=lambda x: (order.get(x["cat"], 5), -x["count"], -x["peak"]))
     summary = {}
     for x in out:
@@ -737,7 +768,9 @@ class Radio:
             if self.job is None:
                 self.job_prev = {"freq": self.freq, "mode": self.mode, "decoder": self.decoders.active,
                                  "sub": self.decoders.sub, "scan": self.scan["state"],
-                                 "recording": self.rec is not None}
+                                 "recording": self.rec is not None,
+                                 "survey": self.survey, "search_mode": self.s.get("search_mode")}
+                self.survey = None            # a band survey is paused for the pass, not ended: no report yet
             self._stop_scan()
             self._auto_reset()
             self.channel = None
@@ -892,6 +925,14 @@ class Radio:
                     self.decoders.start(prev["decoder"], prev.get("sub") or "auto")
                 if prev.get("scan") == "scan":
                     self.start_scan()
+                elif prev.get("scan") == "search":
+                    sv = prev.get("survey")
+                    if sv:                      # carry on with the same band survey after the pass
+                        self.start_search(sv["lo"], sv["hi"], sv["step"], sv["mode"], "log")
+                        self.call(lambda: setattr(self, "survey", sv))
+                        self._emit("event", {"level": "info", "text": "Pass over – band survey carries on"})
+                    else:
+                        self.start_search(search_mode=prev.get("search_mode"))
             self._push_state(True)
         self.call(do)
 
@@ -1809,7 +1850,7 @@ class Radio:
                          "phase": "hop", "spec_n": 0, "acc": None, "resume_at": 0, "dir": 1}
             if self.s["search_mode"] == "log":         # Sweep & log = a band survey: a report when it stops
                 self.survey = {"t0": time.time(), "lo": a, "hi": b, "step": int(self.s["search_step"]), "mode": self.mode,
-                               "sweeps": 0, "visits": 0, "rows": {}}
+                               "sweeps": 0, "visits": 0, "rows": {}, "hops": list(hops)}
             else:
                 self.survey = None
             self._push_state(True)
@@ -1841,11 +1882,14 @@ class Radio:
         rows = []
         for f, r in list(sv["rows"].items()):
             busiest = max(range(24), key=lambda h: r["hours"][h])
-            rows.append({"freq": f, "count": r["count"], "pct": round(min(100.0, 100.0 * r["count"] / sweeps), 1),
+            rows.append({"off": r.get("off"), "freq": f, "count": r["count"], "pct": round(min(100.0, 100.0 * r["count"] / sweeps), 1),
                          "peak": round(r["peak"], 1), "first": r["first"], "last": r["last"],
                          "hour": busiest if r["hours"][busiest] else None,
                          "name": names.get(int(round(f / 1000)), "")})
-        rows, summary = survey_audit(rows, sv["step"], sv["sweeps"])
+        hop = 0
+        if len(sv.get("hops") or []) > 1:
+            hop = int(sv["hops"][1] - sv["hops"][0])
+        rows, summary = survey_audit(rows, sv["step"], sv["sweeps"], hop)
         rep = {"lo": sv["lo"], "hi": sv["hi"], "step": sv["step"], "mode": sv["mode"], "t0": sv["t0"], "t1": now,
                "sweeps": sv["sweeps"], "rows": rows, "summary": summary, "running": not final}
         if final and rows:
@@ -1979,7 +2023,8 @@ class Radio:
                     if sv:
                         r = sv["rows"].get(f)
                         if r is None:
-                            r = sv["rows"][f] = {"count": 0, "peak": lvl, "first": now, "last": now, "hours": [0] * 24}
+                            r = sv["rows"][f] = {"count": 0, "peak": lvl, "first": now, "last": now, "hours": [0] * 24,
+                                                 "off": int(f - sc["hops"][sc["hop"]])}   # where in the hop it sits
                         r["count"] += 1
                         r["peak"] = max(r["peak"], lvl)
                         r["last"] = now

@@ -62,5 +62,23 @@ r.scan = {"state": "manual"}
 emitted.clear()
 r._stop_scan()
 check("stop with no survey: nothing", emitted == [])
+hop = 1_930_000
+centres = [400_965_000 + i * hop for i in range(36)]
+
+
+def hrow(f, c, n, pk):
+    return {"freq": f, "off": f - c, "count": n, "pct": n / 2.22, "peak": pk, "first": 1.0, "last": 2.0, "hour": None, "name": ""}
+
+
+rows = []
+for c in centres[:10]:
+    rows += [hrow(c - 365000, c, 30, -85.5), hrow(c + 365000, c, 30, -85.3)]
+rows += [hrow(400_960_000, centres[0], 64, -70.2), hrow(454_100_000, centres[27], 10, -80.2)]
+out, summ = survey_audit(rows, 10000, 222, hop)
+check("spur filter: the 20 repeating spurs found, the 2 real stations kept",
+      summ.get("spur") == 20 and sorted(x["freq"] for x in out if x["cat"] != "spur") == [400_960_000, 454_100_000])
+check("spurs listed last", all(x["cat"] == "spur" for x in out[2:]))
+out, summ = survey_audit(rows[:4] + rows[-2:], 10000, 222, hop)
+check("only two hops alike: not called spurs", "spur" not in summ)
 print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
 sys.exit(1 if fails else 0)

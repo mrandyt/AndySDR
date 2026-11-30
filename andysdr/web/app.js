@@ -4542,8 +4542,8 @@ function renderSurvey(d) {
   const mins = Math.max(1, Math.round((d.t1 - d.t0) / 60)), dur = mins >= 120 ? (mins / 60).toFixed(1) + " hours" : mins + " min";
   const fmt = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   $("svInfo").textContent = `${(d.lo / 1e6).toFixed(4)} – ${(d.hi / 1e6).toFixed(4)} MHz · ${d.step / 1000} kHz steps · ${d.mode} · ${dur} · ${d.sweeps} sweeps · ` +
-    `${d.rows.length} transmissions` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
-  const sm = d.summary || {}, lab = { busy: "busy", occasional: "occasional", constant: "constant (carrier / interference)", wideband: "wideband data", wide: "wide (TV / DAB)" };
+    `${d.rows.filter((r) => r.cat !== "spur").length} transmissions` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
+  const sm = d.summary || {}, lab = { busy: "busy", occasional: "occasional", constant: "constant (carrier / interference)", wideband: "wideband data", wide: "wide (TV / DAB)", spur: "receiver spurs (listed last, not stations)" };
   $("svInfo").insertAdjacentHTML("beforeend", "<br><b>" + Object.keys(lab).filter((k) => sm[k]).map((k) => `${sm[k]} ${lab[k]}`).join(" · ") + "</b>" +
     (d.sweeps < 5 ? ' <span class="muted">– only a few sweeps so far: leave it longer for a fair picture</span>' : ""));
   $("svCsv").hidden = !d.file;
