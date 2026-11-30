@@ -3,6 +3,8 @@
 Pure Python standard library (asyncio) – no web framework needed.
 Any PC/laptop/tablet on the network opens  http://<this-pc>:8045  and enters the password.
 """
+import csv
+import io
 import asyncio
 import base64
 import hashlib
@@ -308,6 +310,28 @@ class Server:
                 await self._send(writer, 404, b"Nothing heard in that time", "text/plain")
             else:
                 await self._send(writer, 200, data, "audio/wav", extra={"Cache-Control": "no-store"})
+            return
+        if path == "/api/tm.wav":                     # Time machine: one recent call
+            p = self.radio.tm.path((query.get("id") or [""])[0])
+            if not p:
+                await self._send(writer, 404, b"That call is no longer kept", "text/plain")
+            else:
+                with open(p, "rb") as f:
+                    data = f.read()
+                await self._send(writer, 200, data, "audio/wav", extra={"Cache-Control": "no-store"})
+            return
+        if path == "/api/messages.csv":               # Message history search, as a spreadsheet
+            rows = self.radio.msgdb.search((query.get("q") or [""])[0], (query.get("kind") or [""])[0],
+                                           float((query.get("days") or ["7"])[0] or 7), 5000) if self.radio.msgdb else []
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["date", "time", "type", "frequency MHz", "from", "to", "message"])
+            for r_ in rows:
+                lt = time.localtime(r_["ts"])
+                w.writerow([time.strftime("%Y-%m-%d", lt), time.strftime("%H:%M:%S", lt), r_["label"],
+                            f"{r_['freq'] / 1e6:.4f}" if r_["freq"] else "", r_["who"], r_["to"], r_["text"]])
+            await self._send(writer, 200, buf.getvalue().encode("utf-8-sig"), "text/csv",
+                             extra={"Content-Disposition": 'attachment; filename="andysdr_messages.csv"'})
             return
         if path == "/api/export.csv":
             data = self.radio.memory.export_csv().encode("utf-8-sig")
@@ -893,6 +917,26 @@ class Server:
                     self._broadcast("autostart", autostart.status())
                 elif not m.get("quiet"):
                     self._reply(c, "event", {"level": "info", "text": "Settings saved"})
+            elif cmd == "tm_list":
+                calls = await asyncio.get_running_loop().run_in_executor(None, r.tm.calls)
+                self._reply(c, "tm_list", {"calls": calls})
+            elif cmd == "tm_keep":
+                p = r.tm.path(m.get("id"))
+                if p:
+                    dst = os.path.join(data_dir(), "recordings", "call_" + os.path.basename(p))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copyfile(p, dst)
+                    self._reply(c, "event", {"level": "info", "text": "Kept in Recordings: " + os.path.basename(dst)})
+            elif cmd == "tm_clear":
+                await asyncio.get_running_loop().run_in_executor(None, r.tm.clear)
+                self._reply(c, "tm_list", {"calls": []})
+            elif cmd == "msg_search":
+                if r.msgdb is None:
+                    self._reply(c, "msg_results", {"rows": [], "error": "The message history could not be opened"})
+                else:
+                    rows = await asyncio.get_running_loop().run_in_executor(
+                        None, lambda: r.msgdb.search(m.get("q", ""), m.get("kind", ""), m.get("days", 7), m.get("limit", 500)))
+                    self._reply(c, "msg_results", {"rows": rows, "counts": r.msgdb.counts(float(m.get("days") or 7))})
             elif cmd == "replay_save":
                 name = r.replay_save(m.get("secs") or 30)
                 self._reply(c, "event", {"level": "info" if name else "warn",

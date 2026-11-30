@@ -164,6 +164,8 @@ function onJSON(m) {
     case "pager_all": PAG.msgs = d.messages || []; PAG.cfg = d; renderPager(); break;
     case "update": onUpdate(d); break;
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
+    case "tm_list": renderTm(d.calls || []); break;
+    case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
     case "bm_tg": renderBmTg(d); TGP.prof = d; renderTgPanel(); break;
     case "bm_tg_all": TGP.all = d.all || []; renderTgAll(); break;
@@ -344,6 +346,10 @@ function renderLCD() {
 }
 
 function renderState() {
+  if ($("lcdTone")) {
+    const tn = S.ctcss && ["NFM", "FM"].includes(S.mode) ? S.ctcss.toFixed(1) : "";
+    $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== "CT " + tn) $("lcdTone").textContent = "CT " + tn;
+  }
   try { hotspotSettings(false); } catch (e) { /* hotspot not set up */ }
   renderLCD();
   if (typeof morseOpen === "function" && !$("morseBox").hidden) renderMorse();
@@ -1291,7 +1297,8 @@ fillBands("amateur");
 /* ======================================================= tabs */
 function tabEffects(name) {
   if (name === "img") send({ cmd: "images" });
-  if (name === "rec") send({ cmd: "recordings" });
+  if (name === "rec") { send({ cmd: "recordings" }); send({ cmd: "tm_list" }); }
+  if (name === "hist") histGo();
   if (name === "dec") send({ cmd: "decoders" });
   if (name === "bp") renderBandPlan();
   if (name === "rep") { repFillBanks(); repAsk(); }
@@ -4276,6 +4283,8 @@ const HELP = {
   k_dec: ["DEC", "Opens the Decoders tab to pick a decoder for digital voice, pagers, weather fax or satellite images."],
   k_typefreq: ["Type a frequency", "Click the big frequency on the display, type the frequency in MHz (for example 153.025 or 8.04) and press Enter or GO. On a keyboard you can also just start typing digits and press Enter."],
   k_arrows: ["▲ ▼", "Step up/down by the STEP size. While scanning or searching they set the direction / skip to the next channel. The keyboard arrow keys (and 0-9, S, M, P, L, N) do the same only while the mouse pointer is over the radio or the spectrum - anywhere else they scroll the page as normal."],
+  tm: ["Time machine", "AndySDR keeps every call it heard in the last 24 hours (up to about 300 MB), newest first. Analogue calls are cut at the pauses; digital voice (DMR, P25, NXDN, Fusion, D-Star, and your FreeDMR hotspot) is saved by DSD-FME one call per file, with the talkgroup and caller. Press ▶ to hear a call again, 💾 to keep it for good in Recordings. Older calls are deleted by themselves."],
+  hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes and FT8 – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
   layout: ["Layout", "Control room puts the radio on the left, a big spectrum in the middle and seven panels around it (memory, decoder log, pictures, scheduler, recordings with instant replay, live activity, pager messages) so you can see everything at once. Each panel has a drop-down to choose what it shows – every tab is available – and a ⤢ button to make it full size. Classic is the original tabbed page; Auto uses Control room on big screens only."],
   zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. Shift+scroll still steps the tuning frequency."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
@@ -4467,3 +4476,55 @@ $("mStart").onclick = morseStart;
 $("mStop").onclick = () => send({ cmd: "decoder", id: "" });
 $("mClear").onclick = () => { MORSE_TXT = ""; renderMorse(); };
 $("mCopy").onclick = () => { try { navigator.clipboard.writeText(MORSE_TXT); } catch (e) { /* ignore */ } };
+
+/* ----- Time machine: recent calls to play again ----- */
+const TM = { calls: [], playing: null, timer: null };
+function tmUrl(id) { return `/api/tm.wav?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}&t=${Date.now()}`; }
+function renderTm(calls) {
+  TM.calls = calls;
+  const box = $("tmList"); if (!box) return;
+  if (!calls.length) { box.innerHTML = '<span class="muted">Nothing yet – calls appear here as you hear them (analogue, and digital voice decoded by DSD-FME).</span>'; return; }
+  const day = new Date().toDateString();
+  box.innerHTML = calls.map((c, i) => {
+    const d = new Date(c.t * 1000), when = (d.toDateString() === day ? "" : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " ") + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const where = c.freq ? (c.freq / 1e6).toFixed(4) : "";
+    const who = c.kind === "digital" ? [c.to && ("to " + c.to), c.who && ("from " + c.who)].filter(Boolean).join(" · ") : (c.name || "");
+    return `<div class="tm-row${TM.playing === c.id ? " playing" : ""}"><span>${when}</span><span>${where}</span><span>${esc(c.mode)}</span>` +
+      `<span class="who" title="${esc(who)}">${esc(who)}</span><span class="muted">${c.dur.toFixed(0)} s</span>` +
+      `<button class="btn sm" data-tmplay="${i}">${TM.playing === c.id ? "■" : "▶"}</button><button class="btn sm" data-tmkeep="${i}" title="Keep it in Recordings">💾</button></div>`;
+  }).join("");
+  box.querySelectorAll("[data-tmplay]").forEach((b) => (b.onclick = () => tmPlay(TM.calls[+b.dataset.tmplay])));
+  box.querySelectorAll("[data-tmkeep]").forEach((b) => (b.onclick = () => send({ cmd: "tm_keep", id: TM.calls[+b.dataset.tmkeep].id })));
+}
+function tmPlay(c) {
+  const a = $("tmAudio");
+  if (TM.playing === c.id) { a.pause(); TM.playing = null; renderTm(TM.calls); return; }
+  TM.playing = c.id; a.src = tmUrl(c.id); a.play().catch(() => toast("Could not play that call", "error"));
+  a.onended = () => { TM.playing = null; renderTm(TM.calls); };
+  renderTm(TM.calls);
+}
+$("tmRefresh").onclick = () => send({ cmd: "tm_list" });
+$("tmClear").onclick = () => { if (confirm("Delete every call in the Time machine?")) send({ cmd: "tm_clear" }); };
+setInterval(() => { if ($("tab-rec") && $("tab-rec").offsetParent && !TM.playing) send({ cmd: "tm_list" }); }, 10000);
+
+/* ----- Message history: everything decoded, searchable ----- */
+function histArgs() { return { q: $("histQ").value.trim(), kind: $("histKind").value, days: +$("histDays").value }; }
+function histGo() { $("histInfo").textContent = "Searching…"; send(Object.assign({ cmd: "msg_search" }, histArgs())); }
+function renderHist(d) {
+  const tb = $("histTbl").querySelector("tbody"), rows = d.rows || [];
+  const counts = d.counts || {}, total = Object.values(counts).reduce((a, b) => a + b, 0);
+  $("histInfo").textContent = d.error || `${rows.length}${rows.length >= 500 ? "+" : ""} found · ${total} kept in this period` +
+    (rows.length >= 500 ? " – narrow the search, or use ⬇ Spreadsheet for up to 5000" : "");
+  tb.innerHTML = rows.map((r) => {
+    const t = new Date(r.ts * 1000);
+    return `<tr><td>${t.toLocaleDateString([], { day: "numeric", month: "short" })} ${t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>` +
+      `<td>${esc(r.label)}</td><td>${r.freq ? (r.freq / 1e6).toFixed(4) : ""}</td><td>${esc(r.who)}</td><td>${esc(r.to)}</td><td>${esc(r.text)}</td></tr>`;
+  }).join("");
+}
+$("histGo").onclick = histGo;
+$("histQ").addEventListener("keydown", (e) => { if (e.key === "Enter") histGo(); });
+$("histKind").onchange = histGo; $("histDays").onchange = histGo;
+$("histCsv").onclick = () => {
+  const a = histArgs();
+  window.open(`/api/messages.csv?q=${encodeURIComponent(a.q)}&kind=${a.kind}&days=${a.days}&token=${encodeURIComponent(token)}`, "_blank");
+};

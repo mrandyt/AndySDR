@@ -32,6 +32,9 @@ from .sstv import SstvDecoder
 
 log = logging.getLogger("andysdr.engine")
 from .quietlog import swallowed  # noqa: E402
+from .timemachine import TimeMachine  # noqa: E402
+from .tones import ToneFinder  # noqa: E402
+from .msgdb import MsgDb  # noqa: E402
 
 SPEC_MIN_DB, SPEC_MAX_DB = -130.0, -10.0
 AG_HIGH_DB = -45.0       # auto RF gain: a signal stronger than this (in the channel, dB from full scale) is eased down
@@ -118,6 +121,16 @@ class Radio:
         self.spec_fresh = False
         self.rec = None
         self.replay = deque(maxlen=int(REPLAY_MAX_S / BLOCK_SECONDS))   # (time, pcm, freq, mode) of every block that had sound
+        self.tm = TimeMachine(os.path.join(data_dir(), "timemachine"))      # every recent call, to play again
+        self.tones = ToneFinder()         # CTCSS tone of the FM station being heard
+        self.tone_t = 0.0                 # when the tone was last heard
+        try:
+            self.msgdb = MsgDb(os.path.join(data_dir(), "messages.db"))      # searchable history of everything decoded
+            self.listeners.append(self.msgdb.on_event)
+        except Exception:      # noqa: BLE001
+            log.exception("message history")
+            self.msgdb = None
+        self._tm_t = 0.0
         self.priority = None              # (bank, ch)
         self._last_state = 0
         self.level_db = -120.0
@@ -368,6 +381,9 @@ class Radio:
                 self._emit("event", {"level": "warn", "text": f"{f / 1e6:,.4f} MHz is outside what this receiver can tune "
                                                               f"({lo / 1e6:g} - {hi / 1e6:g} MHz) - check the frequency you typed"})
                 return False
+        if f != self.freq:
+            self.tones.reset()                    # a new station: its tone is found afresh
+            self.tone_t = 0.0
         if self.decoders.active in ("goes", "metop") and abs(f - self.freq) > 1000000:
             self.decoders.stop()              # moved off the GOES channel
         if self.decoders.active == "aero" and abs(f - self.freq) > 1000000:
@@ -1857,7 +1873,7 @@ class Radio:
             "gain_eff": (round(self.job_gain, 1) if self.job_gain is not None and self.job_gain != float(self.s["rf_gain"]) else round(self.ag_cur, 1) if self.ag_cur is not None and self.ag_cur != float(self.s["rf_gain"]) else None),
             "auto_gain": bool(self.s.get("auto_gain")),
             "squelch": float(self.s["squelch"]), "level": round(self.level_db, 1),
-            "sq_open": bool(self.sq_open), "scan": sc, "scan_prev": self.scan.get("prev"),
+            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "scan": sc, "scan_prev": self.scan.get("prev"),
             "channel": ch, "decoder": self.decoders.active, "decoder_sub": self.decoders.sub,
             "recording": self.rec is not None,
             "center": self.dev.center if self.dev else self.freq,
@@ -1972,8 +1988,20 @@ class Radio:
                 self._emit("audio", pcm)
                 if self.rec:
                     self.rec.writeframes(pcm)
+                now = time.time()
                 if np.any(audio):
-                    self.replay.append((time.time(), pcm, self.freq, self.mode))
+                    self.replay.append((now, pcm, self.freq, self.mode))
+                    self.tm.add(now, pcm, self.freq, self.mode)
+                if self.mode in ("NFM", "FM") and self.sq_open and out.get("disc") is not None:
+                    if self.tones.feed(out["disc"]) is not None:
+                        self.tone_t = now
+                if now - self._tm_t > 1.0:
+                    self._tm_t = now
+                    self.tm.tick(now)
+                    if int(now) % 600 == 0:
+                        self.tm.prune(now)
+                    if self.msgdb is not None and int(now) % 10 == 0:
+                        self.msgdb.flush()
             self._push_state()
 
     def _priority_check(self, spec_db):

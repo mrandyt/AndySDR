@@ -874,6 +874,10 @@ class DecoderManager:
         if args is None and sub in DSD_TRUNK:
             flags = self._trunk_flags(sub)
         argv = [self.dsd_exe, "-i", "tcp:127.0.0.1:7355"] + flags
+        if self.settings.get("timemachine_digital", True) and not (args is None and sub in DSD_TRUNK):
+            tmdir = os.path.join(data_dir(), "timemachine", "digital")   # Time machine: one file per digital call
+            os.makedirs(tmdir, exist_ok=True)
+            argv += ["-7", tmdir, "-P"]
         extra = self.settings.get("dsd_extra_args", "")
         if extra:
             argv += extra.split()
