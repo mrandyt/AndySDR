@@ -355,6 +355,7 @@ class Radio:
             dev.set_ppm(self.s["ppm"])
             if self.s["antenna"]:
                 dev.set_antenna(self.s["antenna"])
+            self._ant_now = self.s["antenna"] or None
             for k, v in (self.s.get("dev_switches", {}).get(dev.key, {}) or {}).items():     # bias-T / notches as you left them
                 try:
                     dev.write_setting(k, v)
@@ -381,6 +382,7 @@ class Radio:
         self.rx.bw_lookup = self._remembered_bw
         self.rx.set_mode(self.mode)
         self.rx.squelch_db = float(self.s["squelch"])
+        self._auto_antenna(self.freq)
         self.dev.set_center(self._hw_center_for(self.freq, self.dev.sample_rate))
         self.discard = 2
         self._emit("device", self.device_info())
@@ -412,6 +414,7 @@ class Radio:
         i["sample_rate"] = self.dev.sample_rate
         i["center"] = self.dev.center
         i["antenna"] = self.s["antenna"] or getattr(self.dev, "antenna", "") or ""     # the input in use, so the GUI can show it
+        i["antenna_hf"] = self.s.get("antenna_hf", "")
         i["soapy"] = devices.soapy_status()
         return i
 
@@ -421,6 +424,28 @@ class Radio:
             return int(f)                     # ADS-B uses the whole 2 MHz around 1090 MHz
         # keep the wanted signal away from the DC spike at the centre
         return int(f + fs * 0.25)
+
+    HF_LIMIT = 30_000_000
+
+    def _auto_antenna(self, f):
+        """HF antenna: below 30 MHz use the antenna input picked for HF (e.g. the RSP2's Hi-Z port with a long wire),
+        above it the normal one.  Returns True when the input was changed."""
+        hf = str(self.s.get("antenna_hf") or "")
+        if not hf or not self.dev:
+            return False
+        want = hf if f < self.HF_LIMIT else str(self.s.get("antenna") or "")
+        if not want or want == getattr(self, "_ant_now", None):
+            return False
+        try:
+            if want not in (self.dev.antennas() or []):
+                return False
+        except Exception:      # noqa: BLE001
+            return False
+        self.dev.set_antenna(want)
+        self._ant_now = want
+        log.info("antenna: %s (%s 30 MHz)", want, "below" if f < self.HF_LIMIT else "above")
+        self._emit("event", {"level": "info", "text": f"Antenna input: {want}"})
+        return True
 
     def _tune(self, f, mode=None, force=False):
         f = int(f)
@@ -454,6 +479,8 @@ class Radio:
                 self.rx.set_mode(mode)
         self.freq = f
         if self.dev:
+            if self._auto_antenna(f):
+                force = True
             off = f - self.dev.center
             if force or abs(off) > fs * 0.42 or (abs(off) < 15000 and self.decoders.active != "adsb"):
                 self.dev.set_center(self._hw_center_for(f, fs))
@@ -1254,7 +1281,15 @@ class Radio:
         def do():
             if key == "antenna":
                 self.s["antenna"] = value
-                self.dev.set_antenna(value)
+                self._ant_now = None
+                if not (self.s.get("antenna_hf") and self.freq < self.HF_LIMIT):
+                    self.dev.set_antenna(value)
+                    self._ant_now = value
+                self._bias_check()
+            elif key == "antenna_hf":
+                self.s["antenna_hf"] = value              # "" = the same input on every band
+                self._ant_now = None
+                self._auto_antenna(self.freq) or self.dev.set_antenna(self.s["antenna"] or value)
                 self._bias_check()
             elif key == "ppm":
                 self.s["ppm"] = int(value)

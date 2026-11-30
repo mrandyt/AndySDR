@@ -1,0 +1,42 @@
+"""HF antenna: below 30 MHz the RSP2's Hi-Z port (or whichever input is picked), above it the normal one."""
+import os
+import sys
+import tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ["HOME"] = tempfile.mkdtemp()
+from andysdr.engine import Radio  # noqa: E402
+
+fails = []
+
+
+def check(name, ok):
+    print(("PASS " if ok else "FAIL ") + name)
+    if not ok:
+        fails.append(name)
+
+
+class Dev:
+    def __init__(self):
+        self.set = []
+
+    def antennas(self):
+        return ["Antenna A", "Antenna B", "Hi-Z"]
+
+    def set_antenna(self, a):
+        self.set.append(a)
+
+
+r = Radio.__new__(Radio)
+r.dev = Dev()
+r._emit = lambda *a: None
+r.s = {"antenna": "Antenna B", "antenna_hf": "Hi-Z"}
+r._ant_now = "Antenna B"
+check("below 30 MHz: Hi-Z", r._auto_antenna(7_878_100) and r.dev.set == ["Hi-Z"])
+check("still HF: no switching again", r._auto_antenna(3_853_100) is False and r.dev.set == ["Hi-Z"])
+check("back above 30 MHz: Antenna B", r._auto_antenna(434_300_000) and r.dev.set[-1] == "Antenna B")
+r.s["antenna_hf"] = ""
+check("not set: never switches", r._auto_antenna(7_000_000) is False)
+r.s["antenna_hf"] = "Antenna C"
+check("an input this radio does not have: ignored", r._auto_antenna(7_000_000) is False)
+print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
+sys.exit(1 if fails else 0)

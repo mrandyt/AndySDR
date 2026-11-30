@@ -2391,6 +2391,8 @@ function renderDevice() {
   [...$("devSel").options].forEach((o) => (o.selected = o.value === DEV.key));
   $("rateSel").innerHTML = (DEV.rates || []).filter((r) => r >= 960000).map((r) => `<option value="${r}" ${r === DEV.sample_rate ? "selected" : ""}>${(r / 1e6).toFixed(2)} MS/s</option>`).join("");
   $("antSel").innerHTML = (DEV.antennas || []).map((a) => `<option ${a === DEV.antenna ? "selected" : ""}>${esc(a)}</option>`).join("") || "<option>default</option>";
+  $("antHfSel").innerHTML = `<option value="">the same input</option>` + (DEV.antennas || []).map((a) => `<option ${a === DEV.antenna_hf ? "selected" : ""}>${esc(a)}</option>`).join("");
+  $("antHfSel").parentElement.hidden = (DEV.antennas || []).length < 2;
   const box = $("devSettings");
   box.innerHTML = (DEV.settings || []).map((s, i) => {
     let ctl;
@@ -2440,6 +2442,7 @@ $("devRefresh").onclick = () => send({ cmd: "refresh_devices" });
 $("tcpAdd").onclick = () => { if ($("tcpAddr").value.includes(":")) send({ cmd: "add_rtltcp", addr: $("tcpAddr").value.trim() }); else toast("Use host:port, e.g. 192.168.1.20:1234", "warn"); };
 $("rateSel").onchange = () => send({ cmd: "device_setting", key: "sample_rate", value: +$("rateSel").value });
 $("antSel").onchange = () => send({ cmd: "device_setting", key: "antenna", value: $("antSel").value });
+$("antHfSel").onchange = () => send({ cmd: "device_setting", key: "antenna_hf", value: $("antHfSel").value });
 $("ppmSet").onclick = () => send({ cmd: "device_setting", key: "ppm", value: +$("ppmInp").value });
 $("gainAgc").onclick = () => send({ cmd: "agc", on: !$("agcChk").checked });
 $("agcChk").onchange = () => send({ cmd: "agc", on: $("agcChk").checked });

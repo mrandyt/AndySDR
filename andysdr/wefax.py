@@ -5,7 +5,10 @@ Start tone = 300 Hz black/white alternation, stop tone = 450 Hz, followed by pha
 (white pulse at line start) used to line the picture up.
 
 Tune 1.9 kHz BELOW the published (assigned) frequency in USB, e.g. Northwood 8040.0 kHz -> 8038.1 kHz.
-The decoder does not search for the tones: the picture is only as good as the dial setting.
+DWD (Germany) sends +/-425 Hz instead of +/-400 Hz and is slightly off the 1.9 kHz rule on some receivers, so the
+decoder levels itself: it follows where black and white actually sit (the darkest and lightest few per cent of
+each line) and stretches the picture between them.  It also reports how far the tuning is off, so a dial a little
+out still gives a clean chart and you are told which way to move.
 """
 import os
 import struct
@@ -45,6 +48,9 @@ class WefaxDecoder:
         self.width = int(round(np.pi * ioc))          # 1810 px for IOC 576
         self.slant_ppm = 0.0
         self.offset = 0
+        self.black, self.white = -400.0, 400.0      # where black and white sit, Hz from 1900 (follows the signal)
+        self._lvl_n = 0
+        self._tune_said = 0.0
         self.reset()
         b, a = signal.butter(4, 700, fs=FS)
         self.lp = (b, a)
@@ -78,7 +84,8 @@ class WefaxDecoder:
         prev = np.concatenate(([self.prev], zc[:-1]))
         self.prev = zc[-1] if len(zc) else self.prev
         f = np.angle(zc * np.conj(prev)) * FS / (2 * np.pi)      # -400 (black) .. +400 (white)
-        px = np.clip((f + 400) / 800.0, 0, 1).astype(np.float32)
+        self._level(f)
+        px = np.clip((f - self.black) / max(200.0, self.white - self.black), 0, 1).astype(np.float32)
         self.pix = np.concatenate((self.pix, px))
         L = self.line_samples
         while len(self.pix) >= L:
@@ -86,6 +93,26 @@ class WefaxDecoder:
             line = self.pix[:k]
             self.pix = self.pix[k:]
             self._line(line)
+
+    def _level(self, f):
+        """Follow black / white: a fax chart has plenty of both, so the 3rd and 97th percentiles of the
+        instantaneous frequency are good estimates.  Only a real fax signal (spread of 500-1100 Hz) moves them."""
+        f = f[np.abs(f) < 1200]
+        if len(f) < 2000:
+            return
+        b, w = np.percentile(f, 3), np.percentile(f, 97)
+        if not (500 <= w - b <= 1100):
+            return
+        a = 0.05
+        self.black += a * (b - self.black)
+        self.white += a * (w - self.white)
+        self._lvl_n += 1
+        centre = (self.black + self.white) / 2
+        if self._lvl_n > 40 and abs(centre) > 60 and time.time() - self._tune_said > 60:
+            self._tune_said = time.time()
+            way = "down" if centre > 0 else "up"
+            self.on_event("wefax", f"Tuning is about {abs(centre):.0f} Hz off – the picture is levelled for it, "
+                                   f"but for the best result tune {abs(centre) / 1000:.2f} kHz {way}")
 
     def _tone(self, line):
         """Detect 300 Hz start / 450 Hz stop modulation in a line of pixel values."""
