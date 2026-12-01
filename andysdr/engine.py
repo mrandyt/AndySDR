@@ -1881,7 +1881,9 @@ class Radio:
             if self.s["search_mode"] == "log":         # Sweep & log = a band survey: a report when it stops
                 self.survey = {"t0": time.time(), "lo": a, "hi": b, "step": int(self.s["search_step"]), "mode": self.mode,
                                "sweeps": 0, "visits": 0, "rows": {}, "hops": list(hops),
-                               "until": time.time() + float(duration) if duration else None}
+                               "until": time.time() + float(duration) if duration else None,
+                               "gain": float(self.s["rf_gain"]), "auto_gain": bool(self.s.get("auto_gain")),
+                               "thr": float(self.s["search_threshold_db"]), "antenna": getattr(self, "_ant_now", None) or self.s.get("antenna", "")}
             else:
                 self.survey = None
             self._push_state(True)
@@ -1964,7 +1966,8 @@ class Radio:
             hop = int(sv["hops"][1] - sv["hops"][0])
         rows, summary = survey_audit(rows, sv["step"], sv["sweeps"], hop)
         rep = {"lo": sv["lo"], "hi": sv["hi"], "step": sv["step"], "mode": sv["mode"], "t0": sv["t0"], "t1": now,
-               "sweeps": sv["sweeps"], "rows": rows, "summary": summary, "running": not final}
+               "sweeps": sv["sweeps"], "rows": rows, "summary": summary, "running": not final,
+               "gain": sv.get("gain"), "auto_gain": sv.get("auto_gain"), "thr": sv.get("thr"), "antenna": sv.get("antenna")}
         if final and rows:
             try:
                 folder = os.path.join(data_dir(), "surveys")
@@ -1972,6 +1975,9 @@ class Radio:
                 name = time.strftime("survey_%Y%m%d_%H%M_", time.localtime(sv["t0"])) + f"{sv['lo'] / 1e6:.3f}-{sv['hi'] / 1e6:.3f}MHz.csv"
                 with open(os.path.join(folder, name), "w", encoding="utf-8-sig", newline="") as fh:
                     w = csv.writer(fh)
+                    w.writerow([f"# settings: RF gain {sv.get('gain')} dB{' (auto)' if sv.get('auto_gain') else ''}, "
+                                f"sensitivity {sv.get('thr')} dB, step {sv['step'] / 1000:g} kHz, {sv['mode']}, "
+                                f"antenna {sv.get('antenna') or 'default'}, {sv['sweeps']} sweeps"])
                     w.writerow(["frequency MHz", "covers MHz", "what it looks like", "memory name", "times heard",
                                 "% of sweeps active", "peak dB", "first heard", "last heard", "busiest hour"])
                     for x in rows:

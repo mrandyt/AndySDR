@@ -57,7 +57,7 @@ r._stop_scan()
 check("stop: report sent and saved as a spreadsheet", emitted and emitted[0][0] == "survey_report" and emitted[0][1]["file"].endswith(".csv")
       and not emitted[0][1]["running"] and r.survey is None)
 path = os.path.join(os.environ["HOME"], ".andysdr", "surveys", emitted[0][1]["file"])
-check("spreadsheet has both frequencies", open(path, encoding="utf-8-sig").read().count("\n") == 3)
+check("spreadsheet: settings line, header and both frequencies", open(path, encoding="utf-8-sig").read().count("\n") == 4)
 r.scan = {"state": "manual"}
 emitted.clear()
 r._stop_scan()

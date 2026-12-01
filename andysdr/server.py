@@ -831,6 +831,25 @@ class Server:
                 self._reply(c, "event", {"level": "info" if ok else "warn",
                                          "text": why or "Saved. Restart the decoder to use the new list."})
                 self._reply(c, "trunk", _trunk_state(r))
+            elif cmd == "rtl_dongles":
+                from .devices import list_rtl_native
+                ds = await asyncio.get_running_loop().run_in_executor(None, list_rtl_native)
+                self._reply(c, "rtl_dongles", {"list": [{"index": d.index, "serial": d.serial, "name": d.label} for d in ds]})
+            elif cmd == "rtl_serial":
+                rx = getattr(r, "satrx", None)
+                if rx is not None and rx.busy():
+                    self._reply(c, "event", {"level": "warn", "text": "The second receiver is recording a pass – change the serial afterwards"})
+                else:
+                    from . import rtleeprom
+                    from .devices import list_rtl_native
+                    try:
+                        old, new = await asyncio.get_running_loop().run_in_executor(
+                            None, lambda: rtleeprom.change_serial(int(m["index"]), str(m["serial"])))
+                        self._reply(c, "event", {"level": "info", "text": f"Serial changed {old or '(none)'} → {new}. Unplug that dongle and plug it back in, then press ⟳ Find in the second receiver box."})
+                    except (ValueError, RuntimeError, KeyError) as e:
+                        self._reply(c, "event", {"level": "error", "text": f"Serial not changed: {e}"})
+                    ds = await asyncio.get_running_loop().run_in_executor(None, list_rtl_native)
+                    self._reply(c, "rtl_dongles", {"list": [{"index": d.index, "serial": d.serial, "name": d.label} for d in ds]})
             elif cmd == "satrx_gain_cal":
                 rx = getattr(r, "satrx", None)
                 if rx is None:

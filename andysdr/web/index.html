@@ -967,6 +967,11 @@
         </div>
         <div class="card wide" id="satRxBox" data-help="satrx" data-find="second receiver nooelec rtl-sdr dongle meteor 137 lrpt weather satellite gain"><h3>📡 Second receiver for 137 MHz Meteor pictures <span class="muted small" id="satRxSum"></span></h3>
         <div id="satRx" class="satrx small"></div>
+        <details class="small" id="rtlSerCard" style="margin-top:8px"><summary><b>RTL-SDR dongle serial numbers</b> – tell two dongles apart</summary>
+          <p class="muted">Two dongles of the same make usually have the same serial (00000001), so AndySDR cannot tell which is which. Give one its own serial here (the same as <code>rtl_eeprom -s</code>). Only the serial is changed; then unplug that dongle and plug it back in. Do it when no pass is recording.</p>
+          <div id="rtlSerList">Press ⟳ to list the dongles.</div>
+          <button class="btn sm" id="rtlSerFind">⟳ List dongles</button>
+        </details>
       </div>
       </div>
     </section>

@@ -165,6 +165,7 @@ function onJSON(m) {
     case "update": onUpdate(d); break;
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
+    case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
@@ -4590,6 +4591,7 @@ function renderSurvey(d) {
   const mins = Math.max(1, Math.round((d.t1 - d.t0) / 60)), dur = mins >= 120 ? (mins / 60).toFixed(1) + " hours" : mins + " min";
   const fmt = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   $("svInfo").textContent = `${(d.lo / 1e6).toFixed(4)} – ${(d.hi / 1e6).toFixed(4)} MHz · ${d.step / 1000} kHz steps · ${d.mode} · ${dur} · ${d.sweeps} sweeps · ` +
+    (d.gain != null ? `gain ${d.gain}${d.auto_gain ? " (auto)" : ""} · ` : "") + (d.thr != null ? `sensitivity ${d.thr} dB · ` : "") +
     `${d.rows.filter((r) => r.cat !== "spur").length} transmissions` + (d.running ? " · still running" : "") + (d.file ? ` · saved as ${d.file}` : "");
   const sm = d.summary || {}, lab = { busy: "busy", occasional: "occasional", constant: "constant (carrier / interference)", wideband: "wideband data", wide: "wide (TV / DAB)", spur: "receiver spurs (listed last, not stations)" };
   $("svInfo").insertAdjacentHTML("beforeend", "<br><b>" + Object.keys(lab).filter((k) => sm[k]).map((k) => `${sm[k]} ${lab[k]}`).join(" · ") + "</b>" +
@@ -4610,3 +4612,22 @@ function renderSurvey(d) {
 $("sReport").onclick = () => send({ cmd: "survey_report" });
 $("svClose").onclick = () => ($("svModal").hidden = true);
 $("svCsv").onclick = () => SV.rep && SV.rep.file && window.open(`/api/survey.csv?name=${encodeURIComponent(SV.rep.file)}&token=${encodeURIComponent(token)}`, "_blank");
+
+/* ----- RTL-SDR dongle serials (two Nooelecs both say 00000001) ----- */
+function renderRtlSer(list) {
+  const box = $("rtlSerList"); if (!box) return;
+  if (!list.length) { box.textContent = "No RTL-SDR dongles found (is the WinUSB driver installed with Zadig?)"; return; }
+  const dup = {}; list.forEach((d) => (dup[d.serial] = (dup[d.serial] || 0) + 1));
+  box.innerHTML = list.map((d) => `<div class="row" style="gap:8px;align-items:center;padding:3px 0"><span style="min-width:2em">#${d.index}</span>` +
+    `<span class="grow">${esc(d.name)}${dup[d.serial] > 1 ? ' <b style="color:var(--warn,#e0a000)">· same serial as another dongle</b>' : ""}</span>` +
+    `<input class="inp" data-rtlser="${d.index}" value="${esc(d.serial)}" style="width:8em" maxlength="16">` +
+    `<button class="btn sm" data-rtlsave="${d.index}">Set serial</button></div>`).join("");
+  box.querySelectorAll("[data-rtlsave]").forEach((b) => (b.onclick = () => {
+    const i = b.dataset.rtlsave, v = box.querySelector(`[data-rtlser="${i}"]`).value.trim();
+    if (!/^[0-9A-Za-z]{1,16}$/.test(v)) { toast("Use 1 to 16 letters or digits, e.g. 00000002", "warn"); return; }
+    if (!confirm(`Write serial ${v} to dongle #${i}? Only the serial changes. Unplug and replug it afterwards.`)) return;
+    send({ cmd: "rtl_serial", index: +i, serial: v });
+  }));
+}
+$("rtlSerFind").onclick = () => send({ cmd: "rtl_dongles" });
+$("rtlSerCard").addEventListener("toggle", () => { if ($("rtlSerCard").open) send({ cmd: "rtl_dongles" }); });
