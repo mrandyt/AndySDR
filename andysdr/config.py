@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.46.0"
+VERSION = "1.47.0"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -102,6 +102,7 @@ DEFAULTS = {
     "dsd_memory": {},                 # frequency (kHz) -> the DSD-FME frame type that locked there, so Auto starts on it
     "dsd_gate": False,                # feed DSD-FME silence while the squelch is closed (stops "voice" decoded from noise)
     "auto_gain": False,               # ease the RF gain down by itself when a signal is strong enough to distort (the knob is the maximum)
+    "dsd_audio_via_andysdr": True,    # DSD-FME's voice comes back to AndySDR (volume knob, remote listeners)
     "mute_digital_audio": True,       # silence the raw data noise while a digital decoder (DSD, TETRA, pager) runs
     "dsd_gain": 6000,                # discriminator -> 16-bit scale for DSD-FME
     "pager_aliases": {},          # capcode -> name shown in the Pager Messages tab

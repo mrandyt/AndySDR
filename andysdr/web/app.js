@@ -359,6 +359,7 @@ function renderState() {
   renderSignal();
   $("autoId").checked = $("autoId2").checked = S.auto_identify !== false;
   $("muteDig").checked = S.mute_digital_audio !== false;
+  if ($("dsdVia")) $("dsdVia").checked = S.dsd_audio_via_andysdr !== false;
   $("dsdGate").checked = !!S.dsd_gate;
   // Name both radios, and only mention other screens when there really are some - "1 connected" next to the
   // receiver's name read as though only one receiver was working.
@@ -3509,10 +3510,24 @@ function onAir(r) {
   const to = callsignMode ? `${r.proto === "YSF" ? "FUSION" : r.proto}${r.tgt ? " → " + r.tgt : ""}`
     : r.kind === "private" ? `PRIVATE ${r.tgt}` : `TG ${r.tgt}${r.tgname ? " " + r.tgname : ""}`;
   const who = r.call || r.src;
+  callerCard(r, to);
   ONAIR.until = Date.now() + 4000;
   const el = $("lcdTag"); el.classList.add("onair");
   lcdText(el, `${to} · ${who}${r.name ? " " + r.name : ""}`.toUpperCase());
   clearTimeout(ONAIR.t); ONAIR.t = setTimeout(() => { if (Date.now() > ONAIR.until && typeof renderLCD === "function") renderLCD(); }, 4100);
+}
+// BlueDV-style caller card under the frequency: CALL, NAME, CITY / COUNTRY, talkgroup, slot, time, ID
+function callerCard(r, to) {
+  const box = $("lcdCaller"); if (!box) return;
+  $("ccCall").textContent = String(r.call || r.src || "").toUpperCase();
+  $("ccName").textContent = r.name || "";
+  $("ccPlace").textContent = r.place || "";
+  const meta = [to, r.slot ? "TS" + r.slot : "", r.secs != null ? r.secs + " s" : "", typeof r.src === "number" ? "ID " + r.src : "", r.enc ? "ENCRYPTED" : "", r.emerg ? "EMERGENCY" : ""];
+  $("ccMeta").textContent = meta.filter(Boolean).join(" · ");
+  box.hidden = false; box.classList.add("live");
+  clearTimeout(callerCard.t1); clearTimeout(callerCard.t2);
+  callerCard.t1 = setTimeout(() => box.classList.remove("live"), 3000);          // the dot goes out when the call stops
+  callerCard.t2 = setTimeout(() => (box.hidden = true), 60000);                  // the last caller stays up for a minute
 }
 function lhUpsert(r) {
   r._rx = Date.now();
@@ -3675,6 +3690,10 @@ function renderSignal() {
   if (S.signal && r.stable !== false && !S.decoder) lcdText($("lcdDecode"), "ID: " + r.label);
 }
 $("muteDig").onchange = (e) => send({ cmd: "settings", values: { mute_digital_audio: e.target.checked }, quiet: true });
+$("dsdVia").onchange = (e) => {
+  send({ cmd: "settings", values: { dsd_audio_via_andysdr: e.target.checked }, quiet: true });
+  if (S.decoder === "dsd") send({ cmd: "decoder", id: "dsd", sub: S.decoder_sub || "auto" });   // restart it the new way
+};
 $("dsdGate").onchange = (e) => send({ cmd: "settings", values: { dsd_gate: e.target.checked }, quiet: true });
 for (const id of ["autoId", "autoId2"]) $(id).onchange = (e) => { send({ cmd: "auto_identify", on: e.target.checked }); $("autoId").checked = $("autoId2").checked = e.target.checked; };
 

@@ -2126,6 +2126,7 @@ class Radio:
             "lockouts": self.lockout_info(),
             "auto_identify": bool(self.s.get("auto_identify", True)),
             "mute_digital_audio": bool(self.s.get("mute_digital_audio", True)),
+            "dsd_audio_via_andysdr": bool(self.s.get("dsd_audio_via_andysdr", True)),
             "dsd_gate": bool(self.s.get("dsd_gate", False)),
             "bw": self.rx.bandwidth() if self.rx else 0, "bw_auto": bool(self.s.get("bw_auto", True)),
             "auto_owned": self.auto_owned,
@@ -2229,8 +2230,15 @@ class Radio:
                     log.exception("auto-identify")
                 self.decoders.feed(out)
                 audio = out["audio"]
+                voice = False
                 if self.decoders.active in MUTE_WHEN_DECODING and self.s.get("mute_digital_audio", True):
-                    audio = np.zeros_like(audio)         # the decoder plays the decoded voice itself - no coded noise
+                    audio = np.zeros_like(audio)         # no coded noise while a digital decoder runs
+                da = self.decoders.dsd_audio
+                if self.decoders.active == "dsd" and da is not None:
+                    v = da.take(len(audio))              # the decoded voice from DSD-FME, so VOLUME and remote work
+                    if v is not None:
+                        audio = v * float(self.s.get("dsd_voice_gain", 1.0)) + (0 if self.s.get("mute_digital_audio", True) else audio)
+                        voice = True
                 pcm = np.clip(audio * 32767, -32767, 32767).astype("<i2").tobytes()
                 self._emit("audio", pcm)
                 if self.rec:
@@ -2238,7 +2246,8 @@ class Radio:
                 now = time.time()
                 if np.any(audio):
                     self.replay.append((now, pcm, self.freq, self.mode))
-                    self.tm.add(now, pcm, self.freq, self.mode)
+                    if not voice:                        # digital calls are saved one file per call by DSD-FME
+                        self.tm.add(now, pcm, self.freq, self.mode)
                 if self.mode in ("NFM", "FM") and self.sq_open and out.get("disc") is not None:
                     if self.tones.feed(out["disc"]) is not None:
                         self.tone_t = now

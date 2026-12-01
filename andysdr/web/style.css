@@ -1731,3 +1731,13 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 
 #svTbl tr.sv-constant td, #svTbl tr.sv-wide td, #svTbl tr.sv-wideband td { opacity: .6; }
 #svTbl tr.sv-spur td { opacity: .35; }
+
+/* Caller card (BlueDV style) */
+.lcd-caller { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 4px 8px 2px; margin-top: 2px;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-family: inherit; }
+.lcd-caller .cc-call { font-size: 1.45em; letter-spacing: .06em; }
+.lcd-caller .cc-name { font-size: 1.1em; }
+.lcd-caller .cc-place { opacity: .85; }
+.lcd-caller .cc-meta { flex-basis: 100%; font-size: .82em; opacity: .75; }
+.lcd-caller .cc-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; opacity: .25; align-self: center; }
+.lcd-caller.live .cc-dot { background: #3ddc84; opacity: 1; box-shadow: 0 0 6px #3ddc84; }

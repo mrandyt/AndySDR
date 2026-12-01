@@ -102,6 +102,10 @@
           <span class="lcd-tone" id="lcdTone" hidden title="The CTCSS tone this station sends under its voice"></span>
           <span class="lcd-step" id="lcdStep">12.5k</span>
         </div>
+        <div class="lcd-caller" id="lcdCaller" hidden title="Who is talking – like BlueDV's display (from the DMR ID database)">
+          <span class="cc-dot"></span><b class="cc-call" id="ccCall"></b><span class="cc-name" id="ccName"></span>
+          <span class="cc-place" id="ccPlace"></span><span class="cc-meta" id="ccMeta"></span>
+        </div>
         <div class="lcd-row lcd-meter">
           <span>S</span><div class="smeter" id="smeter"></div><span id="lcdDb">-120</span>
         </div>
@@ -973,6 +977,7 @@
           <p class="small muted">Volume, squelch and RF gain are the three knobs on the radio. These are the other sound options.</p>
           <div class="set-checks"><label><input type="checkbox" id="myAudio" checked> Play audio on this computer</label>
           <label class="small" title="Silences the raw data noise while DMR / P25 / TETRA / pager decoding is running. The decoder still plays the decoded voice."><input type="checkbox" id="muteDig" checked> Mute coded noise while decoding</label>
+          <label class="small" title="Digital voice (DMR, P25, NXDN, Fusion, D-Star – also from your hotspot) plays through AndySDR, so the VOLUME knob works and remote listeners hear it. Untick to let the decoder play straight to the PC's speakers as before (takes effect when the decoder next starts)."><input type="checkbox" id="dsdVia" checked> Digital voice through AndySDR (volume knob, remote)</label>
           <label class="small" title="While the squelch is closed there is only noise, and a digital decoder can mistake it for a signal and speak a few frames of garbage. With this ticked the decoder is given silence whenever the squelch has been closed for 1.5 s. Set SQUELCH just above the noise so real calls stay open."><input type="checkbox" id="dsdGate"> Stop false decoding on noise (needs squelch set)</label></div>
           <label>FM de-emphasis <select id="setDeemph"><option value="50">50 µs (UK / Europe)</option><option value="75">75 µs (USA)</option></select></label>
         </div>

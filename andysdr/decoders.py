@@ -283,6 +283,7 @@ class DecoderManager:
         self.proc = None
         self.feed_q = None
         self.wefax = None
+        self.dsd_audio = None             # dsdaudio.DsdAudio: DSD-FME's voice, back through AndySDR
         self.sstv = None
         self.tcp = None
         self.udp = None
@@ -874,6 +875,13 @@ class DecoderManager:
         if args is None and sub in DSD_TRUNK:
             flags = self._trunk_flags(sub)
         argv = [self.dsd_exe, "-i", "tcp:127.0.0.1:7355"] + flags
+        if self.settings.get("dsd_audio_via_andysdr", True):
+            # the decoded voice comes back to AndySDR (VOLUME knob, remote listeners, mute) instead of the sound card
+            if self.dsd_audio is None:
+                from .dsdaudio import DsdAudio
+                self.dsd_audio = DsdAudio()
+            self.dsd_audio.clear()
+            argv += ["-o", f"udp:127.0.0.1:{self.dsd_audio.start()}"]
         if self.settings.get("timemachine_digital", True) and not (args is None and sub in DSD_TRUNK):
             tmdir = os.path.join(data_dir(), "timemachine", "digital")   # Time machine: one file per digital call
             os.makedirs(tmdir, exist_ok=True)
@@ -1074,6 +1082,8 @@ class DecoderManager:
 
     # ------------------------------------------------------------------
     def stop(self):
+        if self.dsd_audio is not None:
+            self.dsd_audio.clear()
         if self.active == "lrpt" and self.rec:
             self.rec.close()
             self.rec = None
