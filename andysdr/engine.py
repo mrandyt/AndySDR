@@ -1312,7 +1312,7 @@ class Radio:
             self._push_state(True)
         self.call(do)
 
-    HOTSPOT_MODES = ("all", "dmr", "ysf", "dstar", "freedmr")
+    HOTSPOT_MODES = ("all", "dmr", "ysf", "dstar", "freedmr", "off")
 
     def set_hotspot(self, name=None, freq=None, cc=None, ts=None, tg=None, mode=None):
         """Save the hotspot profile (frequency, colour code, timeslot, talkgroup, and which digital modes to decode:

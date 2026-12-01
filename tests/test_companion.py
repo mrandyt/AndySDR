@@ -34,4 +34,5 @@ check("stop: asks BlueDV to close (no force)", C.stop({"bluedv_path": exe}, "win
 check("stop: not running - nothing to do", C.stop({"bluedv_path": exe}, "win32", none) == "")
 stuck = lambda cmd, **k: types.SimpleNamespace(stdout="BlueDV.exe 1 Console")
 check("stop: still open - tells you", "close it yourself" in C.stop({"bluedv_path": exe}, "win32", stuck, sleep=lambda s: None, tries=2))
+check("hotspot off: BlueDV not started at launch", "switched off" in C.start({"start_bluedv": True, "bluedv_path": exe, "hotspot_mode": "off"}, "win32", op, none))
 print("ALL PASS" if ok else "SOME FAILED")

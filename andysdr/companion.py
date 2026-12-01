@@ -40,6 +40,8 @@ def start(settings, platform=sys.platform, opener=None, runner=subprocess.run, f
         return ""
     if settings.get("hotspot_mode") == "freedmr" and not force:
         return "BlueDV not started: the hotspot is set to FreeDMR, so AndySDR runs the dongle"
+    if settings.get("hotspot_mode") == "off" and not force:
+        return "BlueDV not started: the hotspot is switched off"
     exe = find_bluedv(str(settings.get("bluedv_path") or "").strip())
     if not exe:
         return "BlueDV was not found - set its location in Settings > Decoders"

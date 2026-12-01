@@ -779,7 +779,13 @@ class Server:
                 r.set_hotspot(mode=mode)
                 from . import companion
                 loop = asyncio.get_running_loop()
-                if mode == "freedmr":
+                if mode == "off":
+                    # Hotspot off: nothing may use the dongle, so it never transmits next to the receivers
+                    if r.decoders.active == "dsd" and (r.decoders.sub == "bm" or r.decoders.netdmr is not None):
+                        r.set_decoder("", "")
+                    msg = await loop.run_in_executor(None, lambda: companion.stop(self.s))
+                    msg = (msg + " – " if msg else "") + "Hotspot off: the dongle is not transmitting"
+                elif mode == "freedmr":
                     msg = await loop.run_in_executor(None, lambda: companion.stop(self.s))
                     r.set_decoder("dsd", "bm")
                 else:
