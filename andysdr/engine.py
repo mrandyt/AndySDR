@@ -482,6 +482,29 @@ class Radio:
             self.dev.set_gain(g)
         log.info("RF gain %.1f %s", g, "for your hotspot" if on else "back from the hotspot")
 
+    def _adsb_gain(self):
+        """ADS-B keeps an RF gain of its own: aircraft 50-100 miles away need far more gain than a local repeater, and
+        the knob is usually left wherever the last job put it.  Starting ADS-B switches to the gain you last used for
+        it (this receiver's highest until you choose one), and stopping ADS-B puts your normal gain back.  Checked
+        once a second, so every way ADS-B can start or stop is covered."""
+        on = getattr(getattr(self, "decoders", None), "active", None) == "adsb" and self.dev is not None
+        was = getattr(self, "_on_adsb", False)
+        if on == was:
+            return
+        self._on_adsb = on
+        if on:
+            self._gain_pre_adsb = float(self.s["rf_gain"])
+            g = (self.s.get("adsb_gain") or {}).get(getattr(self.dev, "key", ""))
+            g = float(self.dev.gain_range()[1]) if g is None else float(g)
+        else:
+            g = float(getattr(self, "_gain_pre_adsb", self.s["rf_gain"]))
+        self.s["rf_gain"] = g
+        self.ag_cur = None
+        if self.dev and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
+            self.dev.set_gain(g)
+        log.info("RF gain %.1f %s", g, "for ADS-B" if on else "back from ADS-B")
+        self._push_state(True)
+
     def _auto_antenna(self, f):
         """HF antenna: below 30 MHz use the antenna input picked for HF (e.g. the RSP2's Hi-Z port with a long wire),
         above it the normal one.  Returns True when the input was changed."""
@@ -1069,6 +1092,10 @@ class Radio:
             self.s["rf_gain"] = float(g)
             if getattr(self, "_on_hot", False):
                 self.s["hotspot_gain"] = float(g)       # the gain you use on your hotspot is kept for next time
+            if getattr(self, "_on_adsb", False) and self.dev is not None:
+                ag = dict(self.s.get("adsb_gain") or {})  # ...and so is the one you use for ADS-B, per receiver
+                ag[str(getattr(self.dev, "key", ""))] = float(g)
+                self.s["adsb_gain"] = ag
             self.ag_cur = None
             if self.dev:
                 self.dev.set_gain(float(g))
@@ -2226,6 +2253,10 @@ class Radio:
                     self._survey_clock(tnow)
                 except Exception:      # noqa: BLE001
                     swallowed(log, "engine:survey_clock")
+                try:
+                    self._adsb_gain()
+                except Exception:      # noqa: BLE001
+                    swallowed(log, "engine:adsb_gain")
             if self.discard > 0:
                 self.discard -= 1
                 self.spec_fresh = False
