@@ -2754,7 +2754,7 @@ function hotspotSettings(force) {
     hotOn = true;
     const st = hotStore();
     // first time: keep the gain you have and only open the squelch; after that, what you last used here
-    if (st.gain != null && st.gain !== knobs.gain.value) knobs.gain.set(st.gain, true);
+    // the RF gain for the hotspot is now set by AndySDR itself (kept with the hotspot, 1 dB to start)
     const sq = st.sq != null ? st.sq : Math.min(knobs.sq.value, HOT_DEF.sq);
     if (sq !== knobs.sq.value) knobs.sq.set(sq, true);
     if (S.auto_identify !== false) { try { localStorage.setItem("andysdr_hotspot_autoid", "1"); } catch (e) { /* */ } send({ cmd: "auto_identify", on: false }); }

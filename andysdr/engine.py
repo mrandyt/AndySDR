@@ -414,6 +414,8 @@ class Radio:
         self.rx.set_mode(self.mode)
         self.rx.squelch_db = float(self.s["squelch"])
         self._auto_antenna(self.freq)
+        self._on_hot = False
+        self._hotspot_gain(self.freq)          # started on the hotspot: its own gain straight away
         self.dev.set_center(self._hw_center_for(self.freq, self.dev.sample_rate))
         self.discard = 2
         self._emit("device", self.device_info())
@@ -457,6 +459,28 @@ class Radio:
         return int(f + fs * 0.25)
 
     HF_LIMIT = 30_000_000
+
+    def _hotspot_gain(self, f):
+        """Your own hotspot sits right next to the receiver, so its signal is huge: on its frequency use the hotspot's
+        own RF gain (1 dB until you pick another), and put your normal gain back when you tune away.  Done here in
+        the radio, not in the screen, so it also holds straight after a restart and on every screen."""
+        hf = int(self.s.get("hotspot_freq") or 0)
+        on = bool(hf) and abs(int(f) - hf) < 3000 and self.job is None
+        was = getattr(self, "_on_hot", False)
+        if on == was:
+            return
+        self._on_hot = on
+        if on:
+            self._gain_away = float(self.s["rf_gain"])
+            g = self.s.get("hotspot_gain")
+            g = 1.0 if g is None else float(g)
+        else:
+            g = float(getattr(self, "_gain_away", self.s["rf_gain"]))
+        self.s["rf_gain"] = g
+        self.ag_cur = None
+        if self.dev and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
+            self.dev.set_gain(g)
+        log.info("RF gain %.1f %s", g, "for your hotspot" if on else "back from the hotspot")
 
     def _auto_antenna(self, f):
         """HF antenna: below 30 MHz use the antenna input picked for HF (e.g. the RSP2's Hi-Z port with a long wire),
@@ -510,6 +534,10 @@ class Radio:
                 self.rx.set_mode(mode)
         self.freq = f
         if self.dev:
+            try:
+                self._hotspot_gain(f)
+            except Exception:      # noqa: BLE001
+                swallowed(log, "engine:hotspot_gain")
             if self._auto_antenna(f):
                 force = True
             off = f - self.dev.center
@@ -1039,6 +1067,8 @@ class Radio:
     def set_gain(self, g):
         def do():
             self.s["rf_gain"] = float(g)
+            if getattr(self, "_on_hot", False):
+                self.s["hotspot_gain"] = float(g)       # the gain you use on your hotspot is kept for next time
             self.ag_cur = None
             if self.dev:
                 self.dev.set_gain(float(g))
