@@ -16,6 +16,7 @@ const BANDPLAN_CATS = {
   licfree:   { label: "Licence-free / ISM / SRD", color: "#e8d140" },
   satellite: { label: "Satellite & weather",    color: "#a57bff" },
   nav:       { label: "Navigation & radar",     color: "#c98d5a" },
+  cb:        { label: "CB radio",               color: "#9be23c" },
   science:   { label: "Time, science & other",  color: "#9fb4c8" },
 };
 
@@ -113,6 +114,8 @@ const BANDPLAN = [
   [25.070, 25.210, "Maritime HF (25 MHz)", "marine", 0, "USB", 1000, ""],
   [25.670, 26.100, "11 m broadcasting", "broadcast", 0, "AM", 5000, ""],
   [26.100, 26.175, "Maritime HF (26 MHz)", "marine", 0, "USB", 1000, ""],
+  [26.965, 27.405, "CB radio – CEPT 40 channels", "cb", 0, "NFM", 10000, "26.965–27.405 MHz, FM/AM/SSB, ch 19 = 27.185"],
+  [27.60125, 27.99125, "CB radio – UK 27/81", "cb", 0, "NFM", 10000, "UK 40 channels, FM, ch 9 emergency 27.68125"],
   [28.000, 29.700, "10 m amateur", "amateur", 0, "USB", 1000, "28.0–29.7 MHz"],
   [28.000, 28.070, "10 m CW", "amateur", 1, "CW", 100, ""],
   [28.070, 28.190, "10 m digital modes", "amateur", 1, "USB", 100, "FT8 28.074"],

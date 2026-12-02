@@ -594,7 +594,7 @@ class Server:
         self._fd_timer = asyncio.get_running_loop().call_later(2.5, go)
 
     def _images(self):
-        """Newest 200 pictures, each with satellite / station name, frequency and time."""
+        """Newest 3000 pictures, each with satellite / station name, frequency and time."""
         out = []
         for root, _, files in os.walk(self.images):
             for f in files:
@@ -603,7 +603,7 @@ class Server:
                     out.append((os.path.getmtime(full), os.path.relpath(full, self.images).replace("\\", "/"),
                                 os.path.getsize(full)))
         ents = capturemeta.entries()
-        return [capturemeta.describe(rel, mt, sz, ents) for mt, rel, sz in sorted(out, reverse=True)[:200]]
+        return [capturemeta.describe(rel, mt, sz, ents) for mt, rel, sz in sorted(out, reverse=True)[:3000]]
 
     def _recordings(self):
         """Sound recordings (and Meteor IQ recordings), newest first."""
