@@ -99,7 +99,8 @@
         <div class="lcd-row lcd-info">
           <span class="lcd-mode" id="lcdMode">NFM</span>
           <span class="lcd-tag" id="lcdTag">ANDYSDR READY</span>
-          <span class="lcd-tone" id="lcdTone" hidden title="The CTCSS tone this station sends under its voice"></span>
+          <span class="lcd-tone" id="lcdTone" hidden title="The CTCSS tone or DCS code this station sends under its voice"></span>
+          <span class="lcd-tone lcd-rds" id="lcdRds" hidden></span>
           <span class="lcd-step" id="lcdStep">12.5k</span>
         </div>
         <div class="lcd-caller" id="lcdCaller" hidden title="Who is talking – like BlueDV's display (from the DMR ID database)">
@@ -651,7 +652,8 @@
       <input class="inp" id="histQ" placeholder="Search callsign, capcode, registration, talkgroup or words" style="flex:1;min-width:16em">
       <select id="histKind"><option value="">Everything</option><option value="heard">Digital voice callers</option><option value="pager">Pager</option>
         <option value="acars">Aircraft text</option><option value="mesh_msg">MeshCore</option><option value="ism">Sensors</option>
-        <option value="sonde">Radiosondes</option><option value="ft8">FT8</option></select>
+        <option value="sonde">Radiosondes</option><option value="ft8">FT8</option><option value="seltone">DTMF / selcall</option>
+        <option value="mpt1327">MPT1327 trunking</option><option value="rds">FM station names (RDS)</option><option value="meteor">Meteor pings</option><option value="cubesat">CubeSat telemetry</option></select>
       <select id="histDays"><option value="1">Today</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
       <button class="btn primary" id="histGo">Search</button><button class="btn" id="histCsv">⬇ Spreadsheet</button>
     </div>
@@ -1159,6 +1161,7 @@
         <label><input type="checkbox" id="alPri"> Activity on the priority channel</label>
         <label><input type="checkbox" id="alCap"> A scheduled capture (satellite pass, WEFAX, SSTV…) starting</label>
         <label><input type="checkbox" id="alPass"> A satellite pass has finished – how many pictures and how filled-in they are</label>
+        <label><input type="checkbox" id="alHealth"> Station health – a receiver's background noise jumps (loose or wet aerial plug), it overloads, or ADS-B hears nothing</label>
         <label><input type="checkbox" id="alWatch"> Someone on your <b>watch list</b> is heard (DMR · P25 · NXDN · M17)</label>
         <div class="row wrapline"><button class="btn" id="alTest">Send a test alert</button></div>
       </div>

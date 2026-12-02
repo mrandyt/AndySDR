@@ -528,6 +528,10 @@ class SatRx:
                 rec["iq_pct"] = round(100.0 * info["got_s"] / info["wall_s"], 1)
             self.pass_images = 0
             self.passlog.add(rec)
+            try:
+                self.radio._health_pass("rx2", rec)
+            except Exception:                            # noqa: BLE001
+                log.exception("station health (rx2)")
             self._push_live(force=True)
             log.info("second receiver pass report: %s peak %s deg, gain %s, SNR peak %s / typical %s dB (score %s, %d samples), %s",
                      rec["name"], rec.get("max_el"), rec.get("gain"), rec.get("snr_peak"), rec.get("snr_med"), rec.get("score"),
@@ -641,6 +645,7 @@ class SatRx:
                     if snr is not None:
                         self.snr_hist = (self.snr_hist + [self.snr])[-240:]
                     if m is not None:
+                        m.add_noise(float(np.median(spec_db)))
                         m.add(now, snr, self.job_gain)
                     if self.pass_el and not preview:
                         try:

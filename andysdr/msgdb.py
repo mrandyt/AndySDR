@@ -54,6 +54,10 @@ def summarise(kind, d):
         skip = {"model", "id", "time", "freq", "ts", "t", "date", "mic", "mod"}
         text = ", ".join(f"{k}={v}" for k, v in d.items() if k not in skip and not isinstance(v, (dict, list)))[:300]
         return who, "", text, f, None
+    if kind == "seltone":
+        return _s(d.get("type")), "", _s(d.get("text")), f, None
+    if kind in ("meteor", "mpt1327", "rds", "cubesat"):
+        return _s(d.get("who")), _s(d.get("to")), _s(d.get("text")), f, d.get("key")
     if kind == "ft8":
         return _s(d.get("call") or ""), "", _s(d.get("text") or d.get("msg")), f, None
     return None

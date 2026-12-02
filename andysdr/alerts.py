@@ -10,6 +10,7 @@ Android app polls from a background service and turns into notifications.
   capture    a scheduled capture (satellite pass, WEFAX, SSTV ...) has started
   watch      someone on your WATCH LIST was heard on DMR / P25 / NXDN / M17 (a callsign, a radio ID or a talkgroup)
   pass       a satellite pass has finished and made pictures (sent to the app as a "capture" alert: how many, how filled-in)
+  health     station health: a receiver's background noise jumped, it is overloading, or ADS-B hears nothing
 
 Each kind can be switched off with the settings alert_pager / alert_emergency / alert_priority / alert_capture / alert_watch / alert_pass.
 """
@@ -17,7 +18,7 @@ import threading
 import time
 from collections import deque
 
-KINDS = ("pager", "emergency", "priority", "capture", "watch", "pass")
+KINDS = ("pager", "emergency", "priority", "capture", "watch", "pass", "health")
 SQUAWK = {"7500": "hijack", "7600": "radio failure", "7700": "general emergency"}
 EMERGENCY_REPEAT_S = 30 * 60     # the same aircraft with the same code is announced again after half an hour
 SAME_TEXT_S = 60                 # an identical alert inside this time is ignored
@@ -136,6 +137,8 @@ class Alerts:
             self._heard(payload)
         elif kind == "pass_done":
             self._pass_done(payload)
+        elif kind == "health" and self.enabled("health"):
+            self.add("health", payload.get("title", "Station health"), payload.get("text", ""))
 
     def _pass_done(self, d):
         """A satellite pass has been turned into pictures: say how it went (only passes that made pictures are worth a buzz)."""

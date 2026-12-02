@@ -37,6 +37,10 @@ SATELLITES = {
             "note": "ISS SSTV runs only during ARISS event windows (announced a few weeks ahead). Tick it on "
                     "and AndySDR listens on every pass; set the event dates below to limit it. Pictures that "
                     "decode appear in Weather images."},
+    "iss_aprs": {"name": "ISS packet radio (APRS)", "norad": 25544, "kind": "leo", "action": "data", "mode": "NFM",
+                 "freqs": [145825000], "min_el": 10, "lead": 30, "tail": 20,
+                 "note": "The ISS digipeater on 145.825 MHz: 1200 baud AX.25 packets from radio amateurs all over Europe, "
+                         "relayed from orbit. Works with the discone. Packets show in DECODERS (multimon-ng)."},
     "meteor_m23": {"name": "Meteor-M N2-3 (LRPT)", "norad": 57166, "kind": "leo", "action": "lrpt", "mode": "DIG25",
                    "freqs": [137900000, 137100000], "min_el": 15, "lead": 30, "tail": 20,
                    "note": "72 kbit/s LRPT, usually 137.900 MHz. Needs SatDump (Help > Decoders)."},

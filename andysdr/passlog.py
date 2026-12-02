@@ -75,6 +75,11 @@ class PassMeter:
         self.track = []                 # (azimuth, elevation, distance-corrected snr), a point every few seconds
         self.t0 = time.time()
         self._last = 0.0
+        self.noise = []                 # background noise of the whole view (median dB), once a second: station health
+
+    def add_noise(self, db):
+        if db is not None and math.isfinite(db):
+            self.noise.append(float(db))
 
     def add(self, now, snr, gain):
         if snr is None or not math.isfinite(snr) or now - self._last < 1.0:      # a dropped buffer can read as -inf / NaN: not a measurement
@@ -106,6 +111,8 @@ class PassMeter:
             out["gain"] = round(statistics.median(gains), 1)
         if len(high) >= MIN_SAMPLES:
             out["score"] = round(statistics.median(high), 1)       # distance-corrected, comparable between passes
+        if self.noise:
+            out["noise"] = round(statistics.median(self.noise), 1)
         if self.track:
             out["track"] = [list(p) for p in self.track[-TRACK_MAX:]]     # [azimuth, elevation, strength] for the antenna map
         tr = self.trace()

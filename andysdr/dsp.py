@@ -287,6 +287,7 @@ class Receiver:
         if self.mode == "WFM":
             p = float(np.mean(np.abs(x) ** 2)) if len(x) else 1e-12
             d = self._discriminator(x, "last_if")       # radians/sample at 240k
+            out["mpx"] = d                              # the whole multiplex: RDS is on its 57 kHz subcarrier
             a = self.wfm_dec.process(d)                 # 48 kHz
             a = self.deemph.process(a) * 0.6
             out["disc"] = a.astype(np.float32)

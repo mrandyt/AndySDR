@@ -221,7 +221,7 @@ function onHello(h) {
   custRemote(st.hidden_buttons);
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
-  $("alPass").checked = st.alert_pass !== false; $("alWatch").checked = st.alert_watch !== false; watchSet(st.watch_list);
+  $("alPass").checked = st.alert_pass !== false; if ($("alHealth")) $("alHealth").checked = st.alert_health !== false; $("alWatch").checked = st.alert_watch !== false; watchSet(st.watch_list);
   if (st.bm_api_key_set && (st.bm_device_id || st.bm_id)) send({ cmd: "bm_tg", action: "list" });
   $("bdvStart").checked = !!st.start_bluedv; $("bdvPath").value = st.bluedv_path || "";
   $("bmDev").value = st.bm_device_id || ""; $("bmKey").placeholder = st.bm_api_key_set ? "saved – type to change" : "not set yet";
@@ -350,8 +350,19 @@ function renderLCD() {
 function renderState() {
   if (typeof renderSvPlan === "function") renderSvPlan();
   if ($("lcdTone")) {
-    const tn = S.ctcss && ["NFM", "FM"].includes(S.mode) ? S.ctcss.toFixed(1) : "";
-    $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== "CT " + tn) $("lcdTone").textContent = "CT " + tn;
+    const fm = ["NFM", "FM"].includes(S.mode);
+    const mt = S.meteors ? `Meteors ${S.meteors.hour}/h · ${S.meteors.today} today` : "";
+    const mpt = fm && S.mpt && S.mpt.control ? `MPT1327 control · ${S.mpt.messages} msgs` : "";
+    const tn = fm && S.ctcss ? "CT " + S.ctcss.toFixed(1) : fm && S.dcs ? "DCS " + S.dcs : mpt || mt;
+    $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== tn) $("lcdTone").textContent = tn;
+  }
+  if ($("lcdRds")) {
+    const r = S.mode === "WFM" && S.rds ? S.rds : null;
+    const t = r ? [r.ps || "RDS " + r.pi, r.pty, r.rt].filter(Boolean).join(" · ") : "";
+    $("lcdRds").hidden = !t;
+    if (t && $("lcdRds").textContent !== t) $("lcdRds").textContent = t;
+    const tip = r ? (r.rt || "") + (r.pi ? `  (PI ${r.pi})` : "") : "";
+    if ($("lcdRds").title !== tip) $("lcdRds").title = tip;
   }
   try { hotspotSettings(false); } catch (e) { /* hotspot not set up */ }
   renderLCD();
@@ -3203,7 +3214,7 @@ $("startWin").onchange = () => send({ cmd: "settings", values: { start_with_wind
 $("updAuto").onchange = () => send({ cmd: "settings", values: { update_check: $("updAuto").checked }, quiet: true });
 $("tidyFill").onchange = () => send({ cmd: "settings", values: { tidy_min_fill: $("tidyFill").value }, quiet: true });
 $("updDl").onchange = () => send({ cmd: "settings", values: { update_auto_download: $("updDl").checked }, quiet: true });
-[["alPager", "alert_pager"], ["alEmerg", "alert_emergency"], ["alPri", "alert_priority"], ["alCap", "alert_capture"], ["alPass", "alert_pass"], ["alWatch", "alert_watch"]].forEach(([id, key]) =>
+[["alPager", "alert_pager"], ["alEmerg", "alert_emergency"], ["alPri", "alert_priority"], ["alCap", "alert_capture"], ["alPass", "alert_pass"], ["alHealth", "alert_health"], ["alWatch", "alert_watch"]].forEach(([id, key]) =>
   ($(id).onchange = () => send({ cmd: "settings", values: { [key]: $(id).checked }, quiet: true })));
 $("alTest").onclick = () => send({ cmd: "alert_test" });
 $("bmSave").onclick = () => {
@@ -4345,9 +4356,14 @@ const HELP = {
   k_arrows: ["▲ ▼", "Step up/down by the STEP size. While scanning or searching they set the direction / skip to the next channel. The keyboard arrow keys (and 0-9, S, M, P, L, N) do the same only while the mouse pointer is over the radio or the spectrum - anywhere else they scroll the page as normal."],
   tm: ["Time machine", "AndySDR keeps every call it heard in the last 24 hours (up to about 300 MB), newest first. Analogue calls are cut at the pauses; digital voice (DMR, P25, NXDN, Fusion, D-Star, and your FreeDMR hotspot) is saved by DSD-FME one call per file, with the talkgroup and caller. Press ▶ to hear a call again, 💾 to keep it for good in Recordings. Older calls are deleted by themselves."],
   search: ["Search and band survey", "Pick a range (or a UK quick range), a step and a mode. Stop on signal halts on each station so you can listen. Band survey sweeps the range again and again without stopping – leave it running for an hour or overnight – and when you press Stop it shows a report of every frequency that was active: how often (as a share of all sweeps), how strong, first and last heard and its busiest hour, with the band-plan name. The report is also saved as a spreadsheet (data folder > surveys). 📋 Survey report shows it so far without stopping. Band survey timer: Run for stops it by itself after that long (with its report); Start at a set time plans it – e.g. 02:00 for 1 hour, once or every day, for baselines – and it is kept even if AndySDR restarts. A satellite pass that needs the receiver pauses it. Tap a frequency to tune to it, Store to put it in the memory bank shown on the radio."],
-  hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes and FT8 – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
+  hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes, FT8, DTMF / selcall, MPT1327 calls, FM station names and meteor pings – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
   layout: ["Layout", "Control room puts the radio on the left, a big spectrum in the middle and seven panels around it (memory, decoder log, pictures, scheduler, recordings with instant replay, live activity, pager messages) so you can see everything at once. Each panel has a drop-down to choose what it shows – every tab is available – and a ⤢ button to make it full size. Classic is the original tabbed page; Auto uses Control room on big screens only."],
   zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. Shift+scroll still steps the tuning frequency."],
+  health: ["Station health", "AndySDR watches its own receivers and tells you (on screen, the tablet app and ntfy) when something goes wrong: a receiver's background noise during a satellite pass jumps 10 dB or more above its usual at the same gain (a loose or wet aerial plug, a damaged lead, a new noise source – a loose SMA once raised it 25-40 dB), the main receiver overloads more than 100 times in 10 minutes, or ADS-B runs for half an hour in the day without hearing one aircraft. Switch it under Settings > Alerts."],
+  sigtones: ["Tones under and in FM", "On NFM the display shows the CTCSS tone (CT 94.8) or the DCS code (DCS 023N) a station sends under its voice. Every inverted DCS code is the same signal as another normal one (023I is 047N), so the normal one is shown, as radio programming software lists them. DTMF key tones (0-9 * # A-D) and five-tone selcall (ZVEI-1, CCIR) are read from the audio by themselves, shown as a message and kept in HISTORY. No decoder needs choosing."],
+  rds: ["RDS – FM station names", "On WFM (FM broadcast) the display shows the station name, its programme type and the scrolling radio text that the station sends on its 57 kHz RDS subcarrier, e.g. BBC R2 · Pop music · Now playing... Hover over it for the whole text and the PI code. Each new station heard is kept in HISTORY. The RSP2's FM notch (Device settings) weakens broadcast FM, so switch it off if a station shows no name."],
+  meteors: ["Meteor scatter", "The French GRAVES space-surveillance radar transmits on 143.050 MHz. From the UK it is normally silent, but a meteor burning up leaves an ionised trail that reflects it for a moment: a ping or whistle near 1 kHz. Tune 143.049 MHz USB (or use the scheduler preset) and AndySDR counts every ping – the display shows pings this hour and today, each ping goes into HISTORY, and a spreadsheet per day is kept in the meteors folder. Counts are highest around dawn and in meteor showers (Geminids about 13-14 December, Quadrantids early January, Perseids mid August). The 137 MHz V-dipole is close enough in frequency to work well too."],
+  mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
   import: ["RadioReference UK import", "On radioreference.com open a UK county/agency database page and use its CSV download (premium) – or select the frequency table on the page, copy it and save it as a .txt file. Choose the file, pick the bank, and Import. AndySDR recognises Frequency, Alpha Tag, Description, Mode, Tag and Tone columns, converts FMN/AM/DMR/P25/NXDN/TETRA modes, and attaches the right decoder. Talkgroup lists (Decimal/Alpha Tag) are stored as talkgroups. Only the chosen bank is filled (100 channels) unless you raise 'using … bank(s)', which carries on into the following empty banks - banks you already use are never touched. The bank then shows the database file name, the file's date and when it was imported."],

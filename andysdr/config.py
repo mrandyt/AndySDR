@@ -121,7 +121,7 @@ DEFAULTS = {
     "adsb_sbs_port": 30003,
     "adsb_raw_port": 30002,
     "ntfy_enabled": False, "ntfy_server": "https://ntfy.sh", "ntfy_topic": "",   # phone alerts through the free ntfy app
-    "alert_pager": True, "alert_emergency": True, "alert_priority": True, "alert_capture": True, "alert_watch": True, "alert_pass": True,   # what the tablet app is notified about
+    "alert_pager": True, "alert_emergency": True, "alert_priority": True, "alert_capture": True, "alert_watch": True, "alert_pass": True, "alert_health": True,   # what the tablet app is notified about
     "watch_list": [],             # callsigns, radio IDs and talkgroups to alert on when heard (DMR / P25 / NXDN / M17)
     "dmr_db_auto": True,          # download / refresh the RadioID callsign list by itself (names in DMR Last heard)
     "dmr_db_url": "",             # optional own address for that list (blank = RadioID.net)

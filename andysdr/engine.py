@@ -35,6 +35,11 @@ log = logging.getLogger("andysdr.engine")
 from .quietlog import swallowed  # noqa: E402
 from .timemachine import TimeMachine  # noqa: E402
 from .tones import ToneFinder  # noqa: E402
+from .health import StationHealth  # noqa: E402
+from .seltones import SignallingTones  # noqa: E402
+from .rds import RdsDecoder  # noqa: E402
+from . import meteorscatter  # noqa: E402
+from . import mpt1327  # noqa: E402
 from .msgdb import MsgDb  # noqa: E402
 
 SPEC_MIN_DB, SPEC_MAX_DB = -130.0, -10.0
@@ -205,6 +210,13 @@ class Radio:
         self.replay = deque(maxlen=int(REPLAY_MAX_S / BLOCK_SECONDS))   # (time, pcm, freq, mode) of every block that had sound
         self.tm = TimeMachine(os.path.join(data_dir(), "timemachine"))      # every recent call, to play again
         self.tones = ToneFinder()         # CTCSS tone of the FM station being heard
+        self.seltones = SignallingTones()  # DTMF and five-tone selcall heard on FM
+        self.rds = RdsDecoder()            # station name and radio text of FM broadcast stations
+        self._rds_logged = None
+        self.mpt = mpt1327.Mpt1327()       # MPT1327 trunking control channel
+        self.meteors = meteorscatter.MeteorCounter(os.path.join(data_dir(), "meteors"))   # GRAVES radar pings
+        self.health = StationHealth(os.path.join(data_dir(), "health.json"), alert=self._health_alert)
+        self._health_t = 0.0
         self.tone_t = 0.0                 # when the tone was last heard
         try:
             self.msgdb = MsgDb(os.path.join(data_dir(), "messages.db"))      # searchable history of everything decoded
@@ -482,6 +494,30 @@ class Radio:
             self.dev.set_gain(g)
         log.info("RF gain %.1f %s", g, "for your hotspot" if on else "back from the hotspot")
 
+    def _health_alert(self, title, text):
+        log.warning("station health: %s - %s", title, text)
+        self._emit("event", {"level": "warn", "text": f"{title}. {text}"})
+        self._emit("health", {"title": title, "text": text})
+
+    def _health_pass(self, rx, rec):
+        """A pass has been logged: compare its background noise with that receiver's usual."""
+        try:
+            self.health.pass_noise(rx, rec.get("noise"), rec.get("gain"), rec.get("name", ""),
+                                   float(self._nominal_freq({"sat": rec.get("sat")}) or 137.9e6) / 1e6)
+        except Exception:                                  # noqa: BLE001
+            log.exception("station health")
+
+    def _health_tick(self, now):
+        """Every 10 s: the main receiver's overload count and whether ADS-B hears anything."""
+        if now - self._health_t < 10:
+            return
+        self._health_t = now
+        dev = self.dev
+        if dev is not None and getattr(dev, "kind", "") == "sdrplay":
+            self.health.overloads(getattr(dev, "overloads", None))
+        on = getattr(self.decoders, "active", None) == "adsb"
+        self.health.adsb(on, self.adsb.stats(now).get("msgs") if on else None)
+
     def _adsb_gain(self):
         """ADS-B keeps an RF gain of its own: aircraft 50-100 miles away need far more gain than a local repeater, and
         the knob is usually left wherever the last job put it.  Starting ADS-B switches to the gain you last used for
@@ -537,6 +573,10 @@ class Radio:
                 return False
         if f != self.freq:
             self.tones.reset()                    # a new station: its tone is found afresh
+            self.seltones.reset()
+            self.rds.reset()
+            self.meteors.reset_audio()
+            self.mpt.reset()
             self.tone_t = 0.0
         if self.decoders.active in ("goes", "metop") and abs(f - self.freq) > 1000000:
             self.decoders.stop()              # moved off the GOES channel
@@ -858,6 +898,7 @@ class Radio:
             return
         half = passlog.BAND_HALF_HZ.get(self.job.get("action"), 20e3)
         snr = passlog.band_snr(spec_db, self.dev.center, fs, self.freq, half)
+        m.add_noise(float(np.median(spec_db)))
         m.add(now, snr, self.job_gain if self.job_gain is not None else (None if self.s["agc"] else float(self.s["rf_gain"])))
         fc = self.freq_check
         if fc is not None and now - getattr(self, "_fc_t", 0.0) >= FREQ_CHECK_EVERY_S:
@@ -904,6 +945,7 @@ class Radio:
             rec["gain"] = round(had_gain, 1)
         self.pass_images = 0
         self.passlog.add(rec)
+        self._health_pass("rx1", rec)
         log.info("pass report: %s peak %s deg, gain %s, SNR peak %s / typical %s dB (score %s, %d samples), %s",
                  rec["name"], rec.get("max_el"), rec.get("gain"), rec.get("snr_peak"), rec.get("snr_med"), rec.get("score"),
                  rec.get("samples", 0), self.passlog.result(rec))
@@ -1994,7 +2036,7 @@ class Radio:
         rows, summary = survey_audit(rows, sv["step"], sv["sweeps"], hop)
         rep = {"lo": sv["lo"], "hi": sv["hi"], "step": sv["step"], "mode": sv["mode"], "t0": sv["t0"], "t1": now,
                "sweeps": sv["sweeps"], "rows": rows, "summary": summary, "running": not final,
-               "gain": sv.get("gain"), "auto_gain": sv.get("auto_gain"), "thr": sv.get("thr"), "antenna": sv.get("antenna")}
+               "gain": sv.get("gain"), "auto_gain": sv.get("auto_gain"), "thr": sv.get("thr"), "antenna": " + ".join(sv.get("ants") or []) or sv.get("antenna")}
         if final and rows:
             try:
                 folder = os.path.join(data_dir(), "surveys")
@@ -2004,7 +2046,7 @@ class Radio:
                     w = csv.writer(fh)
                     w.writerow([f"# settings: RF gain {sv.get('gain')} dB{' (auto)' if sv.get('auto_gain') else ''}, "
                                 f"sensitivity {sv.get('thr')} dB, step {sv['step'] / 1000:g} kHz, {sv['mode']}, "
-                                f"antenna {sv.get('antenna') or 'default'}, {sv['sweeps']} sweeps"])
+                                f"antenna {' + '.join(sv.get('ants') or []) or sv.get('antenna') or 'default'}, {sv['sweeps']} sweeps"])
                     w.writerow(["frequency MHz", "covers MHz", "what it looks like", "memory name", "times heard",
                                 "% of sweeps active", "peak dB", "first heard", "last heard", "busiest hour"])
                     for x in rows:
@@ -2100,6 +2142,9 @@ class Radio:
                     sv["sweeps"] += 1             # one more full pass over the band
                 sv["visits"] += 1
             c = sc["hops"][sc["hop"]]
+            self._auto_antenna(c)                 # a sweep across 30 MHz switches to the HF input too
+            if sv is not None and getattr(self, "_ant_now", None) and self._ant_now not in sv.setdefault("ants", []):
+                sv["ants"].append(self._ant_now)  # the report says which inputs the sweep really used
             if self.dev.center != c:
                 self.dev.set_center(c)
                 self.discard = 2
@@ -2175,7 +2220,7 @@ class Radio:
             "gain_eff": (round(self.job_gain, 1) if self.job_gain is not None and self.job_gain != float(self.s["rf_gain"]) else round(self.ag_cur, 1) if self.ag_cur is not None and self.ag_cur != float(self.s["rf_gain"]) else None),
             "auto_gain": bool(self.s.get("auto_gain")),
             "squelch": float(self.s["squelch"]), "level": round(self.level_db, 1),
-            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "scan": sc, "scan_prev": self.scan.get("prev"),
+            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "scan": sc, "scan_prev": self.scan.get("prev"),
             "channel": ch, "decoder": self.decoders.active, "decoder_sub": self.decoders.sub,
             "recording": self.rec is not None,
             "center": self.dev.center if self.dev else self.freq,
@@ -2255,6 +2300,7 @@ class Radio:
                     swallowed(log, "engine:survey_clock")
                 try:
                     self._adsb_gain()
+                    self._health_tick(tnow)
                 except Exception:      # noqa: BLE001
                     swallowed(log, "engine:adsb_gain")
             if self.discard > 0:
@@ -2315,9 +2361,29 @@ class Radio:
                     self.replay.append((now, pcm, self.freq, self.mode))
                     if not voice:                        # digital calls are saved one file per call by DSD-FME
                         self.tm.add(now, pcm, self.freq, self.mode)
+                if meteorscatter.active(self.freq, self.mode) and out.get("audio_ungated") is not None:
+                    for p in self.meteors.feed(out["audio_ungated"], self.freq):
+                        self._emit("meteor", {"who": "Meteor ping", "to": f"{p['secs']} s",
+                                              "text": f"{p['snr']} dB, Doppler {p['doppler']:+d} Hz", "freq": int(self.freq)})
+                if self.mode == "WFM" and out.get("mpx") is not None and self.rds.feed(out["mpx"]):
+                    inf = self.rds.info()
+                    if inf and inf["ps"] and (inf["pi"], inf["ps"]) != self._rds_logged:
+                        self._rds_logged = (inf["pi"], inf["ps"])
+                        self._emit("rds", {"who": inf["ps"], "to": inf["pty"], "text": inf["rt"] or f"PI {inf['pi']}",
+                                           "freq": int(self.freq), "key": f"rds:{inf['pi']}:{inf['ps']}"})
                 if self.mode in ("NFM", "FM") and self.sq_open and out.get("disc") is not None:
                     if self.tones.feed(out["disc"]) is not None:
                         self.tone_t = now
+                    if out.get("audio_ungated") is not None:
+                        for m in self.mpt.feed(out["audio_ungated"]):
+                            who, to, text = mpt1327.describe(m)
+                            self._emit("mpt1327", {"who": who, "to": to, "text": text, "freq": int(self.freq), "msg": m["msg"]})
+                            if m["msg"] == "GTC":
+                                self._emit("event", {"level": "info", "text": f"MPT1327: {who} calling {to}, channel {m['chan']}"})
+                        for hit in self.seltones.feed(out["audio_ungated"]):
+                            hit.update(freq=int(self.freq), t=now)
+                            self._emit("seltone", hit)
+                            self._emit("event", {"level": "info", "text": f"{hit['type']}: {hit['text']} on {self.freq / 1e6:.4f} MHz"})
                 if now - self._tm_t > 1.0:
                     self._tm_t = now
                     self.tm.tick(now)

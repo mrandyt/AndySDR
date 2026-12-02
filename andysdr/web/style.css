@@ -1722,6 +1722,7 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 
 /* CTCSS tone on the display, Time machine list */
 .lcd-tone { font-size: 12px; padding: 0 6px; border: 1px solid currentColor; border-radius: 4px; opacity: .85; }
+.lcd-rds { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .tm-list { max-height: 340px; overflow: auto; margin: 6px 0 12px; }
 .tm-row { display: grid; grid-template-columns: 7em 6.5em 5.5em 1fr 4em auto auto; gap: 8px; align-items: center;
   padding: 3px 0; border-bottom: 1px solid var(--line); }
