@@ -98,6 +98,80 @@ def tk_control_window(url, settings, on_quit):
     root.mainloop()
 
 
+def remote_url(addr, port=8045):
+    """"192.168.0.66", "Andy:8045" or "http://andy:8045/" -> "http://andy:8045/"."""
+    a = (addr or "").strip()
+    for pre in ("http://", "https://"):
+        if a.lower().startswith(pre):
+            a = a[len(pre):]
+    a = a.strip("/")
+    if not a:
+        return None
+    if ":" not in a:
+        a = f"{a}:{port}"
+    return f"http://{a}/"
+
+
+def reachable(url, timeout=3.0):
+    import socket
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    try:
+        with socket.create_connection((u.hostname, u.port or 80), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def ask_address(last):
+    """Small window asking which PC to connect to.  Returns the address typed, or None if closed."""
+    import tkinter as tk
+    from tkinter import simpledialog
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        return simpledialog.askstring(f"{APP_NAME} - connect to another PC",
+                                      "Address of the PC running AndySDR with the radios\n"
+                                      "(shown in its Settings > Remote access, e.g. 192.168.0.66 or Andy):",
+                                      initialvalue=last or "", parent=root)
+    finally:
+        root.destroy()
+
+
+def run_client(addr, settings, log, browser=False):
+    """The full AndySDR window, showing the AndySDR that runs on another PC - no radios are opened here."""
+    from tkinter import messagebox
+    while True:
+        if not addr:
+            addr = ask_address(settings.get("remote_last"))
+            if not addr:
+                return
+        url = remote_url(addr)
+        if url and reachable(url):
+            break
+        log.warning("cannot reach %s", url)
+        try:
+            messagebox.showwarning(APP_NAME, f"Cannot reach AndySDR at {url}\n\nCheck that AndySDR is running on that PC, "
+                                             f"that both PCs are on the same network, and that its Windows network is set "
+                                             f"to Private.")
+        except Exception:
+            pass
+        addr = None
+    settings["remote_last"] = addr
+    settings.save()
+    log.info("connecting to %s", url)
+    if not browser:
+        try:
+            import webview
+            webview.create_window(f"{APP_NAME} - {addr}", url, width=1360, height=900,
+                                  min_size=(1000, 700), background_color="#101215")
+            webview.start()
+            return
+        except Exception as e:
+            log.warning("Embedded window unavailable (%s) - using browser", e)
+    webbrowser.open(url)
+
+
 def main():
     ap = argparse.ArgumentParser(prog=APP_NAME)
     ap.add_argument("--server", action="store_true", help="headless network server only")
@@ -105,6 +179,8 @@ def main():
     ap.add_argument("--port", type=int, help="network port (default 8045)")
     ap.add_argument("--host", help="bind address (0.0.0.0 = whole network, 127.0.0.1 = this PC only)")
     ap.add_argument("--password", help="set the remote access password")
+    ap.add_argument("--connect", nargs="?", const="", metavar="PC",
+                    help="open the AndySDR running on another PC (e.g. 192.168.0.66 or Andy:8045); asks if left out")
     args = ap.parse_args()
 
     logfile = setup_logging()
@@ -118,6 +194,9 @@ def main():
         settings["password"] = args.password
     settings.save()
     log.info("%s %s starting. Data folder: %s", APP_NAME, VERSION, data_dir())
+    if args.connect is not None:                      # a window onto another PC's AndySDR: no radios, no server here
+        run_client(args.connect, settings, log, browser=args.browser)
+        return
 
     if port_in_use(settings["server_port"], wait=6.0):              # a restart after an update gives the old copy a few seconds to go
         log.warning("AndySDR is already running on port %s - not starting a second copy", settings["server_port"])

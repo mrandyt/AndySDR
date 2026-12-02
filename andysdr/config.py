@@ -74,6 +74,7 @@ DEFAULTS = {
     "dev_switches": {},           # per receiver: bias-T / notch switches restored at start
     "deemphasis_us": 50,          # UK/Europe broadcast FM
     "server_host": "0.0.0.0",     # 0.0.0.0 = allow other PCs on the network
+    "remote_last": "",            # the PC last connected to with "AndySDR (connect to another PC)"
     "server_port": 8045,
     "password": "",               # generated on first run
     "require_password_local": False,

@@ -37,6 +37,7 @@ Name: "{app}\decoders"; Permissions: users-modify
 [Icons]
 Name: "{group}\AndySDR"; Filename: "{app}\AndySDR.exe"
 Name: "{group}\AndySDR (server only)"; Filename: "{app}\AndySDR.exe"; Parameters: "--server"
+Name: "{group}\AndySDR (connect to another PC)"; Filename: "{app}\AndySDR.exe"; Parameters: "--connect"
 Name: "{group}\Decoders folder"; Filename: "{app}\decoders"
 Name: "{autodesktop}\AndySDR"; Filename: "{app}\AndySDR.exe"; Tasks: desktopicon
 
