@@ -3,7 +3,19 @@ STATIC TG window and the PLAY NOW list work the same way for either network.
 
 FreeDMR has no account or web API for this: the talkgroups you want are sent when the hotspot logs in (the Options
 line, see netdmr.freedmr_options), so a change here is saved in the settings and the hotspot logs in again.
+
+The full talkgroup list is the one FreeDMR's own servers load for their names (TGID_URL in FreeDMR-SAMPLE.cfg):
+downloaded once a day and kept in the data folder; the built-in names below are used until it arrives.
 """
+import json
+import logging
+import os
+import time
+import urllib.request
+
+log = logging.getLogger(__name__)
+TG_URL = "http://downloads.freedmr.uk/downloads/talkgroup_ids.json"
+_downloaded = {}
 # Talkgroups seen in use on FreeDMR (names as the FreeDMR dashboards show them).  Any other number can be typed in.
 NAMES = {
     91: "Worldwide English", 92: "Europe", 93: "North America",
@@ -24,8 +36,56 @@ def _tgs(text):
     return out
 
 
+def parse_tg_file(d):
+    """FreeDMR / radioid style: {"results": [{"id": 2350, "callsign": "UK Central"}, ...], "count": n} -> {id: name}."""
+    out = {}
+    if isinstance(d, dict):
+        d = {k: v for k, v in d.items() if k != "count"}
+        recs = next(iter(d.values()), []) if d else []
+    else:
+        recs = d
+    for r in recs or []:
+        try:
+            out[int(r.get("id"))] = str(r.get("callsign") or r.get("name") or "").strip()[:60]
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return {k: v for k, v in out.items() if v}
+
+
+def load_list(max_age=24 * 3600, fetch=True):
+    """The full FreeDMR talkgroup list {id: name}: the cached copy if under a day old, else downloaded afresh."""
+    from .config import data_dir
+    path = os.path.join(data_dir(), "freedmr_talkgroups.json")
+    cached = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            cached = {int(k): v for k, v in json.load(fh).items()}
+        if time.time() - os.path.getmtime(path) < max_age or not fetch:
+            _downloaded.update(cached)
+            return cached
+    except (OSError, ValueError):
+        pass
+    if fetch:
+        try:
+            req = urllib.request.Request(TG_URL, headers={"User-Agent": "AndySDR"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                got = parse_tg_file(json.loads(r.read().decode("latin1")))
+            if got:
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(got, fh)
+                _downloaded.clear()
+                _downloaded.update(got)
+                log.info("FreeDMR talkgroup list: %d talkgroups", len(got))
+                return got
+        except Exception as e:                    # noqa: BLE001
+            log.warning("FreeDMR talkgroup list not downloaded (%s) - using %s", e, "the saved copy" if cached else "built-in names")
+    _downloaded.update(cached)
+    return cached
+
+
 def name(tg):
-    return NAMES.get(int(tg), "")
+    tg = int(tg)
+    return _downloaded.get(tg) or NAMES.get(tg, "")
 
 
 def profile(s):
@@ -37,7 +97,10 @@ def profile(s):
 
 
 def all_groups():
-    return [[t, n] for t, n in sorted(NAMES.items())]
+    """Every FreeDMR talkgroup as [[id, name], ...]: the downloaded list, with the built-in names filling any gaps."""
+    full = dict(NAMES)
+    full.update(load_list())
+    return [[t, n] for t, n in sorted(full.items())]
 
 
 def change(s, action, tg, park=False):
