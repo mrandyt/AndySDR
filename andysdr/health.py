@@ -100,7 +100,9 @@ class StationHealth:
             self._say("quiet|" + rx, f"{who}: aerial not connected?",
                       f"During the {name or 'satellite'} pass the background noise at {freq_mhz:.1f} MHz was {noise_db:.0f} dB, "
                       f"{-jump:.0f} dB below its usual {normal:.0f} dB at the same gain - the receiver is hearing only itself. "
-                      f"Check the aerial lead is plugged in at both ends, and the dongle's own socket.")
+                      f"First unplug the receiver's USB for 10 seconds and plug it back in - a dongle's tuner can lock up after a cold "
+                      f"night and only a power cycle frees it (this happened on 2 Dec). If that does not help, check the aerial lead "
+                      f"is plugged in at both ends.")
         return jump
 
     def overloads(self, count):
