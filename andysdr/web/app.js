@@ -364,6 +364,11 @@ function renderState() {
     const tip = r ? (r.rt || "") + (r.pi ? `  (PI ${r.pi})` : "") : "";
     if ($("lcdRds").title !== tip) $("lcdRds").title = tip;
   }
+  if ($("antNow")) {
+    const sel = $("antSel") ? $("antSel").value : "", now = S.ant_now || "";
+    const t = now && sel && now !== sel ? `in use now: ${now}` + (S.freq < 30e6 ? " (below 30 MHz)" : "") : "";
+    if ($("antNow").textContent !== t) $("antNow").textContent = t;
+  }
   try { hotspotSettings(false); } catch (e) { /* hotspot not set up */ }
   renderLCD();
   if (typeof morseOpen === "function" && !$("morseBox").hidden) renderMorse();
