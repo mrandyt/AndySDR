@@ -536,7 +536,8 @@ class Radio:
             g = float(getattr(self, "_gain_pre_adsb", self.s["rf_gain"]))
         self.s["rf_gain"] = g
         self.ag_cur = None
-        if self.dev and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
+        # a scheduled capture (a satellite pass) sets its own gain: leave the receiver alone while it runs
+        if self.dev and self.job is None and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
             self.dev.set_gain(g)
         log.info("RF gain %.1f %s", g, "for ADS-B" if on else "back from ADS-B")
         self._push_state(True)

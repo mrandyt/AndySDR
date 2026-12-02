@@ -67,5 +67,15 @@ n = len(r.dev.g)
 r.decoders.active = "adsb"
 r._adsb_gain()
 check("hardware AGC on: the receiver's gain is left to the AGC", len(r.dev.g) == n)
+r.s["agc"] = False
+r.decoders.active = None
+r._adsb_gain()
+r.decoders.active = "adsb"
+r._adsb_gain()
+r.job = {"action": "lrpt"}
+r.decoders.active = "lrpt"
+n = len(r.dev.g)
+r._adsb_gain()
+check("a pass taking over from ADS-B keeps the pass's own gain on the receiver", len(r.dev.g) == n)
 print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
 sys.exit(1 if fails else 0)
