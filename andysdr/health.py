@@ -20,6 +20,7 @@ import threading
 import time
 
 NOISE_JUMP_DB = 10.0          # this much above the receiver's normal pass noise is worth a look
+NOISE_DROP_DB = 15.0          # this much below it: the receiver hears only itself - the aerial is not connected
 NOISE_HISTORY = 12            # passes remembered per receiver and gain
 NOISE_MIN_HISTORY = 3         # need this many earlier passes before judging
 OVERLOAD_WINDOW_S = 600
@@ -81,11 +82,12 @@ class StationHealth:
             h = self.hist.setdefault(key, [])
             normal = statistics.median(h) if len(h) >= NOISE_MIN_HISTORY else None
             jump = (noise_db - normal) if normal is not None else None
-            if jump is None or jump < NOISE_JUMP_DB:
+            ok = jump is None or -NOISE_DROP_DB < jump < NOISE_JUMP_DB
+            if ok:
                 h.append(round(float(noise_db), 1))      # a faulty reading is kept out of what counts as normal
                 del h[:-NOISE_HISTORY]
             self.status[rx] = {"noise": round(float(noise_db), 1), "normal": None if normal is None else round(normal, 1),
-                               "gain": round(float(gain), 1), "t": int(self.clock()), "ok": jump is None or jump < NOISE_JUMP_DB}
+                               "gain": round(float(gain), 1), "t": int(self.clock()), "ok": ok}
             self._save()
         if jump is not None and jump >= NOISE_JUMP_DB:
             who = RX_NAMES.get(rx, rx)
@@ -93,6 +95,12 @@ class StationHealth:
                       f"During the {name or 'satellite'} pass the background noise at {freq_mhz:.1f} MHz was {noise_db:.0f} dB, "
                       f"{jump:.0f} dB above its usual {normal:.0f} dB at the same gain. Something new is getting in: check the "
                       f"aerial lead and its plugs (loose, wet or damaged), or a new noise source near the aerial.")
+        elif jump is not None and jump <= -NOISE_DROP_DB:
+            who = RX_NAMES.get(rx, rx)
+            self._say("quiet|" + rx, f"{who}: aerial not connected?",
+                      f"During the {name or 'satellite'} pass the background noise at {freq_mhz:.1f} MHz was {noise_db:.0f} dB, "
+                      f"{-jump:.0f} dB below its usual {normal:.0f} dB at the same gain - the receiver is hearing only itself. "
+                      f"Check the aerial lead is plugged in at both ends, and the dongle's own socket.")
         return jump
 
     def overloads(self, count):

@@ -36,6 +36,13 @@ h2 = StationHealth(path, alert=lambda a, b: None, clock=lambda: t[0])
 check("history kept across restarts", len(h2.hist.get("rx1|80", [])) == 4 and h2.status["rx1"]["gain"] == 60)
 
 said.clear()
+h3 = StationHealth(os.path.join(tempfile.mkdtemp(), "h.json"), alert=lambda a, b: said.append(a), clock=lambda: t[0])
+for n in (-41.2, -41.7, -42.0):
+    h3.pass_noise("rx2", n, 37.2)
+h3.pass_noise("rx2", -72.7, 37.2)
+check("31 dB drop: aerial not connected", said == ["Second receiver: aerial not connected?"])
+check("the quiet reading is not learnt as normal", -72.7 not in h3.hist["rx2|37"])
+said.clear()
 for i, c in enumerate((100, 120, 150)):
     t[0] += 60
     h.overloads(c)
