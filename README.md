@@ -383,3 +383,17 @@ andysdr/web/           the front panel (HTML/CSS/JS) and logo
 AndySDR.spec           PyInstaller recipe        build_windows.bat   local build
 installer.iss          Inno Setup installer      .github/workflows   cloud build
 ```
+
+## Licence
+
+AndySDR is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
+later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for the
+full text.
+
+Credits: the MPT1327 codeword check and message table come from
+[osmocom-analog](https://gitea.osmocom.org/cellular-infrastructure/osmocom-analog) (C) 2021 Andreas Eversberg,
+GPL-3.0-or-later. The external decoders AndySDR runs (SatDump, DSD-FME, multimon-ng, dump1090-style ADS-B code,
+rtl_433 and others) keep their own licences, listed in decoders_README.txt.
+

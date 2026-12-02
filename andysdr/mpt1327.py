@@ -7,7 +7,8 @@ ident (1-8100), shown here as PREFIX/IDENT.  The useful messages are GTC ("go to
 two addresses is set up on channel N), the acknowledgements and the Ahoy availability checks; the Aloha invitations
 that fill every slot only show that the control channel is there.
 
-The codeword check and the message table follow osmocom-analog's MPT1327 code (GPL, used here for a private build).
+The codeword check and the message table come from osmocom-analog's MPT1327 code,
+(C) 2021 by Andreas Eversberg <jolly@eversberg.eu>, GNU GPL version 3 or later - AndySDR is GPL-3.0-or-later too.
 """
 import numpy as np
 from scipy import signal
