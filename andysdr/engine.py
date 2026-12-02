@@ -995,7 +995,10 @@ class Radio:
                 return
             self.freq = f2
             fs = self.dev.sample_rate if self.dev else 2400000
-            if self.dev and abs(f2 - self.dev.center) > fs * 0.42:
+            if self.dev and self._auto_antenna(f2):   # Doppler steps rarely cross 30 MHz, but never on the wrong input
+                self.dev.set_center(self._hw_center_for(f2, fs))
+                self.discard = 2
+            elif self.dev and abs(f2 - self.dev.center) > fs * 0.42:
                 self.dev.set_center(self._hw_center_for(f2, fs))
                 self.discard = 2
             self._push_state()
@@ -1596,6 +1599,7 @@ class Radio:
         if not self.decoders.start("adsb"):
             return
         self.freq = ADSB_FREQ
+        self._auto_antenna(ADSB_FREQ)             # coming from HF: back off the Hi-Z input before 1090 MHz
         self.dev.set_center(ADSB_FREQ)
         self.discard = 3
         self.spec_fresh = False
