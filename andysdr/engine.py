@@ -39,6 +39,7 @@ from .health import StationHealth  # noqa: E402
 from .seltones import SignallingTones  # noqa: E402
 from .rds import RdsDecoder  # noqa: E402
 from . import meteorscatter  # noqa: E402
+from . import navtex  # noqa: E402
 from . import mpt1327  # noqa: E402
 from .sondehunt import SondeHunter  # noqa: E402
 from .msgdb import MsgDb  # noqa: E402
@@ -215,6 +216,7 @@ class Radio:
         self.rds = RdsDecoder()            # station name and radio text of FM broadcast stations
         self._rds_logged = None
         self.mpt = mpt1327.Mpt1327()       # MPT1327 trunking control channel
+        self.navtex = navtex.Navtex()        # NAVTEX maritime text on 518 / 490 / 4209.5 kHz
         self.meteors = meteorscatter.MeteorCounter(os.path.join(data_dir(), "meteors"))   # GRAVES radar pings
         self.health = StationHealth(os.path.join(data_dir(), "health.json"), alert=self._health_alert)
         self._health_t = 0.0
@@ -578,6 +580,7 @@ class Radio:
         if f != self.freq:
             self.tones.reset()                    # a new station: its tone is found afresh
             self.seltones.reset()
+            self.navtex.reset()
             self.rds.reset()
             self.meteors.reset_audio()
             self.mpt.reset()
@@ -2261,7 +2264,7 @@ class Radio:
             "gain_eff": (round(self.job_gain, 1) if self.job_gain is not None and self.job_gain != float(self.s["rf_gain"]) else round(self.ag_cur, 1) if self.ag_cur is not None and self.ag_cur != float(self.s["rf_gain"]) else None),
             "auto_gain": bool(self.s.get("auto_gain")),
             "squelch": float(self.s["squelch"]), "level": round(self.level_db, 1),
-            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "hunt": self.hunt.status() if self.hunt else None, "scan": sc, "scan_prev": self.scan.get("prev"),
+            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "navtex": self.navtex.status() if navtex.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "hunt": self.hunt.status() if self.hunt else None, "scan": sc, "scan_prev": self.scan.get("prev"),
             "channel": ch, "decoder": self.decoders.active, "decoder_sub": self.decoders.sub,
             "recording": self.rec is not None,
             "center": self.dev.center if self.dev else self.freq,
@@ -2408,6 +2411,10 @@ class Radio:
                     for p in self.meteors.feed(out["audio_ungated"], self.freq):
                         self._emit("meteor", {"who": "Meteor ping", "to": f"{p['secs']} s",
                                               "text": f"{p['snr']} dB, Doppler {p['doppler']:+d} Hz", "freq": int(self.freq)})
+                if navtex.active(self.freq, self.mode) and out.get("audio_ungated") is not None:
+                    for m in self.navtex.feed(out["audio_ungated"]):
+                        self._emit("navtex", {"who": m["id"], "to": m["subject"], "text": m["text"], "freq": int(self.freq)})
+                        self._emit("event", {"level": "info", "text": f"NAVTEX {m['id']}: {m['subject']}"})
                 if self.mode == "WFM" and out.get("mpx") is not None and self.rds.feed(out["mpx"]):
                     inf = self.rds.info()
                     if inf and inf["ps"] and (inf["pi"], inf["ps"]) != self._rds_logged:
