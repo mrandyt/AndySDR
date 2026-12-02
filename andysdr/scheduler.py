@@ -27,7 +27,7 @@ log = logging.getLogger("andysdr.scheduler")
 ACTIONS = {
     "wefax": "Weather fax (WEFAX)", "sstv": "SSTV pictures", "lrpt": "Meteor-M LRPT pass", "goes": "GOES HRIT (satellite)", "metop": "Metop AHRPT (satellite)",
     "record": "Record audio", "listen": "Just tune & listen", "pager": "Pagers", "data": "APRS / data",
-    "dsd": "Digital voice",
+    "dsd": "Digital voice", "sondehunt": "Weather balloons: find & track (400-406 MHz)",
 }
 
 PRIORITY_NAMES = {0: "low", 1: "normal", 2: "high"}
@@ -46,6 +46,7 @@ PRESETS = [
     {"name": "20 m SSTV 14.230 MHz", "freq": 14230000, "mode": "USB", "action": "sstv"},
     {"name": "40 m SSTV 7.165 MHz", "freq": 7165000, "mode": "LSB", "action": "sstv"},
     {"name": "80 m SSTV 3.735 MHz", "freq": 3735000, "mode": "LSB", "action": "sstv"},
+    {"name": "Weather balloons: Watnall / Herstmonceux launch about 23:15 UTC (finds the channel itself)", "freq": 403000000, "mode": "NFM", "action": "sondehunt"},
     {"name": "Meteor scatter: GRAVES radar 143.049 MHz USB (counts pings)", "freq": 143049000, "mode": "USB", "action": "listen"},
     {"name": "Meteor-M LRPT 137.900 MHz", "freq": 137900000, "mode": "DIG25", "action": "lrpt"},
     {"name": "Meteor-M LRPT 137.100 MHz", "freq": 137100000, "mode": "DIG25", "action": "lrpt"},

@@ -40,6 +40,7 @@ from .seltones import SignallingTones  # noqa: E402
 from .rds import RdsDecoder  # noqa: E402
 from . import meteorscatter  # noqa: E402
 from . import mpt1327  # noqa: E402
+from .sondehunt import SondeHunter  # noqa: E402
 from .msgdb import MsgDb  # noqa: E402
 
 SPEC_MIN_DB, SPEC_MAX_DB = -130.0, -10.0
@@ -242,6 +243,8 @@ class Radio:
         self.pass_images = 0      # pictures that came out while the pass was running
         self.job_gain = None      # RF gain chosen for the satellite pass being recorded (None = the knob's value)
         self.pass_meter = None    # measures the signal during a satellite pass
+        self.hunt = None          # the weather balloon hunter, while a "sondehunt" job runs
+        self._hunt_t = 0.0
         self.freq_check = None    # ...and whether the receiver is really on the frequency the orbit says
         self.pass_el = None       # ts -> (elevation, range km) of that satellite
         self.passlog = passlog.PassLog(os.path.join(data_dir(), "passes.jsonl"))
@@ -890,8 +893,40 @@ class Radio:
                 self.decoders.start(act, "auto")
             elif act == "record" and not self.rec:
                 self.record(True)
+            elif act == "sondehunt":
+                self.decoders.start("sonde", "auto")
+                g = min(70.0, max(40.0, float(self.s["rf_gain"])))
+                self.hunt = SondeHunter(start_gain=g)
+                if self.dev and not (self.s["agc"] or getattr(self.dev, "agc", False)):
+                    self.job_gain = g
+                    self.dev.set_gain(g)
+                log.info("weather balloon hunt started, gain %.0f", g)
             self._push_state(True)
         self.call(do)
+
+    def _hunt_tick(self, spec_db, fs, now):
+        """The balloon hunter looks at the spectrum once a second and says where to look, what to try, what gain."""
+        h = self.hunt
+        if h is None or not self.job or not self.dev or now - self._hunt_t < 1.0 or self.discard:
+            return
+        self._hunt_t = now
+        son = getattr(self.decoders, "sonde", None)
+        for c in h.tick(now, spec_db, self.dev.center, fs, son.frames if son else 0):
+            if "center" in c:
+                self.freq = int(c["center"])
+                self.dev.set_center(int(c["center"]))
+                self.discard = 2
+                self.spec_fresh = False
+            elif "tune" in c:
+                self._tune(int(c["tune"]), "NFM", force=True)
+            elif "gain" in c and not (self.s["agc"] or getattr(self.dev, "agc", False)):
+                self.job_gain = float(c["gain"])
+                self.ag_cur = None
+                self.dev.set_gain(self.job_gain)
+            elif "event" in c:
+                log.info("balloon hunt: %s", c["event"])
+                self._emit("event", {"level": "info", "text": c["event"]})
+        self._push_state()
 
     def _pass_tick(self, spec_db, fs, now):
         m = self.pass_meter
@@ -1008,8 +1043,9 @@ class Radio:
         def do():
             job, prev = self.job, self.job_prev or {}
             self.job, self.job_prev = None, None
-            if job and job.get("action") in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd"):
+            if job and job.get("action") in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "sondehunt"):
                 self.decoders.stop()
+            self.hunt = None
             self.decoders.pass_northbound = False
             self._finish_pass(job, why)
             self.decoders.pass_key = None
@@ -2225,7 +2261,7 @@ class Radio:
             "gain_eff": (round(self.job_gain, 1) if self.job_gain is not None and self.job_gain != float(self.s["rf_gain"]) else round(self.ag_cur, 1) if self.ag_cur is not None and self.ag_cur != float(self.s["rf_gain"]) else None),
             "auto_gain": bool(self.s.get("auto_gain")),
             "squelch": float(self.s["squelch"]), "level": round(self.level_db, 1),
-            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "scan": sc, "scan_prev": self.scan.get("prev"),
+            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "hunt": self.hunt.status() if self.hunt else None, "scan": sc, "scan_prev": self.scan.get("prev"),
             "channel": ch, "decoder": self.decoders.active, "decoder_sub": self.decoders.sub,
             "recording": self.rec is not None,
             "center": self.dev.center if self.dev else self.freq,
@@ -2319,6 +2355,8 @@ class Radio:
             self.spec_fresh = True
             if self.pass_meter is not None:
                 self._pass_tick(spec_db, fs, time.time())
+            if self.hunt is not None:
+                self._hunt_tick(spec_db, fs, time.time())
             self._bias_tick(spec_db, time.time())
             self._gaincal_tick(spec_db, time.time())
             q = np.clip((spec_db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)

@@ -353,7 +353,8 @@ function renderState() {
     const fm = ["NFM", "FM"].includes(S.mode);
     const mt = S.meteors ? `Meteors ${S.meteors.hour}/h · ${S.meteors.today} today` : "";
     const mpt = fm && S.mpt && S.mpt.control ? `MPT1327 control · ${S.mpt.messages} msgs` : "";
-    const tn = fm && S.ctcss ? "CT " + S.ctcss.toFixed(1) : fm && S.dcs ? "DCS " + S.dcs : mpt || mt;
+    const hn = S.hunt ? `Balloons: ${S.hunt.note} · gain ${S.hunt.gain}` : "";
+    const tn = hn || (fm && S.ctcss ? "CT " + S.ctcss.toFixed(1) : fm && S.dcs ? "DCS " + S.dcs : mpt || mt);
     $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== tn) $("lcdTone").textContent = tn;
   }
   if ($("lcdRds")) {
