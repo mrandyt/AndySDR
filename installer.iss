@@ -51,14 +51,23 @@ Filename: "{app}\AndySDR.exe"; Description: "Start AndySDR now"; Flags: nowait p
 ; after an in-app update ( /RELAUNCH=1 ) start AndySDR again, with --server / --browser if it was started that way
 Filename: "{app}\AndySDR.exe"; Parameters: "{param:LAUNCHARGS|}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
-; updates from inside AndySDR run through this task, so Windows does not ask "allow changes?" every time
-Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest"; Flags: runhidden
+; updates from inside AndySDR run through this task, so Windows does not ask "allow changes?" every time.
+; Only created when it is not there yet: re-creating it while it is running this very update would stop it half-way
+Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest"; Flags: runhidden; Check: UpdateTaskMissing
 
 [UninstallRun]
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR"""; Flags: runhidden; RunOnceId: "fw"
 
 [Code]
+function UpdateTaskMissing: Boolean;
+var
+  Code: Integer;
+begin
+  Result := not (Exec(ExpandConstant('{sys}\schtasks.exe'), '/query /tn "AndySDR Update"', '', SW_HIDE,
+                      ewWaitUntilTerminated, Code) and (Code = 0));
+end;
+
 function RelaunchAfterUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
