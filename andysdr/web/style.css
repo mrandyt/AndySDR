@@ -1563,7 +1563,8 @@ body.phone #tab-set .card { padding: 14px; }
 
 /* ---- grouped tab bar: headings on top, only that heading's tabs below ---- */
 .tab[hidden] { display: none; }
-.grpbar { display: flex; gap: 6px; padding: 8px 12px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+.grpbar { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 8px 12px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+@media (max-width: 1200px) { .grp { padding: 8px 11px !important; font-size: 11px !important; letter-spacing: .4px !important; } }
 .grp { position: relative; background: var(--panel2); border: 1px solid var(--line); border-bottom: 0; color: var(--muted); padding: 9px 18px; font-weight: 800; letter-spacing: .8px; font-size: 12px; cursor: pointer; border-radius: 10px 10px 0 0; }
 .grp:hover { color: var(--text); }
 .grp.active { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
@@ -1698,7 +1699,8 @@ body:not(.phone)[data-theme="andysdr"] .ad-sel, body:not(.phone)[data-theme="and
 body:not(.phone)[data-theme="andysdr"] .lcd { padding: 6px 12px; }
 body:not(.phone)[data-theme="andysdr"] .q-jump button { padding: 4px 10px; font-size: 11px; }
 
-body:not(.phone)[data-theme="andysdr"] .wrap { grid-template-columns: clamp(380px, 28vw, 540px) minmax(0, 1fr); gap: 14px; padding: 14px; }
+@media (min-width: 1101px) { body:not(.phone)[data-theme="andysdr"] .wrap { grid-template-columns: clamp(380px, 28vw, 540px) minmax(0, 1fr); gap: 14px; padding: 14px; } }
+@media (max-width: 1100px) { body:not(.phone)[data-theme="andysdr"] .wrap { gap: 14px; padding: 14px; } }
 body:not(.phone)[data-theme="andysdr"] .fkeys .key { min-height: 32px; padding: 5px 4px; font-size: 12px; }
 body:not(.phone)[data-theme="andysdr"] .arrows .key { min-height: 32px; }
 body:not(.phone)[data-theme="andysdr"] .radio-right .fkeys .key-skip { min-height: 32px; }
