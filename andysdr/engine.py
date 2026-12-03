@@ -578,6 +578,8 @@ class Radio:
         self._on_hf = ant if hf else None
         if bool(hf) == bool(was) and (not hf or ant == was):
             return
+        if "rf_gain" not in self.s:
+            return
         if hf:
             if not was:
                 self._gain_pre_hf = float(self.s["rf_gain"])

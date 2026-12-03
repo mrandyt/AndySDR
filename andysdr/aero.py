@@ -50,6 +50,8 @@ MODES = {
     "p1200":  {"pipe": "inmarsat_aero_12",  "bps": 1200,  "bw": 1700.0,  "name": "P-channel 1200 bit/s (Classic Aero)"},
     "p600":   {"pipe": "inmarsat_aero_6",   "bps": 600,   "bw": 850.0,   "name": "P-channel 600 bit/s (Classic Aero)"},
     "p10500": {"pipe": "inmarsat_aero_105", "bps": 10500, "bw": 10500.0, "name": "P-channel 10500 bit/s (Aero H / H+)"},
+    # Inmarsat-C: ships' safety broadcasts (EGC / SafetyNET) - BPSK 1200 symbols/s on the NCS common channel
+    "stdc":   {"pipe": "inmarsat_std_c",    "bps": 600,   "bw": 2000.0,  "name": "STD-C EGC (ships' safety messages)"},
 }
 AUTO_ORDER = ["p1200", "p600", "p10500"]
 
@@ -60,6 +62,8 @@ CHANNELS = [
     {"mhz": 1546.115, "mode": "p600",   "name": "Alphasat 25E  600 bit/s"},
     {"mhz": 1546.130, "mode": "p10500", "name": "Alphasat 25E  10500 bit/s"},
 ]
+# STD-C NCS (common) channel listeners report for Alphasat 25E - confirm on the waterfall (a ~2 kHz hump) before trusting it
+STDC_CHANNELS = [{"mhz": 1537.100, "mode": "stdc", "name": "Alphasat 25E STD-C NCS (reported)"}]
 BAND_MHZ = (1518.0, 1560.0)      # Inmarsat downlink: the AERO forward channels sit in 1525-1559 MHz
 
 
@@ -93,6 +97,26 @@ def convert_acars(js):
             "label": label, "bid": bid, "down": bid.isdigit(), "msgno": "", "flight": "", "text": text,
             "more": bool(js.get("more_to_come")), "via": "AERO",
             "icao": ("%06X" % aes) if isinstance(aes, int) else ""}
+
+
+def convert_stdc(js):
+    """One file from SatDump's inmarsat_stdc_parser -> {"kind", "text", "priority", "service", "area", "t"} or None."""
+    if not isinstance(js, dict):
+        return None
+    text = str(js.get("message") or "").replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(c if (c.isprintable() or c == "\n") else " " for c in text).strip()
+    if not text:
+        return None
+    def g(*keys):
+        for k in keys:
+            if js.get(k) not in (None, ""):
+                return str(js.get(k))
+        return ""
+    return {"kind": g("pkt_name") or "STD-C", "text": text, "priority": g("priority_txt", "priority"),
+            "service": g("service_code_and_address_name", "service_code_txt", "service_code", "service"),
+            "area": g("address_txt", "area", "region"), "les": g("les_id_txt", "les_name", "les_id"),
+            "sat": g("sat_id_txt", "sat_name", "sat_id"), "seq": g("sequence_no", "message_number"),
+            "t": js.get("timestamp")}
 
 
 def parse_stats(js):
@@ -175,13 +199,14 @@ def _free_port():
 class AeroRunner:
     """One AERO session: IQ bridge + SatDump process + the readers around them."""
 
-    def __init__(self, exe, out_dir, sub="auto", on_message=None, on_status=None, on_log=None, popen=None,
+    def __init__(self, exe, out_dir, sub="auto", on_message=None, on_status=None, on_log=None, popen=None, on_stdc=None,
                  lock_wait=LOCK_WAIT_S, poll=POLL_S):
         self.exe = list(exe) if isinstance(exe, (list, tuple)) else [exe]
         self.out_dir = out_dir
         self.auto = sub not in MODES
         self.mode = sub if sub in MODES else AUTO_ORDER[0]
         self.on_message = on_message or (lambda m: None)
+        self.on_stdc = on_stdc or (lambda m: None)
         self.on_status = on_status or (lambda s: None)
         self.on_log = on_log or (lambda t, k="decoder": None)
         self.popen = popen or (lambda args, **kw: subprocess.Popen(args, **kw))
@@ -343,6 +368,16 @@ class AeroRunner:
             except (OSError, ValueError):
                 continue
             self.frames += 1
+            if self.mode == "stdc":
+                m = convert_stdc(js)
+                if m:
+                    self.messages += 1
+                    self.on_stdc(m)
+                try:
+                    os.remove(path)
+                except OSError:
+                    self.seen.add(path)
+                continue
             m = convert_acars(js)
             if m:
                 self.messages += 1

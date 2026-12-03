@@ -384,6 +384,14 @@ class DecoderManager:
         self.vdl2_status = st
         self.emit("datalink_status", {"vdl2": st})
 
+    def _stdc_msg(self, m):
+        """An Inmarsat-C safety broadcast (EGC): into HISTORY, the decoder log and the event list."""
+        self.stdc_history = (getattr(self, "stdc_history", []) + [m])[-200:]
+        head = " · ".join(x for x in (m.get("priority"), m.get("service"), m.get("area")) if x) or m.get("kind", "STD-C")
+        self.log(f"STD-C {head}: {m['text'][:120]}".replace("\n", " "))
+        self.emit("stdc", {"who": m.get("les") or "Inmarsat-C", "to": head, "text": m["text"],
+                           "freq": int(self.freq_fn() if self.freq_fn else 0)})
+
     def _aero_status(self, st):
         self.aero_status = st
         self.emit("datalink_status", {"aero": st})
@@ -588,7 +596,8 @@ class DecoderManager:
                 aero_mod.purge_old(self.images_dir)
                 out = os.path.join(self.images_dir, "aero_" + time.strftime("%Y%m%d_%H%M%S"))
                 self.aero = aero_mod.AeroRunner(exe, out, sub if sub in aero_mod.MODES else "auto", on_message=self._acars_msg,
-                                                on_status=self._aero_status, on_log=self.log, popen=_popen)
+                                                on_status=self._aero_status, on_log=self.log, popen=_popen,
+                                                on_stdc=self._stdc_msg)
                 self.aero.start()
                 self.log("AERO decoder running – tune a narrow carrier at 1545-1547 MHz (click it on the waterfall) and watch "
                          "LOCK in the AIRCRAFT TEXT tab. Needs an L-band antenna with an LNA; on an RSP2 use Antenna B with bias-T.")
