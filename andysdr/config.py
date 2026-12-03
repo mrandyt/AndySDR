@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "1.52.0"
+VERSION = "1.52.1"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -157,6 +157,12 @@ class Settings:
 
     def __getitem__(self, k):
         return self.data.get(k, DEFAULTS.get(k))
+
+    def __contains__(self, k):           # without this, "x in settings" would call __getitem__(0, 1, 2 ...) for ever
+        return k in self.data or k in DEFAULTS
+
+    def __iter__(self):
+        return iter(set(self.data) | set(DEFAULTS))
 
     def __setitem__(self, k, v):
         self.data[k] = v
