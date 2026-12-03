@@ -572,13 +572,19 @@ def apply_update():
             pass
         if relaunch in ("--server", "--browser"):
             args += ["/RELAUNCH=1", "/LAUNCHARGS=" + relaunch]
+        # This helper is itself AndySDR.exe from the program folder, so the installer closes it as it replaces the
+        # files.  Hand the job to a small command window that lives outside the program folder: it runs the installer,
+        # writes down how it went and starts AndySDR again (through Explorer, so with normal rights, not elevated).
+        exe = os.path.join(app_dir(), "AndySDR.exe")
+        logf = os.path.join(data_dir(), "logs", "update-task.log")
+        q = lambda x: '"' + x + '"'
+        line = " ".join(q(a) if " " in a or "\\" in a else a for a in args)
+        after = f'explorer.exe {q(exe)}' if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
+        cmd = (f'{line} & echo %date% %time% INFO update task: installer finished with code %errorlevel% >> {q(logf)}'
+               f' & {after} & echo %date% %time% INFO update task: done >> {q(logf)}')
         log.info("update task: installing %s", args)
-        rc = subprocess.run(args, timeout=1800).returncode
-        log.info("update task: installer finished with code %s", rc)
-        if relaunch not in ("--server", "--browser"):
-            # start AndySDR again with normal rights: Explorer starts programs as the signed-in user, not elevated
-            subprocess.Popen(["explorer.exe", os.path.join(app_dir(), "AndySDR.exe")])
-        log.info("update task: done")
+        subprocess.Popen(["cmd.exe", "/c", cmd], cwd=os.environ.get("TEMP", "C:\\Windows\\Temp"),
+                         creationflags=0x08000000 | 0x00000008)          # no window, detached
         return 0
     except Exception:      # noqa: BLE001
         log.exception("update task failed")
