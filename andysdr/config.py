@@ -59,6 +59,8 @@ DEFAULTS = {
     "start_with_windows": False,  # put AndySDR in Windows' sign-in start list so a restart cannot cost a pass
     "keep_iq": False,             # keep the raw Meteor IQ recording after SatDump has made the pictures (large files)
     "hotspot_name": "My hotspot", "hotspot_freq": 438800000, "hotspot_cc": 1, "hotspot_ts": 2, "hotspot_tg": "", "hotspot_mode": "all", "hotspot_gain": None,   # saved hotspot (mode: all/dmr/ysf/dstar)
+    "after_job": "adsb",          # when a job ends and nobody has used the radio for an hour: "adsb", "park" (sit on park_freq) or "previous"
+    "park_freq": 350000000,       # a quiet frequency to sit on when parked
     "adsb_when_idle": True,       # after a scheduled job, go back to ADS-B if nobody has used the radio for adsb_idle_min
     "adsb_idle_min": 60,
     "ism_pins": {},               # SENSORS tab: sensors shown as weather cards, key -> your name for it

@@ -1131,6 +1131,10 @@
         <div class="card wide" data-find="scheduler schedule timer jobs passes wefax balloon navtex recording priority"><h3>🗓 Scheduler</h3>
           <p class="small muted">The scheduler has its own page with every job, its times, days and priority. It is also the SCHEDULER heading at the top of the main screen.</p>
           <button class="btn primary" id="setOpenSched">Open the scheduler</button></div>
+        <div class="card" data-find="idle after job park adsb quiet frequency"><h3>💤 When a job ends</h3>
+          <p class="small muted">If nobody has used the radio for an hour, after a scheduled job the main receiver:</p>
+          <select id="setAfterJob"><option value="park">parks on a quiet frequency</option><option value="adsb">goes back to ADS-B</option><option value="previous">goes back to what it was doing</option></select>
+          <label class="small">Quiet frequency (MHz) <input id="setParkFreq" type="number" step="0.001" min="0.1" max="2000" style="width:110px"></label></div>
       </div>
     </section>
     <section class="set-cat" data-cat="location" data-icon="📍" data-title="Location &amp; GPS" data-sub="Where you are, for satellite passes and repeaters.">

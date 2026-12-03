@@ -1115,11 +1115,17 @@ class Radio:
                 self.rec.close()
                 self.rec = None
             idle = time.time() - float(getattr(self, "last_user", 0) or 0) > float(self.s.get("adsb_idle_min", 60)) * 60
-            if self.s.get("adsb_when_idle", True) and idle and not self.scheduler_busy():
-                # nobody has touched the radio for an hour: after a job it goes back to ADS-B, not to an old tuning
-                self._begin_adsb()
-                log.info("job over and the radio is idle - back to ADS-B")
-                prev = {}
+            after = str(self.s.get("after_job") or ("adsb" if self.s.get("adsb_when_idle", True) else "previous"))
+            if after in ("adsb", "park") and idle and not self.scheduler_busy():
+                # nobody has touched the radio for an hour: after a job it goes to ADS-B, or parks on a quiet frequency
+                if after == "adsb":
+                    self._begin_adsb()
+                    log.info("job over and the radio is idle - back to ADS-B")
+                    prev = {}
+                else:
+                    self.decoders.stop()
+                    prev = {"freq": int(float(self.s.get("park_freq") or 350e6)), "mode": "NFM"}
+                    log.info("job over and the radio is idle - parked on %.3f MHz", prev["freq"] / 1e6)
             if prev:
                 self._tune(prev["freq"], prev["mode"], force=True)
                 if prev.get("decoder"):

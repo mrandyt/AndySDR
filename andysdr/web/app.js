@@ -220,6 +220,7 @@ function onHello(h) {
   if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); }
   const st = h.settings || {};
   ISMW.pins = st.ism_pins || {};
+  if ($("setAfterJob")) { $("setAfterJob").value = st.after_job || "adsb"; $("setParkFreq").value = ((st.park_freq || 350e6) / 1e6).toFixed(3); }
   custRemote(st.hidden_buttons);
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
@@ -3972,6 +3973,10 @@ $("ft8Map").addEventListener("mousemove", (e) => {
 window.addEventListener("resize", () => ft8MapDraw());
 $("ft8Cq").onchange = renderFt8;
 if ($("setOpenSched")) $("setOpenSched").onclick = () => showTab("sch");
+if ($("setAfterJob")) {
+  $("setAfterJob").onchange = () => send({ cmd: "settings", values: { after_job: $("setAfterJob").value } });
+  $("setParkFreq").onchange = () => { const v = parseFloat($("setParkFreq").value); if (v > 0) send({ cmd: "settings", values: { park_freq: Math.round(v * 1e6) } }); };
+}
 $("ft8Clear").onclick = () => { FT8.msgs = []; renderFt8(); };
 $("ft8Stop").onclick = () => send({ cmd: "decoder", id: "", sub: "auto" });
 const ft8Go = (sub) => { const f = +$("ft8Band").value; if (f) send({ cmd: "tune", freq: sub === "ft4" ? (FT4_FOR[f] || f) : f, mode: "USB" }); setTimeout(() => send({ cmd: "decoder", id: "ft8", sub }), 400); };
