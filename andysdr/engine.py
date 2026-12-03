@@ -522,7 +522,7 @@ class Radio:
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))
         on = getattr(self.decoders, "active", None) == "adsb"
-        self.health.adsb(on, self.adsb.stats(now).get("msgs") if on else None)
+        self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
 
     def _adsb_gain(self):
         """ADS-B keeps an RF gain of its own: aircraft 50-100 miles away need far more gain than a local repeater, and
@@ -540,6 +540,12 @@ class Radio:
             g = float(self.dev.gain_range()[1]) if g is None else float(g)
         else:
             g = float(getattr(self, "_gain_pre_adsb", self.s["rf_gain"]))
+            if getattr(self, "_on_hf", None):
+                # ADS-B stopped because a job moved to HF: the HF gain is already set - keep it, and let your normal
+                # gain come back when the radio leaves HF
+                self._gain_pre_hf = g
+                log.info("ADS-B off on HF - keeping the HF gain, %.1f comes back after", g)
+                return
         self.s["rf_gain"] = g
         self.ag_cur = None
         # a scheduled capture (a satellite pass) sets its own gain: leave the receiver alone while it runs
