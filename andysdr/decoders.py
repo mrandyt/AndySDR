@@ -407,6 +407,7 @@ class DecoderManager:
         self.emit("morse", {"status": st})
 
     def _ft8_msg(self, m):
+        m.setdefault("ts", round(time.time()))
         try:
             from . import hamloc
             grids = self.__dict__.setdefault("_ft8_grids", {})

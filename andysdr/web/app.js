@@ -3790,7 +3790,61 @@ function renderFt8() {
     `<tr class="${m.cq ? "cq" : ""}"><td class="mono">${esc(m.utc || m.slot)}</td><td>${esc(m.proto || "FT8")}</td><td class="num">${m.score}</td><td class="num">${m.dt}</td>
      <td class="num">${m.hz}</td><td class="mono">${m.rf ? (m.rf / 1e6).toFixed(4) : "–"}</td><td>${esc(m.text)}</td><td class="mono">${esc(m.call)}</td><td class="mono">${esc(m.grid)}</td><td>${esc(m.country || "")}</td><td class="num" title="${m.bearing != null ? "bearing " + m.bearing + "°" : ""}">${m.km != null ? m.km.toLocaleString() + " km" + (m.bearing != null ? " " + ["N","NE","E","SE","S","SW","W","NW"][Math.round(m.bearing / 45) % 8] : "") : ""}</td></tr>`).join("") ||
     `<tr><td colspan="11" class="muted">${run ? "Waiting for the end of the current time slot …" : "Not running. Pick a band and press ▶ FT8, or just tune a dial frequency such as 14.074 MHz."}</td></tr>`;
+  ft8MapDraw();
 }
+/* ---- FT8 world map: every station heard in the last hour, from its grid square, with a line from you */
+function gridLL(g) {
+  g = (g || "").toUpperCase();
+  if (!/^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(g)) return null;
+  let lon = (g.charCodeAt(0) - 65) * 20 - 180 + +g[2] * 2, lat = (g.charCodeAt(1) - 65) * 10 - 90 + +g[3];
+  if (g.length === 6) { lon += (g.charCodeAt(4) - 65) / 12 + 1 / 24; lat += (g.charCodeAt(5) - 65) / 24 + 1 / 48; } else { lon += 1; lat += 0.5; }
+  return [lat, lon];
+}
+const FT8MAP = { tiles: new Map(), hit: [] };
+function ft8MapDraw() {
+  const c = $("ft8Map"); if (!c || !$("tab-ft8").classList.contains("active")) return;
+  const r = c.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(300, Math.round(r.width)), h = Math.max(200, Math.round(r.height));
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // fit 75N .. 60S across the width
+  const span0 = adsMy(-60, 0) - adsMy(75, 0), z = Math.log2(Math.min(w / 256, h / span0));
+  const top = adsMy(75, z), ox = (w - 256 * 2 ** z) / 2, sy = 1;
+  const P = (lat, lon) => [adsMx(lon, z) + ox, adsMy(lat, z) - top];
+  ctx.fillStyle = "#1c2530"; ctx.fillRect(0, 0, w, h);
+  const zi = Math.max(1, Math.min(4, Math.ceil(z))), n = 2 ** zi, ts = 256 * 2 ** (z - zi);
+  ctx.save(); if ("filter" in ctx) ctx.filter = "invert(1) hue-rotate(180deg) brightness(.9) saturate(.5)";
+  for (let tx = 0; tx < n; tx++) for (let ty = 0; ty < n; ty++) {
+    const y0 = (ty * ts - top) * sy, y1 = ((ty + 1) * ts - top) * sy; if (y1 < 0 || y0 > h) continue;
+    const key = `${zi}/${tx}/${ty}`; let im = FT8MAP.tiles.get(key);
+    if (!im) { im = new Image(); im.src = `https://tile.openstreetmap.org/${key}.png`; im._ok = false; im.onload = () => { im._ok = true; ft8MapDraw(); }; FT8MAP.tiles.set(key, im); }
+    if (im._ok) ctx.drawImage(im, Math.round(tx * ts + ox), Math.round(y0), Math.ceil(ts) + 1, Math.ceil(y1 - y0) + 1);
+  }
+  ctx.restore();
+  ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(w - 168, h - 17, 168, 17); ctx.fillStyle = "#cfd6df"; ctx.font = "10px sans-serif"; ctx.textAlign = "right"; ctx.fillText("© OpenStreetMap contributors", w - 5, h - 5);
+  // stations: latest per callsign within the hour
+  const grids = {}, now = Date.now() / 1000, st = new Map();
+  for (const m of FT8.msgs) if (m.call && m.grid && m.grid !== "RR73") grids[m.call] = m.grid;
+  for (const m of FT8.msgs) { const g = m.grid || grids[m.call]; if (!m.call || !g) continue; if (m.ts && now - m.ts > 3600) continue; st.set(m.call, { call: m.call, g, cq: m.cq, km: m.km, country: m.country }); }
+  const home = adsRef(); let hx = null, hy = null;
+  if (home) [hx, hy] = P(home[0], home[1]);
+  FT8MAP.hit = []; let far = null;
+  for (const s of st.values()) {
+    const ll = gridLL(s.g); if (!ll) continue; const [x, y] = P(ll[0], ll[1]);
+    if (home) { ctx.strokeStyle = s.cq ? "rgba(90,200,255,.45)" : "rgba(160,200,160,.3)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.fillStyle = s.cq ? "#5ac8ff" : "#9fe27a"; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e6edf3"; ctx.font = "10px sans-serif"; ctx.textAlign = "left"; ctx.fillText(s.call, x + 5, y - 4);
+    FT8MAP.hit.push([x, y, s]); if (s.km != null && (!far || s.km > far.km)) far = s;
+  }
+  if (home) { ctx.fillStyle = "#4ddb7a"; ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 7); ctx.fill(); ctx.strokeStyle = "#0b0e12"; ctx.lineWidth = 1.5; ctx.stroke(); }
+  $("ft8MapInfo").textContent = `${st.size} stations in the last hour` + (far ? ` · furthest ${far.call} (${far.country || "?"}) ${far.km.toLocaleString()} km` : "") + (home ? "" : " · set My position on the ADS-B tab for lines from you");
+}
+$("ft8Map").addEventListener("mousemove", (e) => {
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const h = FT8MAP.hit.find((p) => Math.hypot(p[0] - x, p[1] - y) < 7);
+  e.target.title = h ? `${h[2].call} · ${h[2].g}${h[2].country ? " · " + h[2].country : ""}${h[2].km != null ? " · " + h[2].km.toLocaleString() + " km" : ""}` : "";
+});
+window.addEventListener("resize", () => ft8MapDraw());
 $("ft8Cq").onchange = renderFt8;
 $("ft8Clear").onclick = () => { FT8.msgs = []; renderFt8(); };
 $("ft8Stop").onclick = () => send({ cmd: "decoder", id: "", sub: "auto" });
@@ -4379,6 +4433,7 @@ const HELP = {
   receiver: ["Receiver", "Choose which SDR to use: every SoapySDR device (RTL-SDR/Nooelec, SDRplay RSP1A/RSP2/RSP2pro/RSPdx/RSPduo, Airspy, HackRF, LimeSDR, Pluto…), rtl_tcp servers on other machines, or the Simulator for practice. Sample rate sets how wide the waterfall is. Antenna picks the input (RSP2: Antenna A, B or Hi-Z). Device switches (bias-T, notch filters, direct sampling) appear underneath automatically."],
   autoid: ["Auto ID (automatic signal identification)", "When ticked, AndySDR analyses whatever you are listening to and shows what it is next to the VFO: DMR (it spots the 30 ms TDMA bursts), P25, NXDN, dPMR, pagers (POCSAG/FLEX), APRS, DTMF, SSTV, WEFAX, TETRA, TETRAPOL or analogue voice (with any CTCSS tone). It then switches to the right mode and starts the matching decoder by itself, and stops it again when the channel goes back to voice. SSTV pictures are caught from their very first line. A decoder you pick yourself, or one stored on a memory channel, is never overridden. It also picks the right analogue mode: it tells FM, AM and upper/lower sideband apart from the signal itself and switches to NFM, AM, USB or LSB (after two readings in a row, so one odd second changes nothing). It only does that when the evidence is clear - a carrier with nobody talking is left alone - and never over a mode you chose by hand with the MODE buttons until you tune somewhere else. WFM (broadcast) and CW are never changed. Untick to turn it off."],
   morsebox: ["Morse code decoder", "Press the MORSE key (DECODE row) to open this box. AndySDR switches to CW mode and reads Morse from the audio: it finds the pitch of the tone by itself, follows the sending speed (about 5-50 WPM) and prints the letters on the ticker tape, newest on the right; the box underneath keeps everything decoded. SPEED, TONE and SIGNAL show what it hears and the green light flashes with the keying. Click a popular frequency to tune it – most activity is near the QRP spots (7.030, 14.060 MHz), the IARU beacons (14.100, 28.200 MHz) and aviation NDB beacons (190-530 kHz). Weak or very fast signals decode with mistakes (shown as ¿); a clean tone with the signal 15 dB or more above the noise works best. ✕ hides the box but decoding carries on; ■ Stop ends it."],
+  ft8map: ["FT8 world map", "Every station heard in the last hour that has sent its grid square, drawn where it is, with a line from you (your position: ADS-B tab). Blue = calling CQ, green = in a contact. Hover over a dot for callsign, country and distance; the top line shows how many stations and the furthest one. The map comes from OpenStreetMap, so it needs the internet; the dots work without."],
   ft8tab: ["FT8 / FT4", "Weak-signal amateur digital modes. Pick a band and press ▶ FT8 (or ▶ FT4): AndySDR tunes USB to the dial frequency and decodes every 15 s UTC slot (FT4: 7.5 s). It also starts by itself when you tune or scan onto an FT8/FT4 channel from the band plan and something is on the air. The PC clock must be accurate. CQ only hides everything except stations calling CQ. From/Grid are read from the message; Country comes from the callsign prefix and Distance (with compass direction) from the grid square and My position (set on the ADS-B tab). A station that sent its grid earlier keeps its distance on later messages."],
   wfsize: ["Spectrum / waterfall size", "Each box has its own handle. Drag the small bar between the spectrum and the waterfall to make the spectrum taller or shorter, and the small bar under the waterfall to size the waterfall (double-click either bar to reset both). The Waterfall menu picks a fixed waterfall height – Small, Medium, Large or Huge – and Auto fills the space that is left. Once you size a box the panel grows with it and the page scrolls. Reset size puts both back to normal. Your choice is remembered."],
   acars: ["Aircraft text (ACARS)", "ACARS is the airlines' text messaging with aircraft: position and weather reports, flight times (out, off, on, in), maintenance data and short messages. In the UK it is on AM channels around 131 MHz – 131.525, 131.725 and 131.825 are the busiest. Press ▶ Start ACARS (or the ACARS key) and tune one; AndySDR switches to AM and lists what it reads: aircraft registration, flight number, the two-letter label and the message. Click any message to open its details: the aircraft (type, owner and a photo), the flight's route from and to, the airports the message mentions and what that kind of message is – looked up online (only the registration, flight number and airport codes are sent). Click a frequency button to tune it. A block with a damaged character is repaired when it can be, otherwise it is dropped, so a weak signal gives fewer messages rather than wrong ones. Link tests and acknowledgements have no text – tick Hide link tests to hide them. Messages are saved to a CSV file each day, and Export CSV saves the list. ▶ Start VDL2 does the same job for the newer digital link on 136 MHz (UK: 136.975 MHz is the busiest, then 136.725 to 136.925): it reads the 25 kHz wide data signal and lists the ACARS messages inside it, marked VDL2 next to the aircraft. Pick a VDL2 frequency button, wait for a burst – the line at the top counts bursts and frames. VDL2 needs a reasonably strong signal (a short airband or wideband VHF antenna and a clear view); the receiver is set to the 25 kHz digital mode automatically."],
