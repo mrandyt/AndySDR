@@ -350,6 +350,7 @@ function renderLCD() {
 }
 
 function renderState() {
+  if (typeof sondeHuntStat === "function") sondeHuntStat();
   if (typeof renderSvPlan === "function") renderSvPlan();
   if ($("lcdTone")) {
     const fm = ["NFM", "FM"].includes(S.mode);
@@ -1333,6 +1334,7 @@ function tabEffects(name) {
   if (name === "bp") renderBandPlan();
   if (name === "rep") { repFillBanks(); repAsk(); }
   if (name === "sch") send({ cmd: "schedule" });
+  if (name === "sonde") { setTimeout(() => { sondeHubAsk(); renderSondeSide(); sondeMapDraw(); }, 50); }
   if (name === "ft8") { FT8.unseen = 0; $("ft8Badge").hidden = true; renderFt8(); }
   if (name === "mesh") { meshRead(meshConv); renderMesh(); setTimeout(() => $("meshMsgs").scrollTop = 1e9, 0); }
   if (name === "pag") { PAG.unseen = 0; pagBadge(); }
@@ -1838,9 +1840,10 @@ function sondeCount() {
   $("sondeCount").textContent = `${n} balloon${n === 1 ? "" : "s"}` + (S.decoder === "sonde" && st.frames != null ? ` · ${st.frames} frames read` : "");
 }
 function renderSondes() {
+  if (typeof renderSondeSide === "function" && $("tab-sonde").classList.contains("active")) { renderSondeSide(); sondeMapDraw(); }
   const rows = Object.values(DL.sondes).sort((a, b) => b.ts - a.ts);
   $("sondeTable").querySelector("tbody").innerHTML = rows.map(sondeRow).join("") ||
-    `<tr><td colspan="11" class="muted">No balloons yet. Press 🎈 Find a balloon and AndySDR finds one by itself, or 🌐 Balloons up now to see which are in the air and click one. Only Vaisala RS41 sondes are read.</td></tr>`;
+    `<tr><td colspan="11" class="muted">No balloons yet. Press 🎈 Find a balloon and AndySDR finds one by itself, or click one of the balloons in the air near you (right of the map). Only Vaisala RS41 sondes are read.</td></tr>`;
   sondeCount();
   $("sondeLogDir").textContent = DL.dirS && isLocal ? `Every position is also saved to ${DL.dirS} (one CSV file per day).` : "";
 }
@@ -1973,18 +1976,89 @@ function renderAero() {
   el.style.color = st.state === "locked" ? "var(--ok)" : "";
 }
 $("sondeStart").onclick = () => send({ cmd: "decoder", id: "sonde" });
-$("sondeHunt").onclick = () => { send({ cmd: "sonde_hunt_now" }); toast("Balloon hunt started – it checks SondeHub first, then sweeps 400–406 MHz. Watch the display.", "info"); };
-$("sondeHub").onclick = () => { $("sondeHubList").innerHTML = '<span class="muted">Asking SondeHub …</span>'; send({ cmd: "sondehub_now" }); };
+const SND = { hub: [], t: 0, tiles: new Map(), hit: [] };
+const compass8 = (b) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(b / 45) % 8];
+$("sondeHunt").onclick = () => {
+  if (S.hunt) { send({ cmd: "schedule_stop" }); return; }
+  send({ cmd: "sonde_hunt_now" }); toast("Balloon hunt started – it checks SondeHub first, then sweeps 400–406 MHz.", "info");
+};
+$("sondeHub").onclick = () => { SND.t = 0; sondeHubAsk(); };
+function sondeHubAsk() { if (Date.now() - SND.t > 50000) { SND.t = Date.now(); send({ cmd: "sondehub_now" }); } }
+setInterval(() => { if ($("tab-sonde").classList.contains("active")) sondeHubAsk(); }, 10000);
+function sondeHuntStat() {
+  const h = S.hunt, el = $("sondeHuntStat"); if (!el) return;
+  $("sondeHunt").textContent = h ? "■ Stop the hunt" : "🎈 Find a balloon";
+  el.hidden = !h;
+  if (h) el.textContent = `${h.state === "track" ? "📡 Tracking" : "🔎 Hunting"} · ${h.note} · gain ${h.gain}` + (h.up ? ` · ${h.up} up per SondeHub` : "");
+}
 function onSondeHub(d) {
   const el = $("sondeHubList");
-  if (d.error) { el.innerHTML = `<span class="muted">${esc(d.error)}</span>`; return; }
-  const rows = d.rows || [];
-  el.innerHTML = rows.length ? "<b>In the air near you (SondeHub):</b> " + rows.map((r) =>
-    `<button class="btn sm" data-f="${r.freq}" title="${esc(r.serial)} · climbing ${r.climb} m/s">${(r.freq / 1e6).toFixed(3)} MHz · ${Math.round(r.km)} km · ${(r.alt / 1000).toFixed(1)} km up</button>`).join(" ")
-    + ' <span class="muted">– click one to tune it and decode</span>'
-    : '<span class="muted">SondeHub shows no balloons in the air within 350 km just now. UK launches are about 11:15 and 23:15 UTC.</span>';
+  if (d.error) { SND.err = d.error; renderSondeSide(); return; }
+  SND.err = ""; SND.hub = d.rows || [];
+  renderSondeSide(); sondeMapDraw();
 }
-$("sondeHubList").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "NFM" }); setTimeout(() => send({ cmd: "decoder", id: "sonde" }), 300); } });
+function renderSondeSide() {
+  const el = $("sondeHubList"), mine = DL.sondes || {};
+  const rows = SND.hub.slice();
+  for (const r of Object.values(mine)) if (!rows.some((x) => x.serial === r.id) && Date.now() / 1000 - r.ts < 600)
+    rows.push({ serial: r.id, freq: r.freq, km: r.dist_km, bearing: r.bearing, alt: r.alt, climb: r.vu, lat: r.lat, lon: r.lon, speed: r.vh, heading: r.heading, age: 0 });
+  rows.sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));
+  el.innerHTML = rows.length ? rows.map((r) => {
+    const here = !!mine[r.serial], w = [];
+    if (r.temp != null) w.push(`🌡 ${r.temp} °C`);
+    if (r.humidity != null) w.push(`💧 ${r.humidity}%`);
+    if (r.pressure != null) w.push(`⏲ ${r.pressure} hPa`);
+    if (r.speed != null) w.push(`🌬 ${Math.round(r.speed * 3.6)} km/h${r.heading != null ? " to " + compass8(r.heading) : ""}`);
+    const up = r.climb > 1 ? `▲ ${r.climb} m/s` : r.climb < -1 ? `▼ ${Math.abs(r.climb)} m/s (falling)` : "";
+    return `<div class="snd-card${here ? " here" : ""}" data-f="${r.freq || ""}" title="Click to tune ${r.freq ? (r.freq / 1e6).toFixed(3) + " MHz" : ""} and decode">
+      <div class="t"><b>${here ? "📡 " : ""}${esc(r.serial)}</b><span class="mono">${r.freq ? (r.freq / 1e6).toFixed(3) + " MHz" : ""}</span></div>
+      <div>${r.km != null ? Math.round(r.km) + " km " + (r.bearing != null ? compass8(r.bearing) : "") : ""} · ${(r.alt / 1000).toFixed(1)} km up ${up}</div>
+      ${w.length ? `<div class="w">${w.map((x) => `<span>${x}</span>`).join("")}</div>` : ""}</div>`;
+  }).join("") : `<span class="muted small">${SND.err ? esc(SND.err) : "No balloons in the air within 350 km just now. UK launches are about 11:15 and 23:15 UTC."}</span>`;
+}
+$("sondeHubList").addEventListener("click", (e) => { const b = e.target.closest(".snd-card[data-f]"); if (b && +b.dataset.f) { send({ cmd: "tune", freq: +b.dataset.f, mode: "NFM" }); setTimeout(() => send({ cmd: "decoder", id: "sonde" }), 300); } });
+function sondeMapDraw() {
+  const c = $("sondeMap"); if (!c || !$("tab-sonde").classList.contains("active")) return;
+  const r = c.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(300, Math.round(r.width)), h = Math.max(200, Math.round(r.height));
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const home = adsRef();
+  const pts = [];
+  for (const b of SND.hub) pts.push({ lat: b.lat, lon: b.lon, id: b.serial, b, here: false });
+  for (const s of Object.values(DL.sondes || {})) { const p = pts.find((x) => x.id === s.id); if (p) { p.here = true; p.s = s; } else pts.push({ lat: s.lat, lon: s.lon, id: s.id, s, here: true }); }
+  // fit: home plus every balloon, with a margin
+  const all = pts.map((p) => [p.lat, p.lon]).concat(home ? [home] : []);
+  if (!all.length) all.push([52.5, -1.5]);
+  let z = 9; const cLat = all.reduce((a, p) => a + p[0], 0) / all.length, cLon = all.reduce((a, p) => a + p[1], 0) / all.length;
+  for (; z > 3; z--) { const xs = all.map((p) => adsMx(p[1], z)), ys = all.map((p) => adsMy(p[0], z)); if (Math.max(...xs) - Math.min(...xs) < w * 0.8 && Math.max(...ys) - Math.min(...ys) < h * 0.8) break; }
+  const ox = adsMx(cLon, z) - w / 2, oy = adsMy(cLat, z) - h / 2, P = (la, lo) => [adsMx(lo, z) - ox, adsMy(la, z) - oy];
+  ctx.fillStyle = "#1c2530"; ctx.fillRect(0, 0, w, h);
+  const n = 2 ** z; ctx.save(); if ("filter" in ctx) ctx.filter = "invert(1) hue-rotate(180deg) brightness(.9) saturate(.5)";
+  for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + w) / 256); tx++) for (let ty = Math.max(0, Math.floor(oy / 256)); ty <= Math.min(n - 1, Math.floor((oy + h) / 256)); ty++) {
+    const key = `${z}/${((tx % n) + n) % n}/${ty}`; let im = SND.tiles.get(key);
+    if (!im) { if (SND.tiles.size > 300) SND.tiles.delete(SND.tiles.keys().next().value); im = new Image(); im.src = `https://tile.openstreetmap.org/${key}.png`; im._ok = false; im.onload = () => { im._ok = true; sondeMapDraw(); }; SND.tiles.set(key, im); }
+    if (im._ok) ctx.drawImage(im, Math.round(tx * 256 - ox), Math.round(ty * 256 - oy), 257, 257);
+  }
+  ctx.restore();
+  ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(w - 168, h - 17, 168, 17); ctx.fillStyle = "#cfd6df"; ctx.font = "10px sans-serif"; ctx.textAlign = "right"; ctx.fillText("© OpenStreetMap contributors", w - 5, h - 5);
+  let hx, hy; if (home) [hx, hy] = P(home[0], home[1]);
+  SND.hit = [];
+  for (const p of pts) {
+    if (p.s && p.s.track && p.s.track.length > 1) { ctx.strokeStyle = "rgba(77,219,122,.8)"; ctx.lineWidth = 2; ctx.beginPath(); p.s.track.forEach((t, i) => { const [x, y] = P(t[0], t[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); }
+    const [x, y] = P(p.lat, p.lon);
+    if (home) { ctx.strokeStyle = "rgba(150,190,230,.45)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText("🎈", x, y + 5);
+    if (p.here) { ctx.strokeStyle = "#4ddb7a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke(); }
+    const alt = p.s ? p.s.alt : p.b.alt, km = p.b ? p.b.km : p.s.dist_km;
+    ctx.fillStyle = "#e6edf3"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(`${p.id} · ${(alt / 1000).toFixed(1)} km up${km != null ? " · " + Math.round(km) + " km" : ""}`, x + 13, y - 6);
+    SND.hit.push([x, y, p]);
+  }
+  if (home) { ctx.fillStyle = "#4ddb7a"; ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 7); ctx.fill(); ctx.strokeStyle = "#0b0e12"; ctx.lineWidth = 1.5; ctx.stroke(); }
+  $("sondeMapInfo").textContent = pts.length ? `${pts.length} balloon${pts.length === 1 ? "" : "s"} · ${Object.keys(DL.sondes || {}).length} heard by AndySDR` : "No balloons up near you just now";
+}
+window.addEventListener("resize", () => sondeMapDraw());
 $("acarsClear").onclick = () => { if (confirm("Clear the aircraft text list? (Daily log files are kept.)")) send({ cmd: "datalink_clear", which: "acars" }); };
 $("sondeClear").onclick = () => { if (confirm("Clear the balloon list? (Daily log files are kept.)")) send({ cmd: "datalink_clear", which: "sondes" }); };
 setInterval(() => { if ($("tab-sonde").classList.contains("active")) renderSondes(); }, 15000);
@@ -4491,6 +4565,7 @@ const HELP = {
   stdc: ["Inmarsat-C (STD-C) ships' safety messages", "The same L-band antenna as AERO also receives Inmarsat-C: the Enhanced Group Call (EGC / SafetyNET) broadcasts every ship's terminal listens to - weather warnings and forecasts, navigation warnings, search and rescue, piracy reports. Pick 'STD-C ships' safety (EGC)' in the rate box (or press the 1537.100 button, a channel listeners report for Alphasat 25°E - check the waterfall for a hump about 2 kHz wide, the channel can move), then ▶ Start. SatDump's Inmarsat-C decoder does the work; each message appears in the decoder log and in HISTORY as Inmarsat-C with its priority, service and area."],
   aero: ["Inmarsat AERO (aircraft messages by satellite)", "Aircraft far from land (and many airliners everywhere) send their ACARS text through Inmarsat satellites on 1545 MHz. From the UK the satellite is Alphasat at 25°E, low in the south-east sky (see Where to point an L-band antenna). AndySDR reads the continuous signal the satellite sends down to the aircraft - the ground station's side of the conversation - using SatDump's Inmarsat decoder, and lists the messages here marked AERO. You need an L-band antenna: an active patch (RHCP, 1525-1660 MHz) with its LNA powered through bias-T. On the RSP2 use Antenna B and switch the bias-T on; a discone or any DC-grounded antenna must NOT be on bias-T. Steps: 1) point the patch at the satellite and tilt it as the calculator says; 2) press a channel button (or click a narrow carrier on the waterfall near 1545-1547 MHz - the channels move, so look for a thin vertical line, about 1 kHz wide for 600 and 1200 bit/s and 10 kHz wide for 10500); 3) press ▶ Start AERO. AUTO RATE tries 1200, 600 and 10500 bit/s for about a minute each until the decoder locks; if you know the rate, pick it. 4) If the status says 'Carrier found ... Hz from the cursor', press ⌖ Centre on carrier: AndySDR measures where the carrier is to within a few Hz and moves the tuning onto it. The LED is green when the decoder is locked (LOCKED), amber when a carrier is there but nothing has locked yet. While locked, watch the bit-error rate: below 0.22 is good. To fine-tune the antenna, turn and tilt the patch slowly a few degrees at a time, wait ten seconds after each move, and keep the position with the lowest error rate and highest SNR (rotating the patch also finds the best polarisation). Voice calls are not decoded. Only the forward (satellite to aircraft) channel is received. Receiving the messages is for your own interest: do not pass on what you read, and see the Ofcom guidance on the Wireless Telegraphy Act before you leave it running."],
   hunt: ["Weather balloon hunter", "The scheduler job 'Weather balloons: find & track' looks for radiosondes by itself. Every minute it asks SondeHub (the amateur balloon-tracking network, internet needed) which balloons are in the air within 350 km of My position, and tries their frequencies first - so it does not need to see the signal on the waterfall. It also sweeps 400-406 MHz for any it does not know about. Once frames decode it tracks the balloon and nudges the RF gain to where the most frames come in. The display shows what it is doing; new balloons from SondeHub appear as messages."],
+  sondemap: ["Balloon map", "Every weather balloon in the air within 350 km (from SondeHub, refreshed each minute) and every one AndySDR has decoded itself (green ring, with its track), with a dashed line from you. The list beside it gives each balloon's frequency, distance and direction, height and whether it is still climbing or falling, plus the weather it is measuring - temperature, humidity, pressure and the wind it is drifting with. Click a balloon in the list to tune it and start the decoder. The map comes from OpenStreetMap (internet)."],
   sonde: ["Weather balloons (radiosondes)", "A radiosonde is the small box a weather balloon carries up to 30 km. It sends its GPS position every second on 400.15–406 MHz. The Met Office launches from about 11:00 and 23:00 UTC at several UK sites. Tune one (use SRCH, or watch the waterfall for a signal about 10 kHz wide) and press ▶ Start sonde decoder: AndySDR switches to narrow FM, 16 kHz wide, and lists every balloon it hears with serial, position, height, speed, climb, heading and satellites, plus the distance and bearing from you when My position is set (ADS-B tab, or a USB GPS unit). Click the position to see it on a map (internet needed). Only Vaisala RS41 sondes are read; other makes (DFM, M10, iMet) are ignored."],
   gps: ["USB GPS unit", "Plug in a USB GPS unit (a GPS 'puck' or dongle that appears as a COM port), tick the box and AndySDR fills in My position by itself – for satellite passes and the ADS-B distance and bearing. Leave Port on Auto-find, or pick the unit from the list (★ marks likely GPS units). The chip shows Fix and the number of satellites once it has a position; the first fix can take a few minutes, and it works best near a window or outdoors. By default it checks once a day (then lets go of the unit); the Check menu can make it every hour, or all the time so it follows you if you move. While this is ticked it replaces any position you typed in."],
   phonelayout: ["Phone layout", "On a phone (or a small tablet held upright or sideways) AndySDR switches to a layout made for thumbs. Four buttons along the bottom: RADIO (the display, big Down and Up buttons that repeat when held, Scan / Search / Skip, and Volume, Squelch and RF gain sliders), MEMORY (your channels as cards – tap the frequency to tune it and jump back to the radio), WEATHER (Pictures, and Passes and schedule) and MORE (every other screen, plus the Phone / Full layout choice). The spectrum options are tucked behind one button so the waterfall gets the room. Tablets and PCs keep the full layout; if a phone is showing the full layout by choice, the Phone layout button brings the phone one back."],

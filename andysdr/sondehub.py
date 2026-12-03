@@ -33,9 +33,23 @@ def parse(data, lat, lon, now=None, fresh_s=300, min_alt=150.0):
             if alt < min_alt:                       # landed (or about to): out of reach of a discone
                 continue
             f = float(r.get("tx_frequency") or r.get("frequency"))
+            lat2, lon2 = float(r["lat"]), float(r["lon"])
+            y = math.sin(math.radians(lon2 - lon)) * math.cos(math.radians(lat2))
+            x = (math.cos(math.radians(lat)) * math.sin(math.radians(lat2))
+                 - math.sin(math.radians(lat)) * math.cos(math.radians(lat2)) * math.cos(math.radians(lon2 - lon)))
+
+            def num(k, nd=1):
+                try:
+                    return round(float(r[k]), nd) if r.get(k) is not None else None
+                except (TypeError, ValueError):
+                    return None
             out.append({"freq": int(round(f * 1e6 / 1e3) * 1e3), "serial": str(r.get("serial") or serial),
-                        "km": round(_km(lat, lon, float(r["lat"]), float(r["lon"])), 1), "alt": round(alt),
-                        "climb": round(float(r.get("vel_v") or 0), 1)})
+                        "km": round(_km(lat, lon, lat2, lon2), 1), "alt": round(alt),
+                        "bearing": round((math.degrees(math.atan2(y, x)) + 360) % 360),
+                        "climb": round(float(r.get("vel_v") or 0), 1), "lat": round(lat2, 5), "lon": round(lon2, 5),
+                        "temp": num("temp"), "humidity": num("humidity", 0), "pressure": num("pressure"),
+                        "speed": num("vel_h"), "heading": num("heading", 0), "type": str(r.get("subtype") or r.get("type") or ""),
+                        "age": round((now - t).total_seconds()), "by": str(r.get("uploader_callsign") or "")})
         except (KeyError, TypeError, ValueError):
             continue
     return sorted(out, key=lambda x: x["km"])
