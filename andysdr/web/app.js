@@ -218,6 +218,7 @@ function onHello(h) {
   FT8.msgs = h.ft8 || []; renderFt8();
   if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); }
   const st = h.settings || {};
+  ISMW.pins = st.ism_pins || {};
   custRemote(st.hidden_buttons);
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
   $("alPri").checked = st.alert_priority !== false; $("alCap").checked = st.alert_capture !== false;
@@ -3501,14 +3502,49 @@ function ismMatch(r) {
   const q = $("ismFind").value.trim().toLowerCase();
   return !q || [r.model, r.id, r.channel, Object.keys(r.values).join(" "), Object.values(r.values).join(" ")].join(" ").toLowerCase().includes(q);
 }
+const ISMW = { pins: {}, hist: {} };          // starred sensors (kept on the radio PC) and a little history for trends
+function ismPin(key) {
+  const p = { ...ISMW.pins };
+  if (p[key] != null) delete p[key];
+  else { const r = ISM.rows.find((x) => x.key === key); const n = prompt("Name for this sensor (e.g. Garden, Loft)", r ? r.model : ""); if (n === null) return; p[key] = n.trim() || (r ? r.model : "Sensor"); }
+  ISMW.pins = p; send({ cmd: "settings", values: { ism_pins: p } }); renderIsm();
+}
+function ismVal(v, ...keys) { for (const k of keys) if (v[k] != null) return [k, v[k]]; return [null, null]; }
+function ismCards() {
+  const keys = Object.keys(ISMW.pins), now = Date.now() / 1000 + ISM.skew;
+  $("ismCards").innerHTML = keys.map((key) => {
+    const r = ISM.rows.find((x) => x.key === key), name = esc(ISMW.pins[key]);
+    if (!r) return `<div class="ism-card old"><h4>${name}<button class="ism-pin on" onclick="ismPin('${esc(key)}')" title="Remove card">★</button></h4><div class="muted small">Not heard since AndySDR started</div></div>`;
+    const v = r.values, [tk, t] = ismVal(v, "temperature_C", "temperature_F");
+    const tc = t == null ? null : tk === "temperature_F" ? (t - 32) * 5 / 9 : t;
+    // trend: compare with a reading 45-75 minutes old
+    const h = (ISMW.hist[key] = (ISMW.hist[key] || []).filter((x) => now - x[0] < 4000));
+    if (tc != null && (!h.length || now - h[h.length - 1][0] > 120)) h.push([now, tc]);
+    const old = h.find((x) => now - x[0] > 2700);
+    const tr = tc != null && old ? (tc - old[1] > 0.3 ? " ↑" : tc - old[1] < -0.3 ? " ↓" : " →") : "";
+    const extra = [];
+    const hum = ismVal(v, "humidity")[1]; if (hum != null) extra.push(`💧 ${Math.round(hum)}%`);
+    const pr = ismVal(v, "pressure_hPa")[1] ?? (v.pressure_kPa != null ? v.pressure_kPa * 10 : null); if (pr != null) extra.push(`⏲ ${Math.round(pr)} hPa`);
+    const [wk, w] = ismVal(v, "wind_avg_km_h", "wind_avg_m_s", "wind_avg_mi_h"); if (w != null) extra.push(`🌬 ${(+w).toFixed(1)} ${wk.endsWith("m_s") ? "m/s" : wk.endsWith("mi_h") ? "mph" : "km/h"}` + (v.wind_dir_deg != null ? ` from ${["N","NE","E","SE","S","SW","W","NW"][Math.round(v.wind_dir_deg / 45) % 8]}` : ""));
+    const g = ismVal(v, "wind_max_km_h", "wind_max_m_s")[1]; if (g != null) extra.push(`gusts ${(+g).toFixed(1)}`);
+    const rain = ismVal(v, "rain_mm")[1]; if (rain != null) extra.push(`🌧 ${(+rain).toFixed(1)} mm total`);
+    const uv = ismVal(v, "uv", "uvi")[1]; if (uv != null) extra.push(`☀ UV ${uv}`);
+    if (v.battery_ok === 0 || v.battery_ok === false) extra.push(`<span class="ism-v low">🪫 battery low</span>`);
+    const stale = now - r.last > 900;
+    return `<div class="ism-card${stale ? " old" : ""}"><h4>${name}<button class="ism-pin on" onclick="ismPin('${esc(key)}')" title="Remove card">★</button></h4>
+      <div class="big">${tc != null ? tc.toFixed(1) + " °C" + tr : "–"}</div><div class="row2">${extra.map((x) => x.startsWith("<span") ? x : `<span>${x}</span>`).join("")}</div>
+      <div class="muted small" style="margin-top:4px">${esc(r.model)} · ${ismAgo(r.last)}</div></div>`;
+  }).join("") + (keys.length ? "" : `<div class="muted small">Tip: press ☆ next to a sensor to show it here as a weather card (temperature with trend, humidity, pressure, wind, rain).</div>`);
+}
 function renderIsm() {
+  ismCards();
   const rows = ISM.rows.filter(ismMatch);
   $("ismTable").querySelector("tbody").innerHTML = rows.map((r) => {
     const live = Date.now() / 1000 + ISM.skew - r.last < 5;
     const sig = r.rssi != null ? `${r.rssi} dB${r.snr != null ? ` <span class="muted small">SNR ${r.snr}</span>` : ""}` : "";
-    return `<tr class="${live ? "live" : ""}"><td class="t">${ismAgo(r.last)}</td><td><b>${esc(r.model)}</b></td><td>${esc(r.id)}</td><td>${esc(r.channel)}</td>` +
+    return `<tr class="${live ? "live" : ""}"><td><button class="ism-pin${ISMW.pins[r.key] != null ? " on" : ""}" onclick="ismPin('${esc(r.key)}')" title="Show as a weather card">${ISMW.pins[r.key] != null ? "★" : "☆"}</button></td><td class="t">${ismAgo(r.last)}</td><td><b>${esc(r.model)}</b></td><td>${esc(r.id)}</td><td>${esc(r.channel)}</td>` +
       `<td>${Object.entries(r.values).map(([k, v]) => ismReading(k, v)).join(" ")}</td><td class="small">${sig}</td><td>${r.n}</td><td class="small">${r.freq != null ? r.freq : ""}</td></tr>`;
-  }).join("") || `<tr><td colspan="8" class="muted">${ISM.rows.length ? "Nothing matches the search." : "No sensors heard yet. Press ▶ 433.92 MHz – thermometers, weather stations, doorbells and remote controls appear here as they transmit."}</td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="muted">${ISM.rows.length ? "Nothing matches the search." : "No sensors heard yet. Press ▶ 433.92 MHz – thermometers, weather stations, doorbells and remote controls appear here as they transmit."}</td></tr>`;
   const dec = (typeof decoders !== "undefined" && decoders) ? decoders.find((x) => x.id === "ism") : null;
   $("ismMissing").hidden = !(dec && !dec.ready);
 }
@@ -4470,6 +4506,7 @@ const HELP = {
   alerts: ["Alerts for the AndySDR Remote app", "Choose what the Android app may notify you about: a page for a capcode you starred, an aircraft squawking 7500 / 7600 / 7700, activity on the priority channel, or a scheduled capture starting. In the app, switch on Alerts on the connect screen. Send a test alert shows a notice on the tablet within a few seconds. The alerts are collected on this PC and fetched by the app over your own network."],
   checksys: ["Check my system", "Press Check my system and AndySDR looks over the things that most often go wrong, then lists them with the worst first: is a real receiver open (or only the simulator), is the SDRplay driver installed and its service running (RSP receivers), is the receiver being overloaded by strong signals, are the decoder programs installed, can other devices get through the Windows Firewall, is the remote password strong, is there disk space, is AndySDR up to date, are the satellite settings complete. Each problem says what it means and what to do; where a command is needed it is shown in a box with a Copy button (paste it into a Command Prompt run as Administrator). Nothing is changed by the check. Save diagnostics (zip) puts the result, the recent log files and your settings (the password is removed) in one zip – send it to whoever is helping you."],
   repeaters: ["UK repeaters", "The RSGB's list of UK amateur repeaters (about a thousand: 2 m, 70 cm, 4 m, 6 m and more; FM, DMR, D-STAR and Fusion). The PC downloads it by itself from ukrepeater.net the first time you open this tab and then every two weeks (or press Update list); if the internet is down the old list is kept. LISTEN MHZ is what the repeater transmits – the frequency AndySDR tunes. TONE is the CTCSS tone a radio needs to open the repeater if you transmit with your own radio (AndySDR only listens). Set MY POSITION (type it, press Use my location, or tick USB GPS in the Scheduler page – a plugged-in GPS unit sets it automatically) and the list sorts nearest first with the distance and compass direction; WITHIN limits it to a distance. The ▶ buttons tune the repeater in that mode – FM sets narrow FM, DMR / D-STAR / C4FM tune digital and start that decoder. ★ stores it in the memory bank chosen at the top right, with its tone; SCAN THESE puts the nearest 100 repeaters currently shown into the chosen memory bank (renamed NEAR REPEATERS; it replaces what was in that bank, after asking) and starts the scanner on just that bank, so AndySDR hops between your local repeaters and stops on any that are in use – set SQUELCH up first, and try Within 50 km with Mode FM. Press SCAN on the main panel afterwards to go back to scanning all your banks. STORE SHOWN IN BANK stores everything currently listed (up to 100, nearest first – try Within 50 km and Mode FM). Click a frequency to tune it. A ~ after the town means the keeper asked for privacy, so the position is only approximate. Tablet and phone show the same list through the PC."],
+  ismcards: ["Weather cards", "Press ☆ next to any sensor in the list to show it as a card at the top of this tab, under a name you choose (Garden, Loft …). The card shows the temperature in large type with a trend arrow (↑ ↓ → compared with about an hour ago), plus humidity, pressure, wind speed and direction, gusts, rain and UV when the sensor sends them, and warns of a low battery. A card fades if the sensor has not been heard for 15 minutes. Starred sensors are kept on the radio PC, so every screen shows the same cards. Press ★ to remove a card."],
   ism: ["ISM sensors (rtl_433)", "Listens for the little wireless sensors around you using the free rtl_433 program on the receiver you already have open: garden and home weather stations, thermometers, fridge and pool sensors, tyre-pressure sensors (TPMS), doorbells, remote controls, energy monitors and smart meters – several hundred kinds. Press ▶ 433.92 MHz (the UK / Europe band) – or 868.3, 315 or 915 MHz – and each sensor is listed with its latest readings, signal strength and how often it has been heard. Many only send every 30–60 seconds, so wait a few minutes. Your receiver needs a sample rate of 250 kS/s or more (the usual 2.4 MS/s is fine) and a decent antenna for the band: a 17 cm whip for 433 MHz, 8.6 cm for 868 MHz. Tuning more than 1 MHz away stops it. Export CSV saves the table as a spreadsheet; sensors are also listed in the DECODERS log as they are heard. rtl_433 is downloaded with the other decoders (DECODERS tab, Download missing decoders)."],
   ismtable: ["Sensor list", "One row per sensor (device model + ID + channel), most recently heard at the top. Readings are whatever that sensor sends: temperature, humidity, pressure, wind, rain, battery and so on. Signal is the strength rtl_433 measured. A green dot row means it was heard in the last few seconds. Neighbours' sensors appear too. The list is kept in memory until you press Clear or restart AndySDR."],
   repmarks: ["Repeaters on the spectrum", "Turns on a blue tick and callsign on the spectrum for every UK repeater output in view (from the same RSGB list as the REPEATERS tab). Hover one to see its place, frequency, modes and CTCSS tone; click it to tune straight to it (FM in NFM, digital repeaters in DIG with DSD-FME). The drop-down limits it to repeaters within that distance of the position you set in the Scheduler or REPEATERS tab – choose all to see everything. Zoom in on a band like 2 m or 70 cm to see the callsigns. The marks sit on the band-plan strip, so Band plan must not be Off. The list downloads by itself the first time (needs the internet once)."],

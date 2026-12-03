@@ -1742,3 +1742,13 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 .lcd-caller .cc-meta { flex-basis: 100%; font-size: .82em; opacity: .75; }
 .lcd-caller .cc-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; opacity: .25; align-self: center; }
 .lcd-caller.live .cc-dot { background: #3ddc84; opacity: 1; box-shadow: 0 0 6px #3ddc84; }
+
+/* SENSORS: weather cards for the sensors you starred */
+.ism-cards{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 10px}
+.ism-card{background:var(--panel2,#1b222b);border:1px solid var(--line,#2b3540);border-radius:10px;padding:10px 14px;min-width:210px}
+.ism-card h4{margin:0 0 4px;font-size:14px;display:flex;justify-content:space-between;gap:10px}
+.ism-card .big{font-size:30px;font-weight:600;line-height:1.1}
+.ism-card .row2{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:4px}
+.ism-card .old{opacity:.55}
+.ism-pin{cursor:pointer;background:none;border:0;color:#8a96a3;font-size:15px;padding:0 4px}
+.ism-pin.on{color:#f2c94c}

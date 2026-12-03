@@ -61,6 +61,7 @@ DEFAULTS = {
     "hotspot_name": "My hotspot", "hotspot_freq": 438800000, "hotspot_cc": 1, "hotspot_ts": 2, "hotspot_tg": "", "hotspot_mode": "all", "hotspot_gain": None,   # saved hotspot (mode: all/dmr/ysf/dstar)
     "adsb_when_idle": True,       # after a scheduled job, go back to ADS-B if nobody has used the radio for adsb_idle_min
     "adsb_idle_min": 60,
+    "ism_pins": {},               # SENSORS tab: sensors shown as weather cards, key -> your name for it
     "hf_gain": {},                # RF gain used below 30 MHz, per antenna input (e.g. the YouLoop on Antenna A)
     "adsb_gain": {},              # RF gain used for ADS-B, per receiver (empty: the receiver's highest)
     "notch_on": False, "notch_hz": 1000, "notch_q": 20, "auto_notch": False,   # audio notch filters
