@@ -1425,7 +1425,8 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
 /* ----- grouped tab bar (PC): four headings, each shows only its own tabs, so the bar is never a wall of 15 buttons ----- */
 var TG = { ready: false, last: {} };
 const TAB_GROUPS = [
-  ["LISTEN", "Memory channels, live search, decoders, band plan and repeaters", ["mem", "act", "dec", "bp", "rep"]],
+  ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
+  ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, balloon hunts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
