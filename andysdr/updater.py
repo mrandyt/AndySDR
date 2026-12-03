@@ -548,7 +548,22 @@ def apply_update():
         if _sha256(dst) != want:
             log.error("update task: copy does not match - not installing")
             return 4
-        args = [dst, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
+        # AndySDR asked for this and is quitting; give it 20 s, then end any copy still running (a hung one would
+        # otherwise keep its files locked and the installer would quietly leave the old version in place)
+        me = os.getpid()
+        for _ in range(20):
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq AndySDR.exe", "/FO", "CSV", "/NH"], capture_output=True,
+                                 text=True, creationflags=0x08000000).stdout
+            pids = [int(x.split('","')[1]) for x in out.splitlines() if x.startswith('"AndySDR') and '","' in x]
+            if not [p for p in pids if p != me]:
+                break
+            time.sleep(1)
+        else:
+            log.warning("update task: AndySDR still running after 20 s - ending it")
+            subprocess.run(["taskkill", "/F", "/IM", "AndySDR.exe", "/FI", f"PID ne {me}"], capture_output=True,
+                           creationflags=0x08000000)
+            time.sleep(2)
+        args = [dst, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS"]
         relaunch = ""
         try:
             with open(os.path.join(upd, "relaunch.txt"), encoding="utf-8") as f:
@@ -558,7 +573,8 @@ def apply_update():
         if relaunch in ("--server", "--browser"):
             args += ["/RELAUNCH=1", "/LAUNCHARGS=" + relaunch]
         log.info("update task: installing %s", args)
-        subprocess.run(args, timeout=1800)
+        rc = subprocess.run(args, timeout=1800).returncode
+        log.info("update task: installer finished with code %s", rc)
         if relaunch not in ("--server", "--browser"):
             # start AndySDR again with normal rights: Explorer starts programs as the signed-in user, not elevated
             subprocess.Popen(["explorer.exe", os.path.join(app_dir(), "AndySDR.exe")])
