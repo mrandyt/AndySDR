@@ -563,9 +563,37 @@ class Radio:
             return False
         self.dev.set_antenna(want)
         self._ant_now = want
+        self._hf_gain_switch(f < self.HF_LIMIT, want)
         log.info("antenna: %s (%s 30 MHz)", want, "below" if f < self.HF_LIMIT else "above")
         self._emit("event", {"level": "info", "text": f"Antenna input: {want}"})
         return True
+
+    def _hf_gain_switch(self, hf, ant):
+        """HF keeps an RF gain of its own, per antenna input: a passive loop on one port needs far more gain than a long
+        wire on Hi-Z, and both far more or less than the VHF/UHF discone.  Going below 30 MHz switches to the gain you
+        last used there on that input (the knob stays as it is the first time); coming back up puts your normal gain
+        back.  A capture that sets its own gain (a satellite pass) is left alone."""
+        was = getattr(self, "_on_hf", None)
+        self._on_hf = ant if hf else None
+        if bool(hf) == bool(was) and (not hf or ant == was):
+            return
+        if hf:
+            if not was:
+                self._gain_pre_hf = float(self.s["rf_gain"])
+            g = (self.s.get("hf_gain") or {}).get(str(ant))
+            if g is None:
+                return
+        else:
+            g = getattr(self, "_gain_pre_hf", None)
+            if g is None:
+                return
+        g = float(g)
+        self.s["rf_gain"] = g
+        self.ag_cur = None
+        if self.dev and self.job_gain is None and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
+            self.dev.set_gain(g)
+        log.info("RF gain %.1f %s", g, f"for HF on {ant}" if hf else "back from HF")
+        self._push_state(True)
 
     def _tune(self, f, mode=None, force=False):
         f = int(f)
@@ -1177,10 +1205,15 @@ class Radio:
             self.s["rf_gain"] = float(g)
             if getattr(self, "_on_hot", False):
                 self.s["hotspot_gain"] = float(g)       # the gain you use on your hotspot is kept for next time
-            if getattr(self, "_on_adsb", False) and self.dev is not None:
+            if (getattr(self, "_on_adsb", False) and getattr(self.decoders, "active", None) == "adsb"   # not in the second after ADS-B stops
+                    and self.dev is not None):
                 ag = dict(self.s.get("adsb_gain") or {})  # ...and so is the one you use for ADS-B, per receiver
                 ag[str(getattr(self.dev, "key", ""))] = float(g)
                 self.s["adsb_gain"] = ag
+            if getattr(self, "_on_hf", None):
+                hg = dict(self.s.get("hf_gain") or {})    # ...and the one you use on HF, per antenna input
+                hg[str(self._on_hf)] = float(g)
+                self.s["hf_gain"] = hg
             self.ag_cur = None
             if self.dev:
                 self.dev.set_gain(float(g))

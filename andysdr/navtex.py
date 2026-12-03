@@ -6,9 +6,12 @@ polarities (USB / LSB) are tried.  Each character is a CCIR 476 code (7 bits, al
 repeat four characters later, so a character lost in one copy is taken from the other.  A message runs from
 ZCZC B1B2B3B4 (B1 = station letter, B2 = subject, B3B4 = number) to NNNN.
 """
+import logging
 import time
 
 import numpy as np
+
+log = logging.getLogger("andysdr.navtex")
 
 FS_IN = 48000
 DEC = 6
@@ -76,6 +79,8 @@ class Navtex:
         i = int(np.argmax(score))
         noise = np.median(p[ok]) + 1e-20
         if score[i] > 8 * noise:
+            if self.centre is None or abs(self.centre - f[i]) > 30:
+                log.info("NAVTEX tones found at %.0f Hz (%.1f dB above the noise)", f[i], 10 * np.log10(score[i] / noise))
             self.centre = float(f[i])
 
     # ---- audio in ---------------------------------------------------------------------------------------------
@@ -136,6 +141,9 @@ class Navtex:
                     if best is None or good > best[0]:
                         best = (good, pol, off, codes)
             good, pol, off, codes = best
+            if good >= 30 and not getattr(self, "_synced", False):
+                log.info("NAVTEX: in step with the characters")
+            self._synced = good >= 30
             if good < 30:                           # no SITOR here: drop a little and keep looking
                 del self.bits[:7]
                 continue
@@ -187,6 +195,7 @@ class Navtex:
             if i >= 0 and len(self.text) - i >= 10:
                 hdr = self.text[i + 4:i + 10].strip()
                 self.msg = {"id": hdr[:4], "start": self.clock(), "body": ""}
+                log.info("NAVTEX message starting: %s", hdr[:4])
                 self.text = ""
         else:
             self.msg["body"] += ch
