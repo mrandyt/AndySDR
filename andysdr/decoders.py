@@ -407,6 +407,18 @@ class DecoderManager:
         self.emit("morse", {"status": st})
 
     def _ft8_msg(self, m):
+        try:
+            from . import hamloc
+            grids = self.__dict__.setdefault("_ft8_grids", {})
+            if m.get("call") and m.get("grid"):
+                grids[m["call"]] = m["grid"]                       # remembered: later replies carry no grid
+                if len(grids) > 5000:
+                    grids.pop(next(iter(grids)))
+            lat, lon = self.settings.get("adsb_lat"), self.settings.get("adsb_lon")
+            home = (float(lat), float(lon)) if lat is not None and lon is not None else None
+            m.update(hamloc.place(m.get("call"), m.get("grid") or grids.get(m.get("call"), ""), home))
+        except Exception:      # noqa: BLE001  - a location is a nicety, never a reason to lose the message
+            pass
         self.ft8_history = (self.ft8_history + [m])[-300:]
         self.emit("ft8", m)
 
