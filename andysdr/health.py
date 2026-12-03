@@ -105,6 +105,17 @@ class StationHealth:
                       f"is plugged in at both ends.")
         return jump
 
+    def deaf(self, rx, noise_db, gain):
+        """Mid-pass check, no side effects: is this background noise so far below the receiver's usual at this gain
+        that it can only be hearing itself (a stuck tuner or a dead aerial input)?"""
+        if noise_db is None or gain is None:
+            return False
+        with self._lock:
+            h = list(self.hist.get(f"{rx}|{round(float(gain))}", []))
+        if len(h) < NOISE_MIN_HISTORY:
+            return False
+        return float(noise_db) - statistics.median(h) <= -NOISE_DROP_DB
+
     def overloads(self, count):
         """The RSP2's running total of ADC overload events (called now and then)."""
         if count is None:

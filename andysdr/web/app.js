@@ -2046,6 +2046,14 @@ function sondeMapDraw() {
   ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(w - 168, h - 17, 168, 17); ctx.fillStyle = "#cfd6df"; ctx.font = "10px sans-serif"; ctx.textAlign = "right"; ctx.fillText("© OpenStreetMap contributors", w - 5, h - 5);
   let hx, hy; if (home) [hx, hy] = P(home[0], home[1]);
   SND.hit = [];
+  const boxes = [];            // labels already drawn: a new label moves down (then up) until it is clear of them
+  const place = (x, y, wd) => {
+    for (const dy of [0, 14, -14, 28, -28, 42, -42, 56, -56]) {
+      const b = [x + 13, y - 16 + dy, wd, 13];
+      if (!boxes.some(o => b[0] < o[0] + o[2] && o[0] < b[0] + b[2] && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) { boxes.push(b); return dy; }
+    }
+    boxes.push([x + 13, y - 16, wd, 13]); return 0;
+  };
   for (const p of pts) {
     if (p.s && p.s.track && p.s.track.length > 1) { ctx.strokeStyle = "rgba(77,219,122,.8)"; ctx.lineWidth = 2; ctx.beginPath(); p.s.track.forEach((t, i) => { const [x, y] = P(t[0], t[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); }
     const [x, y] = P(p.lat, p.lon);
@@ -2053,8 +2061,12 @@ function sondeMapDraw() {
     ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText("🎈", x, y + 5);
     if (p.here) { ctx.strokeStyle = "#4ddb7a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke(); }
     const alt = p.s ? p.s.alt : p.b.alt, km = p.b ? p.b.km : p.s.dist_km;
-    ctx.fillStyle = "#e6edf3"; ctx.font = "11px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText(`${p.id} · ${(alt / 1000).toFixed(1)} km up${km != null ? " · " + Math.round(km) + " km" : ""}`, x + 13, y - 6);
+    ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+    const lab = `${p.id} · ${(alt / 1000).toFixed(1)} km up${km != null ? " · " + Math.round(km) + " km" : ""}`;
+    const lw = ctx.measureText(lab).width + 6, dy = place(x, y, lw);
+    if (dy) { ctx.strokeStyle = "rgba(230,237,243,.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 8, y - 4); ctx.lineTo(x + 13, y - 10 + dy); ctx.stroke(); }
+    ctx.fillStyle = "rgba(11,14,18,.6)"; ctx.fillRect(x + 11, y - 17 + dy, lw, 14);
+    ctx.fillStyle = "#e6edf3"; ctx.fillText(lab, x + 14, y - 6 + dy);
     SND.hit.push([x, y, p]);
   }
   if (home) { ctx.fillStyle = "#4ddb7a"; ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 7); ctx.fill(); ctx.strokeStyle = "#0b0e12"; ctx.lineWidth = 1.5; ctx.stroke(); }
@@ -3177,7 +3189,7 @@ function renderUpdateModal() {
       $("updTitle").textContent = "Ready to install";
       $("updMsg").textContent = `AndySDR ${u.latest} has been downloaded and checked. AndySDR will close, update itself and restart` +
         (remote ? " on the radio PC (this screen reconnects in a few seconds)" : "") + ". Install now?";
-      go.textContent = "Install & restart"; go.onclick = () => { go.disabled = true; send({ cmd: "update_install" }); };
+      go.textContent = "Install & restart"; go.onclick = () => { go.disabled = true; send({ cmd: "update_install" }); setTimeout(() => { go.disabled = false; }, 8000); };
       $("updLater").textContent = "Not now"; break;
     case "installing":
       $("updTitle").textContent = "Updating…"; $("updMsg").textContent = "AndySDR is closing to install the update and will restart by itself.";

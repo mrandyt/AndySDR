@@ -42,6 +42,7 @@ from . import meteorscatter  # noqa: E402
 from . import navtex  # noqa: E402
 from . import mpt1327  # noqa: E402
 from .sondehunt import SondeHunter  # noqa: E402
+from . import sondehunt  # noqa: E402
 from . import sondehub  # noqa: E402
 from .msgdb import MsgDb  # noqa: E402
 
@@ -941,7 +942,11 @@ class Radio:
                 self.record(True)
             elif act == "sondehunt":
                 self.decoders.start("sonde", "auto")
-                g = min(70.0, max(40.0, float(self.s["rf_gain"])))
+                # balloons 80-110 km away are weak: start high (the last gain that decoded one, else 80) - the hunter
+                # only tests lower gains once a balloon is being decoded
+                g = self.s.get("sonde_gain")
+                g = 80.0 if g is None else float(g)
+                g = min(sondehunt.GAIN_RANGE[1], max(sondehunt.GAIN_RANGE[0], g))
                 self.hunt = SondeHunter(start_gain=g)
                 if self.dev and not (self.s["agc"] or getattr(self.dev, "agc", False)):
                     self.job_gain = g
@@ -1001,6 +1006,7 @@ class Radio:
         snr = passlog.band_snr(spec_db, self.dev.center, fs, self.freq, half)
         m.add_noise(float(np.median(spec_db)))
         m.add(now, snr, self.job_gain if self.job_gain is not None else (None if self.s["agc"] else float(self.s["rf_gain"])))
+        self._deaf_check(m, now)
         fc = self.freq_check
         if fc is not None and now - getattr(self, "_fc_t", 0.0) >= FREQ_CHECK_EVERY_S:
             self._fc_t = now
@@ -1011,6 +1017,33 @@ class Radio:
                        doppler=(self.freq - fc.freq) if fc.freq else None)
             except Exception:                              # noqa: BLE001
                 log.exception("frequency check")
+
+    def _deaf_check(self, m, now):
+        """Once, 20-40 s into a pass: if the main receiver's background noise is far below its usual at this gain, it is
+        hearing only itself (seen 3 Dec 18:58, after a day of antenna switching). Restart it once rather than lose the pass."""
+        if getattr(m, "_deaf_done", False) or now - m.t0 < 20 or len(m.noise) < 15:
+            return
+        m._deaf_done = True
+        try:
+            gain = self.job_gain if self.job_gain is not None else float(self.s["rf_gain"])
+            noise = float(np.median(m.noise[-15:]))
+            if not self.health.deaf("rx1", noise, gain):
+                return
+            log.warning("pass: main receiver hears only itself (noise %.0f dB at gain %.0f) - restarting it", noise, gain)
+            self._emit("event", {"level": "warn", "text": "Main receiver went quiet at the start of the pass - restarting it"})
+            self._reopen_req = True
+        except Exception:                                  # noqa: BLE001
+            log.exception("deaf check")
+
+    def _reopen_now(self):
+        """Restart the main receiver in place (from the read loop) and put the job's frequency, aerial and gain back."""
+        self._reopen_req = False
+        self._open_device(self.dev.key)
+        self._auto_antenna(self.freq)
+        if self.job_gain is not None and self.dev and not (self.s["agc"] or getattr(self.dev, "agc", False)):
+            self.dev.set_gain(self.job_gain)
+        self._tune(self.freq, self.mode, force=True)
+        self.discard = 2
 
     def _nominal_freq(self, job):
         """The satellite's own frequency, before any Doppler correction - what the error is measured against."""
@@ -1110,6 +1143,8 @@ class Radio:
             self.job, self.job_prev = None, None
             if job and job.get("action") in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "sondehunt"):
                 self.decoders.stop()
+            if self.hunt is not None and self.hunt.found:          # a balloon was decoded: start there next time
+                self.s["sonde_gain"] = round(float(self.hunt.gain), 1)
             self.hunt = None
             self.decoders.pass_northbound = False
             self._finish_pass(job, why)
@@ -2404,6 +2439,12 @@ class Radio:
             except queue.Empty:
                 pass
             self._gcal_watch(time.time())     # runs even when no samples arrive, which is the case it is there for
+            if getattr(self, "_reopen_req", False):
+                try:
+                    self._reopen_now()
+                except Exception:                          # noqa: BLE001
+                    log.exception("receiver restart")
+                pending = np.zeros(0, np.complex64)
             fs = self.dev.sample_rate
             block = int(fs * BLOCK_SECONDS)
             try:

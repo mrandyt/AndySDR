@@ -1239,7 +1239,13 @@ class Server:
             elif cmd == "update_download":
                 self.updater.download()
             elif cmd == "update_install":
-                self.updater.install()
+                job = getattr(r, "job", None)
+                if job and not m.get("force"):
+                    # closing AndySDR mid-pass loses the pass (3 Dec 13:45, a 62° Meteor pass): wait for it to finish
+                    r._emit("event", {"level": "warn", "text": "Update not installed: \"%s\" is running. Install it when the "
+                                      "radio is idle." % (job.get("name") or "a scheduled job")})
+                else:
+                    self.updater.install()
             elif cmd == "update_skip":
                 self.updater.skip()
             elif cmd == "update_open":
