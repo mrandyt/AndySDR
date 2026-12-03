@@ -584,13 +584,16 @@
   <!-- RADIOSONDES -->
   <div class="tabpage" id="tab-sonde">
     <div class="row wrapline" data-help="sonde">
-      <button class="btn primary" id="sondeStart" title="Switches to narrow FM (16 kHz wide) and starts reading RS41 balloons on the frequency you are tuned to">▶ Start sonde decoder</button>
-      <span class="muted small">Sondes use 400.15–406 MHz. Use SRCH or tune a frequency a balloon is on (launches are about 11:00 and 23:00 UTC).</span>
+      <button class="btn primary" id="sondeHunt" title="Finds a balloon by itself: asks SondeHub which balloons are up near you, tries their frequencies, sweeps 400-406 MHz for others, then tracks the one it hears and sets the gain. Runs for about 2 hours (stop it on the Scheduler page).">🎈 Find a balloon</button>
+      <button class="btn" id="sondeStart" title="Switches to narrow FM (16 kHz wide) and starts reading RS41 balloons on the frequency you are tuned to now">▶ Decode this frequency</button>
+      <button class="btn" id="sondeHub" title="Ask SondeHub which balloons are in the air near you right now">🌐 Balloons up now</button>
+      <span class="muted small">Sondes use 400.15–406 MHz; UK launches about 11:15 and 23:15 UTC.</span>
       <span class="grow"></span>
       <span class="muted small" id="sondeCount"></span>
       <a class="btn" id="sondeExport" href="#" download>Export CSV</a>
       <button class="btn danger" id="sondeClear">Clear list</button>
     </div>
+    <div id="sondeHubList" class="small" style="margin:4px 0 8px"></div>
     <div class="tablewrap pagwrap">
       <table class="grid" id="sondeTable">
         <thead><tr><th>Serial</th><th>Heard</th><th>Position</th><th>Height</th><th>Speed</th><th>Climb</th><th>Heading</th><th>Sats</th><th title="Needs My position (ADS-B tab) or a GPS unit">From me</th><th>Freq</th><th>Frames</th></tr></thead>

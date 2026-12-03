@@ -128,6 +128,7 @@ function onJSON(m) {
     case "decoders": decoders = d; renderDecoders(); break;
     case "image": addImage(d.file); break;
     case "ft8": onFt8(d); break;
+    case "sondehub": onSondeHub(d); break;
     case "morse": onMorse(d); break;
     case "acars": addAcars(d); break;
     case "acars_info": acarsInfoShow(d); break;
@@ -1839,7 +1840,7 @@ function sondeCount() {
 function renderSondes() {
   const rows = Object.values(DL.sondes).sort((a, b) => b.ts - a.ts);
   $("sondeTable").querySelector("tbody").innerHTML = rows.map(sondeRow).join("") ||
-    `<tr><td colspan="11" class="muted">No balloons yet. Tune a signal between 400.15 and 406 MHz (SRCH finds them – a sonde is a steady carrier about 10 kHz wide) and press ▶ Start sonde decoder. Only Vaisala RS41 sondes are read.</td></tr>`;
+    `<tr><td colspan="11" class="muted">No balloons yet. Press 🎈 Find a balloon and AndySDR finds one by itself, or 🌐 Balloons up now to see which are in the air and click one. Only Vaisala RS41 sondes are read.</td></tr>`;
   sondeCount();
   $("sondeLogDir").textContent = DL.dirS && isLocal ? `Every position is also saved to ${DL.dirS} (one CSV file per day).` : "";
 }
@@ -1972,6 +1973,18 @@ function renderAero() {
   el.style.color = st.state === "locked" ? "var(--ok)" : "";
 }
 $("sondeStart").onclick = () => send({ cmd: "decoder", id: "sonde" });
+$("sondeHunt").onclick = () => { send({ cmd: "sonde_hunt_now" }); toast("Balloon hunt started – it checks SondeHub first, then sweeps 400–406 MHz. Watch the display.", "info"); };
+$("sondeHub").onclick = () => { $("sondeHubList").innerHTML = '<span class="muted">Asking SondeHub …</span>'; send({ cmd: "sondehub_now" }); };
+function onSondeHub(d) {
+  const el = $("sondeHubList");
+  if (d.error) { el.innerHTML = `<span class="muted">${esc(d.error)}</span>`; return; }
+  const rows = d.rows || [];
+  el.innerHTML = rows.length ? "<b>In the air near you (SondeHub):</b> " + rows.map((r) =>
+    `<button class="btn sm" data-f="${r.freq}" title="${esc(r.serial)} · climbing ${r.climb} m/s">${(r.freq / 1e6).toFixed(3)} MHz · ${Math.round(r.km)} km · ${(r.alt / 1000).toFixed(1)} km up</button>`).join(" ")
+    + ' <span class="muted">– click one to tune it and decode</span>'
+    : '<span class="muted">SondeHub shows no balloons in the air within 350 km just now. UK launches are about 11:15 and 23:15 UTC.</span>';
+}
+$("sondeHubList").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "NFM" }); setTimeout(() => send({ cmd: "decoder", id: "sonde" }), 300); } });
 $("acarsClear").onclick = () => { if (confirm("Clear the aircraft text list? (Daily log files are kept.)")) send({ cmd: "datalink_clear", which: "acars" }); };
 $("sondeClear").onclick = () => { if (confirm("Clear the balloon list? (Daily log files are kept.)")) send({ cmd: "datalink_clear", which: "sondes" }); };
 setInterval(() => { if ($("tab-sonde").classList.contains("active")) renderSondes(); }, 15000);

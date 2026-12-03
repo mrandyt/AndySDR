@@ -991,6 +991,25 @@ class Server:
                 self._save_download(c, m.get("kind"), m.get("f"), m.get("name"))
             elif cmd == "open_folder":
                 self._open_folder(c, m.get("which"))
+            elif cmd == "sondehub_now":
+                lat, lon = self.s.get("adsb_lat"), self.s.get("adsb_lon")
+                if lat is None or lon is None:
+                    self._reply(c, "sondehub", {"error": "Set My position first (ADS-B tab or Settings > Location)"})
+                else:
+                    from . import sondehub
+                    rows = await asyncio.get_running_loop().run_in_executor(
+                        None, lambda: sondehub.fetch(float(lat), float(lon), float(self.s.get("sondehub_km", 350))))
+                    self._reply(c, "sondehub", {"rows": rows} if rows is not None else {"error": "SondeHub could not be reached"})
+            elif cmd == "sonde_hunt_now":
+                jobs = r.scheduler.jobs()
+                job = next((j for j in jobs if j.get("action") == "sondehunt"), None)
+                if job is None:
+                    r.scheduler.save_job({"name": "Weather balloons: find & track", "freq": 403000000, "mode": "NFM",
+                                          "action": "sondehunt", "start": "23:10", "duration": 130, "days": [],
+                                          "priority": 2, "enabled": False})
+                    job = next((j for j in r.scheduler.jobs() if j.get("action") == "sondehunt"), None)
+                if job:
+                    r.scheduler.run_now(job["id"])
             elif cmd == "images":
                 self._reply(c, "images", self._images())
             elif cmd == "recordings":
