@@ -42,6 +42,7 @@ from . import meteorscatter  # noqa: E402
 from . import navtex  # noqa: E402
 from . import mpt1327  # noqa: E402
 from .sondehunt import SondeHunter  # noqa: E402
+from . import sondehub  # noqa: E402
 from .msgdb import MsgDb  # noqa: E402
 
 SPEC_MIN_DB, SPEC_MAX_DB = -130.0, -10.0
@@ -941,6 +942,25 @@ class Radio:
         if h is None or not self.job or not self.dev or now - self._hunt_t < 1.0 or self.discard:
             return
         self._hunt_t = now
+        if now - getattr(self, "_sh_t", 0) > 60 and not getattr(self, "_sh_busy", False):
+            lat, lon = self.s.get("adsb_lat"), self.s.get("adsb_lon")
+            if lat is not None and lon is not None and self.s.get("sondehub", True):
+                self._sh_t, self._sh_busy = now, True
+
+                def get(lat=float(lat), lon=float(lon), hunt=h):
+                    try:
+                        hints = sondehub.fetch(lat, lon, float(self.s.get("sondehub_km", 350)))
+                        if hints is not None and self.hunt is hunt:
+                            new = {x["serial"] for x in hints} - {x["serial"] for x in hunt.hints}
+                            hunt.set_hints(hints)
+                            for x in hints:
+                                if x["serial"] in new:
+                                    self._emit("event", {"level": "info", "text":
+                                               f"SondeHub: balloon {x['serial']} up on {x['freq'] / 1e6:.3f} MHz, "
+                                               f"{x['km']:.0f} km away, {x['alt'] / 1000:.1f} km high"})
+                    finally:
+                        self._sh_busy = False
+                threading.Thread(target=get, daemon=True, name="sondehub").start()
         son = getattr(self.decoders, "sonde", None)
         for c in h.tick(now, spec_db, self.dev.center, fs, son.frames if son else 0):
             if "center" in c:
@@ -1083,6 +1103,12 @@ class Radio:
             if job and job.get("action") == "record" and self.rec and not prev.get("recording"):
                 self.rec.close()
                 self.rec = None
+            idle = time.time() - float(getattr(self, "last_user", 0) or 0) > float(self.s.get("adsb_idle_min", 60)) * 60
+            if self.s.get("adsb_when_idle", True) and idle and not self.scheduler_busy():
+                # nobody has touched the radio for an hour: after a job it goes back to ADS-B, not to an old tuning
+                self._begin_adsb()
+                log.info("job over and the radio is idle - back to ADS-B")
+                prev = {}
             if prev:
                 self._tune(prev["freq"], prev["mode"], force=True)
                 if prev.get("decoder"):
@@ -1099,6 +1125,14 @@ class Radio:
                         self.start_search(search_mode=prev.get("search_mode"))
             self._push_state(True)
         self.call(do)
+
+    def scheduler_busy(self):
+        """True if another capture is about to take the receiver anyway."""
+        sch = getattr(self, "scheduler", None)
+        try:
+            return bool(sch and sch.running)
+        except Exception:      # noqa: BLE001
+            return False
 
     def offset(self):
         return self.freq - (self.dev.center if self.dev else self.freq)

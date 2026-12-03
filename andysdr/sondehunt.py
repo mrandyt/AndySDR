@@ -20,7 +20,9 @@ BAND = (400.05e6, 406.0e6)
 HOPS = (400.9e6, 402.6e6, 404.3e6, 406.0e6)       # 2.4 MHz views, edges overlapping, 399.9 - 407.0 MHz
 USABLE = 0.42                                       # fraction of the sample rate either side of centre that is clean
 DWELL_S = 1.6                                       # time on each view before reading it (the spectrum settles)
-PEAK_DB = 10.0
+PEAK_DB = 4.0                                       # after averaging over a sonde's ~10 kHz width
+SMOOTH_HZ = 8e3
+HINT_ASIDE_S = 3 * 60                               # a SondeHub balloon not heard yet is tried again this often
 MERGE_HZ = 15e3
 TRY_S = 9.0
 SET_ASIDE_S = 20 * 60                               # a signal that is not a sonde is not tried again for this long
@@ -38,6 +40,9 @@ def find_signals(spec_db, center, fs, band=BAND, peak_db=PEAK_DB):
     n = len(s)
     if n < 16:
         return []
+    k = max(1, int(round(SMOOTH_HZ / (fs / n))))
+    if k > 1:                                       # a sonde spreads over ~10 kHz: average across that before judging
+        s = 10 * np.log10(np.convolve(10 ** (s / 10), np.ones(k) / k, mode="same"))
     floor = float(np.median(s))
     f = center - fs / 2 + (np.arange(n) + 0.5) * fs / n
     ok = (np.abs(f - center) < USABLE * fs) & (f >= band[0]) & (f <= band[1]) & (s > floor + peak_db)
@@ -83,6 +88,10 @@ class SondeHunter:
         self.found = []                 # tracked sondes this run: freq
         self.note = "looking"
         self._prev_frames = 0
+        self.hints = []                 # balloons SondeHub says are up near you: [{"freq", "serial", "km", "alt"}]
+
+    def set_hints(self, hints):
+        self.hints = sorted(hints or [], key=lambda h: h.get("km") or 1e9)
 
     # ------------------------------------------------------------------ helpers
     def _aside(self, f, now, secs):
@@ -100,7 +109,7 @@ class SondeHunter:
 
     def status(self):
         return {"state": self.state, "freq": self.freq, "gain": round(self.gain, 1), "note": self.note,
-                "found": list(self.found)}
+                "found": list(self.found), "up": len(self.hints)}
 
     # ------------------------------------------------------------------ the loop
     def tick(self, now, spec_db, center, fs, frames):
@@ -112,6 +121,15 @@ class SondeHunter:
             self.rate_win = []
         self._prev_frames = frames
         if self.state == "scan":
+            if self.hop == 0 and self.hop_t is None:          # before each sweep: balloons SondeHub knows are up
+                for h in self.hints:
+                    if not self._is_aside(h["freq"], now):
+                        out = self._try(h["freq"], now, frames)
+                        self.hint = h
+                        self.note = (f"checking {h['freq'] / 1e6:.3f} MHz - SondeHub: {h.get('serial', '?')}"
+                                     + (f", {h['km']:.0f} km away" if h.get("km") is not None else "")
+                                     + (f", {h['alt'] / 1000:.1f} km up" if h.get("alt") is not None else ""))
+                        return out
             if self.hop_t is None:
                 self.hop_t = now
                 self.note = f"looking around {HOPS[self.hop] / 1e6:.1f} MHz"
@@ -144,7 +162,8 @@ class SondeHunter:
                 self.note = f"tracking a balloon on {self.freq / 1e6:.3f} MHz"
                 return [{"event": f"Weather balloon found on {self.freq / 1e6:.3f} MHz - tracking it"}]
             if now - self.t_state >= TRY_S:
-                self._aside(self.freq, now, SET_ASIDE_S)
+                hinted = any(abs(self.freq - h["freq"]) < MERGE_HZ for h in self.hints)
+                self._aside(self.freq, now, HINT_ASIDE_S if hinted else SET_ASIDE_S)
                 nxt = [f for f in sorted(self.cands, key=self.cands.get, reverse=True) if not self._is_aside(f, now)]
                 if nxt:
                     self.cands.pop(nxt[0])
@@ -161,7 +180,7 @@ class SondeHunter:
         self.rate_win = [x for x in self.rate_win if now - x[0] <= 300]
         if now - self.last_frame_t > LOST_S:
             lost = self.freq
-            self._aside(lost, now, LOST_SET_ASIDE_S)
+            self._aside(lost, now, HINT_ASIDE_S if any(abs(lost - h["freq"]) < MERGE_HZ for h in self.hints) else LOST_SET_ASIDE_S)
             self.state, self.freq, self.gain_test = "scan", None, None
             self.hop, self.hop_t = 0, None
             self.note = "balloon lost - looking again"

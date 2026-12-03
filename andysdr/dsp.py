@@ -156,6 +156,12 @@ class Spectrum:
         seg = x[: frames * n].reshape(frames, n) * self.win
         p = np.mean(np.abs(np.fft.fftshift(np.fft.fft(seg, axis=1), axes=1)) ** 2, axis=0) / self.wsum
         db = 10 * np.log10(p + 1e-20)
+        if getattr(self, "dc_fill", True) and n >= 64:
+            # the receiver's own spike at exactly the centre frequency (DC offset of the mixer) is not a signal:
+            # paint over the middle bins with the level either side of it
+            c, k = n // 2, max(2, n // 1024)
+            side = np.concatenate([db[c - 4 * k:c - 2 * k], db[c + 2 * k + 1:c + 4 * k + 1]])
+            db[c - 2 * k:c + 2 * k + 1] = np.median(side)
         if self.avg is None or len(self.avg) != n:
             self.avg = db
         else:

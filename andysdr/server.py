@@ -722,6 +722,8 @@ class Server:
     async def _command(self, c, m):
         r = self.radio
         cmd = m.get("cmd")
+        if cmd in ("tune", "gain", "decoder", "scan", "search", "adsb_start", "adsb_stop", "mode", "squelch", "step"):
+            r.last_user = time.time()          # someone is using the radio (after a job it goes back to what they had)
         try:
             if cmd == "tune":
                 log.info("tune %s MHz %s  (asked by %s)", int(m["freq"]) / 1e6, m.get("mode") or "", c.peer or "?")
