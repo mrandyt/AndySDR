@@ -311,7 +311,13 @@ class Updater:
         if os.name != "nt":
             raise RuntimeError("Installing updates is only supported on Windows")
         relaunch = [a for a in sys.argv[1:] if a in ("--server", "--browser")]
-        if self.mode == "installer":
+        if self.mode == "installer" and task_available():
+            # no Windows prompt: the elevated "AndySDR Update" task checks this file against GitHub and installs it
+            with open(os.path.join(self.dir, "relaunch.txt"), "w", encoding="utf-8") as f:
+                f.write(relaunch[0] if relaunch else "")
+            cmd = ["schtasks", "/run", "/tn", TASK_NAME]
+            popen = dict(creationflags=0x08000000)
+        elif self.mode == "installer":
             cmd = [self.file, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
                    "/RELAUNCH=1"]
             if relaunch:
@@ -478,3 +484,86 @@ def _friendly(e):
     if "urlopen error" in s or "remote end closed" in low or "reset" in low:
         return "Could not reach GitHub - check the internet connection. Detail: " + s[:160]
     return s[:300]
+
+
+# ---------------------------------------------------------------------- updating without the Windows prompt
+# The installer (which Windows already asked about once) registers a scheduled task, "AndySDR Update", that runs
+# "AndySDR.exe --apply-update" with administrator rights.  AndySDR starts that task instead of the installer, so the
+# Windows "allow changes" prompt never appears again.  The task does not trust the file it is given: it asks GitHub
+# itself for the latest release and its SHA-256, checks the downloaded installer against it, copies it into the
+# program folder (which normal programs cannot write to), checks it again there and only then runs it.
+
+TASK_NAME = "AndySDR Update"
+
+
+def task_available():
+    if os.name != "nt":
+        return False
+    try:
+        r = subprocess.run(["schtasks", "/query", "/tn", TASK_NAME], capture_output=True, timeout=15,
+                           creationflags=0x08000000)
+        return r.returncode == 0
+    except Exception:      # noqa: BLE001
+        return False
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def apply_update():
+    """Run as the elevated scheduled task.  Returns a process exit code."""
+    logging.basicConfig(filename=os.path.join(data_dir(), "logs", "update-task.log"), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                                     headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
+        with _urlopen(req, timeout=30) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+        want = None
+        for a in d.get("assets", []):
+            if a.get("name") == INSTALLER_ASSET:
+                want = str(a.get("digest") or "")
+        if not want or not want.lower().startswith("sha256:"):
+            log.error("update task: the release has no SHA-256 for %s - not installing", INSTALLER_ASSET)
+            return 2
+        want = want.split(":", 1)[1].lower()
+        src = None
+        upd = os.path.join(data_dir(), "updates")
+        for name in os.listdir(upd):
+            p = os.path.join(upd, name)
+            if name.lower().endswith(".exe") and os.path.isfile(p) and _sha256(p) == want:
+                src = p
+        if not src:
+            log.error("update task: no downloaded installer matches GitHub's SHA-256 - not installing")
+            return 3
+        safe_dir = os.path.join(app_dir(), "_update")
+        os.makedirs(safe_dir, exist_ok=True)
+        dst = os.path.join(safe_dir, "AndySDR-Setup.exe")
+        shutil.copyfile(src, dst)
+        if _sha256(dst) != want:
+            log.error("update task: copy does not match - not installing")
+            return 4
+        args = [dst, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
+        relaunch = ""
+        try:
+            with open(os.path.join(upd, "relaunch.txt"), encoding="utf-8") as f:
+                relaunch = f.read().strip()
+        except OSError:
+            pass
+        if relaunch in ("--server", "--browser"):
+            args += ["/RELAUNCH=1", "/LAUNCHARGS=" + relaunch]
+        log.info("update task: installing %s", args)
+        subprocess.run(args, timeout=1800)
+        if relaunch not in ("--server", "--browser"):
+            # start AndySDR again with normal rights: Explorer starts programs as the signed-in user, not elevated
+            subprocess.Popen(["explorer.exe", os.path.join(app_dir(), "AndySDR.exe")])
+        log.info("update task: done")
+        return 0
+    except Exception:      # noqa: BLE001
+        log.exception("update task failed")
+        return 1

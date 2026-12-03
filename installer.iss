@@ -51,7 +51,11 @@ Filename: "{app}\AndySDR.exe"; Description: "Start AndySDR now"; Flags: nowait p
 ; after an in-app update ( /RELAUNCH=1 ) start AndySDR again, with --server / --browser if it was started that way
 Filename: "{app}\AndySDR.exe"; Parameters: "{param:LAUNCHARGS|}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
+; updates from inside AndySDR run through this task, so Windows does not ask "allow changes?" every time
+Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest"; Flags: runhidden
+
 [UninstallRun]
+Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR"""; Flags: runhidden; RunOnceId: "fw"
 
 [Code]
