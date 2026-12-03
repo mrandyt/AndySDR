@@ -1423,8 +1423,9 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
 var TG = { ready: false, last: {} };
 const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, decoders, band plan and repeaters", ["mem", "act", "dec", "bp", "rep"]],
+  ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, balloon hunts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "mesh"]],
-  ["SATELLITES", "Pass scheduler and the second receiver", ["sch", "rx2"]],
+  ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
 (function groupBar() {
@@ -3882,6 +3883,7 @@ $("ft8Map").addEventListener("mousemove", (e) => {
 });
 window.addEventListener("resize", () => ft8MapDraw());
 $("ft8Cq").onchange = renderFt8;
+if ($("setOpenSched")) $("setOpenSched").onclick = () => showTab("sch");
 $("ft8Clear").onclick = () => { FT8.msgs = []; renderFt8(); };
 $("ft8Stop").onclick = () => send({ cmd: "decoder", id: "", sub: "auto" });
 const ft8Go = (sub) => { const f = +$("ft8Band").value; if (f) send({ cmd: "tune", freq: sub === "ft4" ? (FT4_FOR[f] || f) : f, mode: "USB" }); setTimeout(() => send({ cmd: "decoder", id: "ft8", sub }), 400); };
