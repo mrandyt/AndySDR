@@ -145,9 +145,15 @@ class WefaxDecoder:
         cs = np.concatenate(([0], np.cumsum(line)))
         row = (cs[idx[1:]] - cs[idx[:-1]]) / np.maximum(1, idx[1:] - idx[:-1])
         if self.state == "phasing":
-            self.phasing_lines.append(row)
-            # phasing lines are mostly black with a short white pulse
-            if row.mean() < 0.35 and len(self.phasing_lines) < 40:
+            # phasing lines are one level all the way across except a short pulse (~5 % of the line) at the line
+            # start; stations differ in which way round (black with a white pulse or white with a black one)
+            off = np.abs(row - np.median(row)) >= 0.3
+            run, best = 0, 0
+            for v in np.concatenate([off, off[:len(off) // 10]]):    # longest stretch, allowing a wrap at the end
+                run = run + 1 if v else 0
+                best = max(best, run)
+            if 0.025 * self.width <= best <= 0.09 * self.width and off.mean() < 0.12 and len(self.phasing_lines) < 70:
+                self.phasing_lines.append(row)
                 return
             self._align()
             self.state = "image"
@@ -159,11 +165,18 @@ class WefaxDecoder:
     def _align(self):
         if not self.phasing_lines:
             return
+        if len(self.phasing_lines) < 3:
+            self.on_event("wefax", "No phasing lines heard - the picture may be shifted sideways")
+            return
         m = np.mean(np.array(self.phasing_lines), axis=0)
         k = max(3, self.width // 40)
-        sm = np.convolve(m, np.ones(k) / k, mode="same")
-        self.offset = int((np.argmax(sm) - k // 2) % self.width)
-        self.on_event("wefax", f"Aligned picture (offset {self.offset}px)")
+        ext = np.concatenate([m[-k:], m, m[:k]])              # the pulse can straddle the line end
+        sm = np.convolve(ext, np.ones(k) / k, mode="same")[k:-k]
+        dev = np.abs(sm - np.median(m))                       # white-on-black or black-on-white
+        centre = int(np.argmax(dev))
+        self.offset = int((centre - 0.025 * self.width) % self.width)   # the pulse (5 % of a line) opens the line
+        self.on_event("wefax", f"Aligned picture from {len(self.phasing_lines)} phasing lines "
+                               f"({'white' if sm[centre] > np.median(m) else 'black'} pulse, offset {self.offset}px)")
 
     def save(self):
         if len(self.lines) < 5:
