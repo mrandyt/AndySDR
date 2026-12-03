@@ -578,7 +578,10 @@ class Radio:
         self._on_hf = ant if hf else None
         if bool(hf) == bool(was) and (not hf or ant == was):
             return
-        if self.s["rf_gain"] is None:
+        try:
+            if self.s["rf_gain"] is None:
+                return
+        except KeyError:
             return
         if hf:
             if not was:
