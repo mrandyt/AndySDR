@@ -551,7 +551,10 @@ class Radio:
         # a scheduled capture (a satellite pass) sets its own gain: leave the receiver alone while it runs
         if self.dev and self.job is None and not (self.s.get("agc") or getattr(self.dev, "agc", False)):
             self.dev.set_gain(g)
-        log.info("RF gain %.1f %s", g, "for ADS-B" if on else "back from ADS-B")
+            log.info("RF gain %.1f %s", g, "for ADS-B" if on else "back from ADS-B")
+        else:
+            log.info("knob gain %.1f %s - the receiver keeps the job's gain until it ends", g,
+                     "for ADS-B" if on else "back from ADS-B")
         self._push_state(True)
 
     def _auto_antenna(self, f):
