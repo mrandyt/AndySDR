@@ -435,6 +435,12 @@ class DecoderManager:
 
     def _ft8_msg(self, m):
         m.setdefault("ts", round(time.time()))
+        cb = self.__dict__.get("on_ft8_heard")
+        if cb:
+            try:
+                cb()
+            except Exception:                              # noqa: BLE001
+                pass
         try:
             from . import hamloc
             grids = self.__dict__.setdefault("_ft8_grids", {})

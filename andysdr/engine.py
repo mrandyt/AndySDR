@@ -170,6 +170,10 @@ class Radio:
         self.rx = None
         self.spec = Spectrum(4096)
         self.decoders = DecoderManager(settings, self._emit)
+        from .ft8hop import Hopper
+        self.ft8hop = Hopper()                    # FT8 when idle: follows the open band through the day
+        self.decoders.on_ft8_heard = self.ft8hop.heard
+        self._ft8hop_t = 0.0
         self.pager = PagerStore(settings, self._emit)
         self.datalink = DatalinkStore(settings, self._emit)
         self.decoders.datalink = self.datalink
@@ -1154,9 +1158,14 @@ class Radio:
                 self.rec = None
             idle = time.time() - float(getattr(self, "last_user", 0) or 0) > float(self.s.get("adsb_idle_min", 60)) * 60
             after = str(self.s.get("after_job") or ("adsb" if self.s.get("adsb_when_idle", True) else "previous"))
-            if after in ("adsb", "park") and idle and not self.scheduler_busy():
-                # nobody has touched the radio for an hour: after a job it goes to ADS-B, or parks on a quiet frequency
-                if after == "adsb":
+            if after in ("adsb", "park", "ft8") and idle and not self.scheduler_busy():
+                # nobody has touched the radio for an hour: after a job it goes to ADS-B, FT8, or parks on a quiet frequency
+                if after == "ft8":
+                    band, f = self.ft8hop.start(time.gmtime().tm_hour, time.time())
+                    self._ft8hop_from = time.time()
+                    prev = {"freq": f, "mode": "USB", "decoder": "ft8", "sub": "ft8"}
+                    log.info("job over and the radio is idle - FT8 on %s", band)
+                elif after == "adsb":
                     self._begin_adsb()
                     log.info("job over and the radio is idle - back to ADS-B")
                     prev = {}
@@ -1180,6 +1189,25 @@ class Radio:
                         self.start_search(search_mode=prev.get("search_mode"))
             self._push_state(True)
         self.call(do)
+
+    def _ft8hop_tick(self, now):
+        """Once a minute while the idle FT8 hopper runs: stop it if you or a job took the radio, else maybe change band."""
+        h = self.ft8hop
+        if not h.on or now - self._ft8hop_t < 60:
+            return
+        self._ft8hop_t = now
+        if self.job is not None or float(getattr(self, "last_user", 0) or 0) > getattr(self, "_ft8hop_from", now):
+            h.stop()
+            log.info("FT8 band-hopping stopped (the radio is being used)")
+            return
+        nxt = h.tick(time.gmtime(now).tm_hour, now)
+        if nxt:
+            band, f = nxt
+            log.info("FT8 when idle: moving to %s", band)
+            self._tune(f, "USB", force=True)
+            if self.decoders.active != "ft8":
+                self.decoders.start("ft8", "ft8")
+            self._push_state(True)
 
     def scheduler_busy(self):
         """True if another capture is about to take the receiver anyway."""
@@ -2439,6 +2467,7 @@ class Radio:
             except queue.Empty:
                 pass
             self._gcal_watch(time.time())     # runs even when no samples arrive, which is the case it is there for
+            self._ft8hop_tick(time.time())
             if getattr(self, "_reopen_req", False):
                 try:
                     self._reopen_now()

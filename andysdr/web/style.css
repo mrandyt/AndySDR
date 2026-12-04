@@ -1775,3 +1775,14 @@ body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
 .snd-card .w{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px}
 body.phone .snd-wrap{grid-template-columns:1fr}
 body.phone .snd-mapbox{height:300px}
+
+/* FT8: map with the station details beside it */
+.ft8row { display: flex; gap: 10px; margin: 6px 0 10px; align-items: stretch; }
+.ft8row .ft8mapbox { flex: 1 1 auto; min-width: 0; }
+.ft8info { flex: 0 0 300px; height: 380px; overflow-y: auto; background: var(--panel, #161c24); border: 1px solid #2c3540; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+.ft8info h3 { margin: 0 0 2px; font-size: 18px; } .ft8info .kv { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; margin: 8px 0; }
+.ft8info .kv span:nth-child(odd) { color: var(--muted, #8b98a5); } .ft8info .msgs { font-family: var(--mono, monospace); font-size: 12px; }
+.ft8info a { color: var(--accent); } .ft8zoom { position: absolute; right: 8px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ft8zoom .btn { width: 30px; padding: 2px 0; }
+#ft8Table td.ft8call { cursor: pointer; text-decoration: underline dotted; }
+@media (max-width: 1100px) { .ft8row { flex-direction: column; } .ft8info { flex-basis: auto; height: auto; max-height: 300px; } }

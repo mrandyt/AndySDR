@@ -623,9 +623,13 @@
       <label><input type="checkbox" id="ft8Cq"> CQ only</label>
       <button class="btn" id="ft8Clear">Clear</button>
     </div>
-    <div class="ft8mapbox" style="position:relative;height:340px;margin:6px 0 10px;border-radius:8px;overflow:hidden;background:#1c2530" data-help="ft8map">
-      <canvas id="ft8Map" style="display:block;width:100%;height:100%"></canvas>
-      <div id="ft8MapInfo" class="muted small" style="position:absolute;left:8px;top:6px;background:rgba(0,0,0,.55);color:#cfd6df;padding:2px 6px;border-radius:4px"></div>
+    <div class="ft8row">
+      <div class="ft8mapbox" style="position:relative;height:380px;border-radius:8px;overflow:hidden;background:#1c2530" data-help="ft8map">
+        <canvas id="ft8Map" style="display:block;width:100%;height:100%;cursor:grab"></canvas>
+        <div id="ft8MapInfo" class="muted small" style="position:absolute;left:8px;top:6px;background:rgba(0,0,0,.55);color:#cfd6df;padding:2px 6px;border-radius:4px"></div>
+        <div class="ft8zoom"><button class="btn sm" id="ft8ZoomIn" title="Zoom in (or use the mouse wheel)">＋</button><button class="btn sm" id="ft8ZoomOut" title="Zoom out">－</button><button class="btn sm" id="ft8ZoomFit" title="Whole world again">⤢</button></div>
+      </div>
+      <div class="ft8info" id="ft8Info" data-help="ft8map"><div class="muted small">Click a station on the map, or a callsign in the list below, to see everything heard from it.<br><br>Mouse wheel zooms the map, drag moves it, ⤢ shows the whole world again. Stations in the same grid square are spread out around it so each one can be clicked.</div></div>
     </div>
     <div class="tablewrap" style="max-height:520px">
       <table class="grid" id="ft8Table">
@@ -1134,7 +1138,7 @@
           <button class="btn primary" id="setOpenSched">Open the scheduler</button></div>
         <div class="card" data-find="idle after job park adsb quiet frequency"><h3>💤 When a job ends</h3>
           <p class="small muted">If nobody has used the radio for an hour, after a scheduled job the main receiver:</p>
-          <select id="setAfterJob"><option value="park">parks on a quiet frequency</option><option value="adsb">goes back to ADS-B</option><option value="previous">goes back to what it was doing</option></select>
+          <select id="setAfterJob"><option value="park">parks on a quiet frequency</option><option value="ft8">listens to FT8 (the band follows the time of day)</option><option value="adsb">goes back to ADS-B</option><option value="previous">goes back to what it was doing</option></select>
           <label class="small">Quiet frequency (MHz) <input id="setParkFreq" type="number" step="0.001" min="0.1" max="2000" style="width:110px"></label></div>
       </div>
     </section>

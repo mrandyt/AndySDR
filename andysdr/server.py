@@ -918,7 +918,7 @@ class Server:
                            "password": str, "mute_digital_audio": bool, "dsd_audio_via_andysdr": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool,
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool, "alert_health": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
-                           "after_job": lambda v: v if v in ("adsb", "park", "previous") else "adsb", "park_freq": lambda v: int(min(2e9, max(1e5, float(v)))),
+                           "after_job": lambda v: v if v in ("adsb", "park", "ft8", "previous") else "adsb", "park_freq": lambda v: int(min(2e9, max(1e5, float(v)))),
                            "ism_pins": lambda v: {str(k)[:120]: str(n)[:30] for k, n in dict(v).items()} if isinstance(v, dict) else {},
                            "ntfy_enabled": bool, "ntfy_topic": ntfy.clean_topic, "ntfy_server": ntfy.clean_server,
                            "bm_host": lambda v: re.sub(r"[^A-Za-z0-9.:-]", "", str(v))[:100] or "51.68.220.36",
