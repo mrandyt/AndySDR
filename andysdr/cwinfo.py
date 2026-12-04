@@ -23,7 +23,8 @@ NOT_CALLS = {"5NN", "TU5NN"}
 
 # keyword -> (field, how many words it can take)
 KEYS = {"NAME": ("op", 1), "NM": ("op", 1), "OP": ("op", 1), "OPR": ("op", 1),
-        "RIG": ("rig", 3), "TRX": ("rig", 3), "TX": ("rig", 3),
+        "RIG": ("rig", 3), "TRX": ("rig", 3), "TX": ("rig", 3), "XCVR": ("rig", 3), "TCVR": ("rig", 3), "TRCVR": ("rig", 3),
+        "RADIO": ("rig", 3),
         "PWR": ("pwr", 2), "POWER": ("pwr", 2),
         "ANT": ("ant", 4), "ANTENNA": ("ant", 4),
         "QTH": ("qth", 2),

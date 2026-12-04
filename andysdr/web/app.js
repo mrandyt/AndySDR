@@ -4753,7 +4753,8 @@ function renderMorseStations() {
     const fist = st.fist ? ` · <span class="muted">sent by</span> ${esc1(st.fist.label)}` : "";
     const when = new Date(st.last * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return `<div class="morse-st" data-f="${st.freq || ""}" title="Click to tune ${st.freq ? (st.freq / 1e6).toFixed(4) + " MHz" : ""}"><b>${esc1(st.call)}</b> <span class="muted">${esc1(where)} · ${when}${st.freq ? " · " + (st.freq / 1e6).toFixed(3) + " MHz" : ""}</span><br>`
-      + `${f("op", "Op", st).slice(3)}${f("qth", "QTH", st)}${f("rig", "Rig", st)}${f("pwr", "Pwr", st)}${f("ant", "Ant", st)}${f("rst", "gave RST", st)}${f("grid", "Loc", st)}${f("wx", "WX", st)}${fist}</div>`;
+      + (st.rig ? `<span class="muted">Transceiver</span> <b>${esc1(st.rig)}</b> · ` : "")
+      + `${f("op", "Op", st).slice(3)}${f("qth", "QTH", st)}${f("pwr", "Pwr", st)}${f("ant", "Ant", st)}${f("rst", "gave RST", st)}${f("grid", "Loc", st)}${f("wx", "WX", st)}${fist}</div>`;
   }).join("");
 }
 $("mStations").onclick = (e) => { const d = e.target.closest(".morse-st"); if (d && +d.dataset.f) send({ cmd: "tune", freq: +d.dataset.f, mode: "CW" }); };
