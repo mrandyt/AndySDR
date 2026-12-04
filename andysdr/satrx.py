@@ -43,6 +43,13 @@ def takes(sid, sat):
     return sat.get("action") in ACTIONS and sat.get("kind") != "geo"
 
 
+
+GAIN_ALIVE_DB = 1.5        # lowest to highest gain must raise the level at least this much (a healthy Nooelec: 7 dB+)
+
+
+class FrozenTuner(Exception):
+    pass
+
 class SatRx:
     def __init__(self, radio):
         self.radio = radio
@@ -194,6 +201,46 @@ class SatRx:
                 swallowed(log, "satrx:193")
         self.radio._emit(kind, payload)
 
+    @staticmethod
+    def _level_db(dev, secs=0.15):
+        dev.read(int(SAMPLE_RATE * 0.1))                     # let the new gain settle
+        x = dev.read(int(SAMPLE_RATE * secs))
+        if x is None or not len(x):
+            return None
+        return 10.0 * np.log10(float(np.mean(np.abs(x) ** 2)) + 1e-12)
+
+    def _gain_alive(self, dev):
+        """A working dongle gets louder (at least its own noise) when the gain goes up; a frozen tuner does not
+        (3-4 Dec: the Nooelec sat at the same level from 0 to 49.6 dB and heard nothing for a night of passes).
+        Takes about a second at the start of a pass.  True when it responds, or when it cannot be measured."""
+        try:
+            lo, hi = dev.gain_range()
+            if not hi > lo:
+                return True
+            for attempt in range(2):
+                dev.set_gain(lo)
+                a = self._level_db(dev)
+                dev.set_gain(hi)
+                b = self._level_db(dev)
+                dev.set_gain(dev.gain)
+                if a is None or b is None:
+                    return True
+                if b - a >= GAIN_ALIVE_DB:
+                    return True
+                log.warning("second receiver: level %.1f dB at gain %.0f, %.1f dB at %.0f - trying the dongle again",
+                            a, lo, b, hi)
+                if attempt == 0:                              # a fresh open re-initialises the tuner: often enough
+                    dev.close()
+                    time.sleep(0.5)
+                    dev.open()
+                    dev.set_sample_rate(SAMPLE_RATE)
+                    dev.set_center(dev.center)
+                    dev.set_gain(dev.gain)
+            return False
+        except Exception:                                    # noqa: BLE001
+            log.exception("second receiver gain check")
+            return True
+
     def _event(self, level, text):
         self.radio._emit("event", {"level": level, "text": text})
 
@@ -228,7 +275,20 @@ class SatRx:
                 if hi > lo:
                     self._gain_range = (lo, hi)
                 dev.set_gain(dev.gain)
+                if not self._gain_alive(dev):
+                    raise FrozenTuner("its gain has no effect - the tuner looks frozen")
                 dev.async_read = True                # an unbroken stream: a picture needs every sample, not most of them
+            except FrozenTuner:
+                try:
+                    dev.close()
+                except Exception:                    # noqa: BLE001
+                    swallowed(log, "satrx:frozen")
+                self.last_error = "tuner frozen - unplug the Nooelec's USB for 10 s and plug it back in"
+                self.fail_until = time.time() + RETRY_AFTER_FAIL
+                log.warning("second receiver: gain makes no difference to the signal level - tuner frozen")
+                self._event("error", "Second receiver (Nooelec) looks frozen: turning its gain up changes nothing. Unplug its "
+                                     "USB for 10 seconds and plug it back in. The main radio takes this pass.")
+                return False
             except Exception as e:                   # noqa: BLE001
                 log.exception("second receiver open")
                 try:
