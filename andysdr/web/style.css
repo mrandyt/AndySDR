@@ -657,6 +657,13 @@ html, body { touch-action: pan-x pan-y; }   /* a two-finger pinch zooms the spec
 .ticker span { font: 700 30px/1 "Consolas", "Courier New", monospace; color: #ffbf47; white-space: pre; letter-spacing: .08em; text-shadow: 0 0 8px rgba(255,191,71,.5); }
 .morse-page { height: 110px; overflow-y: auto; font: 14px/1.5 "Consolas", "Courier New", monospace; background: var(--bg, #0b0f14); border: 1px solid #2c3540; border-radius: 8px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .morse-freqs-h { margin-top: 2px; }
+.morse-fist { font-size: 13px; } .morse-fist .small { margin-left: 6px; }
+.morse-fist b.machine { color: #7fb8ff; } .morse-fist b.op { color: #4ddb7a; }
+.morse-beacon { font-size: 13px; background: var(--panel, #161c24); border: 1px solid #2c3540; border-radius: 7px; padding: 5px 8px; }
+.morse-stations { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.morse-st { padding: 5px 8px; border-radius: 7px; background: var(--panel, #161c24); border: 1px solid #2c3540; cursor: pointer; font-size: 12px; line-height: 1.4; }
+.morse-st:hover { border-color: var(--accent); }
+.morse-st b { font-size: 13px; }
 .morse-freqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .morse-freqs button { text-align: left; padding: 5px 8px; border-radius: 7px; background: var(--panel, #161c24); color: inherit; border: 1px solid #2c3540; cursor: pointer; font-size: 12px; line-height: 1.25; }
 .morse-freqs button:hover { border-color: var(--accent); }

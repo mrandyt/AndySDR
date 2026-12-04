@@ -217,7 +217,7 @@ function onHello(h) {
   $("adsbExport").href = `/api/adsb.csv?token=${encodeURIComponent(token)}`;
   if (h.adsb) adsbHello(h.adsb);
   FT8.msgs = h.ft8 || []; renderFt8();
-  if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); }
+  if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); (h.morse.stations || []).forEach((st) => { MORSE_ST[st.call] = st; }); renderMorseStations(); }
   const st = h.settings || {};
   ISMW.pins = st.ism_pins || {};
   if ($("setAfterJob")) { $("setAfterJob").value = st.after_job || "adsb"; $("setParkFreq").value = ((st.park_freq || 350e6) / 1e6).toFixed(3); }
@@ -4575,7 +4575,7 @@ const HELP = {
   biaspanel: ["Bias-T panel", "Shows whether the bias-T (antenna power) is on and can reach your antenna (RSP2: Antenna B only), the receiver noise floor over the last two minutes, and receiver overloads. No SDR can measure the current it supplies, so a drop in noise floor is used to spot lost power. 'Run power check' switches bias-T off for 6 s then on for 8 s and tells you how many dB the powered antenna or LNA adds - if there is no change, nothing is being powered. Do not run it during a scheduled capture."],
   receiver: ["Receiver", "Choose which SDR to use: every SoapySDR device (RTL-SDR/Nooelec, SDRplay RSP1A/RSP2/RSP2pro/RSPdx/RSPduo, Airspy, HackRF, LimeSDR, Pluto…), rtl_tcp servers on other machines, or the Simulator for practice. Sample rate sets how wide the waterfall is. Antenna picks the input (RSP2: Antenna A, B or Hi-Z). Device switches (bias-T, notch filters, direct sampling) appear underneath automatically."],
   autoid: ["Auto ID (automatic signal identification)", "When ticked, AndySDR analyses whatever you are listening to and shows what it is next to the VFO: DMR (it spots the 30 ms TDMA bursts), P25, NXDN, dPMR, pagers (POCSAG/FLEX), APRS, DTMF, SSTV, WEFAX, TETRA, TETRAPOL or analogue voice (with any CTCSS tone). It then switches to the right mode and starts the matching decoder by itself, and stops it again when the channel goes back to voice. SSTV pictures are caught from their very first line. A decoder you pick yourself, or one stored on a memory channel, is never overridden. It also picks the right analogue mode: it tells FM, AM and upper/lower sideband apart from the signal itself and switches to NFM, AM, USB or LSB (after two readings in a row, so one odd second changes nothing). It only does that when the evidence is clear - a carrier with nobody talking is left alone - and never over a mode you chose by hand with the MODE buttons until you tune somewhere else. WFM (broadcast) and CW are never changed. Untick to turn it off."],
-  morsebox: ["Morse code decoder", "Press the MORSE key (DECODE row) to open this box. AndySDR switches to CW mode and reads Morse from the audio: it finds the pitch of the tone by itself, follows the sending speed (about 5-50 WPM) and prints the letters on the ticker tape, newest on the right; the box underneath keeps everything decoded. SPEED, TONE and SIGNAL show what it hears and the green light flashes with the keying. Click a popular frequency to tune it – most activity is near the QRP spots (7.030, 14.060 MHz), the IARU beacons (14.100, 28.200 MHz) and aviation NDB beacons (190-530 kHz). Weak or very fast signals decode with mistakes (shown as ¿); a clean tone with the signal 15 dB or more above the noise works best. ✕ hides the box but decoding carries on; ■ Stop ends it."],
+  morsebox: ["Morse code decoder", "Press the MORSE key (DECODE row) to open this box. AndySDR switches to CW mode and reads Morse from the audio: it finds the pitch of the tone by itself, follows the sending speed (about 5-50 WPM) and prints the letters on the ticker tape, newest on the right; the box underneath keeps everything decoded. SPEED, TONE and SIGNAL show what it hears and the green light flashes with the keying. Click a popular frequency to tune it – most activity is near the QRP spots (7.030, 14.060 MHz), the IARU beacons (14.100, 28.200 MHz) and aviation NDB beacons (190-530 kHz). Weak or very fast signals decode with mistakes (shown as ¿); a clean tone with the signal 15 dB or more above the noise works best. SENT BY says how the Morse is being sent, from its timing (needs about 30 clear dots and dashes): Machine (computer, beacon or memory keyer – everything exactly in step), Operator (paddle) – an electronic keyer with hand-timed spacing, Operator (bug) or Operator (straight key). STATIONS HEARD lists each callsign that follows DE, with its country from the callsign and whatever the station itself sent: Op (name), QTH, Rig, Pwr, Ant, the RST it gave and its locator (then distance and bearing from you); nothing is looked up on the internet. On the IARU / NCDXF beacon frequencies (14.100, 18.110, 21.150, 24.930, 28.200 MHz) BEACON NOW names the beacon whose 10-second turn it is and the next one. ✕ hides the box but decoding carries on; ■ Stop ends it."],
   ft8map: ["FT8 world map", "Every station heard in the last hour that has sent its grid square, drawn where it is, with a line from you (your position: ADS-B tab). Blue = calling CQ, green = in a contact. Hover over a dot for callsign, country and distance; the top line shows how many stations and the furthest one. The map comes from OpenStreetMap, so it needs the internet; the dots work without."],
   ft8tab: ["FT8 / FT4", "Weak-signal amateur digital modes. Pick a band and press ▶ FT8 (or ▶ FT4): AndySDR tunes USB to the dial frequency and decodes every 15 s UTC slot (FT4: 7.5 s). It also starts by itself when you tune or scan onto an FT8/FT4 channel from the band plan and something is on the air. The PC clock must be accurate. CQ only hides everything except stations calling CQ. From/Grid are read from the message; Country comes from the callsign prefix and Distance (with compass direction) from the grid square and My position (set on the ADS-B tab). A station that sent its grid earlier keeps its distance on later messages."],
   wfsize: ["Spectrum / waterfall size", "Each box has its own handle. Drag the small bar between the spectrum and the waterfall to make the spectrum taller or shorter, and the small bar under the waterfall to size the waterfall (double-click either bar to reset both). The Waterfall menu picks a fixed waterfall height – Small, Medium, Large or Huge – and Auto fills the space that is left. Once you size a box the panel grows with it and the page scrolls. Reset size puts both back to normal. Your choice is remembered."],
@@ -4717,12 +4717,46 @@ const MORSE_FREQS = [
   ["80 m CW QRP", 3560000, "Low-power calling area"], ["40 m CW QRP", 7030000, "Busiest QRP spot"], ["40 m CW", 7020000, "Everyday CW activity"],
   ["30 m CW", 10116000, "CW only band (10.106–10.130)"], ["20 m CW QRP", 14060000, "Busiest QRP spot"], ["20 m CW", 14030000, "Everyday CW activity"],
   ["15 m CW QRP", 21060000, "QRP calling"], ["10 m CW QRP", 28060000, "QRP calling"],
-  ["20 m beacons", 14100000, "IARU / NCDXF beacons send callsigns in Morse"], ["10 m beacons", 28200000, "IARU / NCDXF beacons"],
+  ["20 m beacons", 14100000, "IARU / NCDXF beacons send callsigns in Morse"], ["17 m beacons", 18110000, "IARU / NCDXF beacons"],
+  ["15 m beacons", 21150000, "IARU / NCDXF beacons"], ["12 m beacons", 24930000, "IARU / NCDXF beacons"], ["10 m beacons", 28200000, "IARU / NCDXF beacons"],
   ["6 m CW calling", 50090000, "Morse calling frequency"], ["4 m CW (UK)", 70090000, "UK 70 MHz CW"], ["2 m CW calling", 144050000, "Morse calling frequency"],
   ["70 cm CW calling", 432050000, "Morse calling frequency"],
   ["NDB beacons", 375000, "Aviation non-directional beacons (190–530 kHz) repeat their ID in Morse"],
 ];
 let MORSE_TXT = "";
+const MORSE_ST = {};
+/* IARU / NCDXF beacons: 18 stations take turns, 10 s each, on 5 bands; a 3-minute cycle from 00:00 UTC, and each one moves up a band every 10 s */
+const NCDXF_F = [14100000, 18110000, 21150000, 24930000, 28200000];
+const NCDXF = [["4U1UN", "United Nations, New York"], ["VE8AT", "Canada"], ["W6WX", "USA (California)"], ["KH6RS", "Hawaii"], ["ZL6B", "New Zealand"],
+  ["VK6RBP", "Australia"], ["JA2IGY", "Japan"], ["RR9O", "Russia (Siberia)"], ["VR2B", "Hong Kong"], ["4S7B", "Sri Lanka"], ["ZS6DN", "South Africa"],
+  ["5Z4B", "Kenya"], ["4X6TU", "Israel"], ["OH2B", "Finland"], ["CS3B", "Madeira"], ["LU4AA", "Argentina"], ["OA4B", "Peru"], ["YV5B", "Venezuela"]];
+function ncdxfNow(freq) {
+  const band = NCDXF_F.findIndex((f) => Math.abs(f - freq) < 1500);
+  if (band < 0) return null;
+  const t = (Date.now() / 1000) % 180, slot = Math.floor(t / 10), left = Math.ceil(10 - (t % 10));
+  const at = (k) => NCDXF[((slot + k - band) % 18 + 18) % 18];
+  return { now: at(0), next: at(1), left };
+}
+function morseBeacon() {
+  const el = $("mBeacon"), b = S.freq ? ncdxfNow(S.freq) : null;
+  el.hidden = !b;
+  if (b) el.innerHTML = `<span class="muted">BEACON NOW</span> <b>${b.now[0]}</b> ${b.now[1]} <span class="muted small">· next ${b.next[0]} (${b.next[1]}) in ${b.left} s · machine-sent: callsign, then four 1-second dashes at 100 W, 10 W, 1 W and 0.1 W</span>`;
+}
+setInterval(() => { if (!$("morseBox").hidden) morseBeacon(); }, 1000);
+function esc1(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function renderMorseStations() {
+  const list = Object.values(MORSE_ST).sort((a, b) => b.last - a.last).slice(0, 30);
+  if (!list.length) return;
+  const f = (k, lab, st) => st[k] ? ` · <span class="muted">${lab}</span> ${esc1(st[k])}` : "";
+  $("mStations").innerHTML = list.map((st) => {
+    const where = [st.country, st.km != null ? `${st.km} km ${st.bearing}°` : ""].filter(Boolean).join(" · ");
+    const fist = st.fist ? ` · <span class="muted">sent by</span> ${esc1(st.fist.label)}` : "";
+    const when = new Date(st.last * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="morse-st" data-f="${st.freq || ""}" title="Click to tune ${st.freq ? (st.freq / 1e6).toFixed(4) + " MHz" : ""}"><b>${esc1(st.call)}</b> <span class="muted">${esc1(where)} · ${when}${st.freq ? " · " + (st.freq / 1e6).toFixed(3) + " MHz" : ""}</span><br>`
+      + `${f("op", "Op", st).slice(3)}${f("qth", "QTH", st)}${f("rig", "Rig", st)}${f("pwr", "Pwr", st)}${f("ant", "Ant", st)}${f("rst", "gave RST", st)}${f("grid", "Loc", st)}${f("wx", "WX", st)}${fist}</div>`;
+  }).join("");
+}
+$("mStations").onclick = (e) => { const d = e.target.closest(".morse-st"); if (d && +d.dataset.f) send({ cmd: "tune", freq: +d.dataset.f, mode: "CW" }); };
 const morseOpen = (start) => {
   $("morseBox").hidden = false;
   if (start) morseStart();
@@ -4739,16 +4773,21 @@ function renderMorse() {
   $("mFreq").textContent = S.freq ? (S.freq / 1e6).toFixed(S.freq < 1e6 ? 4 : 3) + " MHz" : "--";
   $("mFreqs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", Math.abs(+b.dataset.f - (S.freq || 0)) < 600));
   $("mStart").disabled = S.decoder === "morse";
+  morseBeacon();
 }
 function morseStatus(st) {
   $("mWpm").textContent = st.ok ? Math.round(st.wpm) : "--";
   $("mTone").textContent = st.ok ? st.tone : "--";
   $("mSnr").textContent = Math.round(st.snr);
   $("mKey").classList.toggle("on", !!st.key && st.ok);
+  const fi = st.fist;
+  $("mFist").innerHTML = fi ? `<span class="muted">SENT BY</span> <b class="${fi.kind === "machine" ? "machine" : "op"}">${esc1(fi.label)}</b><span class="muted small">${esc1(fi.detail)} · dash ${fi.ratio}× dot · timing spread ${fi.jitter}%</span>`
+    : `<span class="muted">SENT BY</span> <b>listening…</b><span class="muted small">needs about 30 clear dots and dashes</span>`;
 }
 function onMorse(d) {
   if (d.text) { MORSE_TXT = (MORSE_TXT + d.text).slice(-4000); if (!$("morseBox").hidden) renderMorse(); }
   if (d.status) { morseStatus(d.status); }
+  if (d.station) { MORSE_ST[d.station.call] = d.station; renderMorseStations(); }
 }
 $("mFreqs").innerHTML = MORSE_FREQS.map((f) => `<button data-f="${f[1]}" title="${f[2]}"><b>${(f[1] / 1e6).toFixed(f[1] < 1e6 ? 3 : 3)} MHz</b>${f[0]}</button>`).join("");
 $("mFreqs").onclick = (e) => {

@@ -3,6 +3,11 @@
 Takes the 48 kHz receiver audio, finds the strongest steady tone between 250 Hz and 1.5 kHz, turns it into a
 key-down / key-up envelope at 1 ms resolution, measures the dot length as it goes (so it follows any speed from
 about 5 to 45 WPM) and turns the dots and dashes into text.
+
+It also judges the "fist" - how the Morse is being sent - from the timing of the last 60 or so marks and gaps:
+a computer or beacon keeps every dot, dash and space exactly in step; an electronic keyer (paddle) makes perfect dots
+and dashes but the operator's spacing between letters wanders; a bug (semi-automatic key) makes even dots but hand-timed
+dashes; a straight key makes everything by hand.
 """
 import numpy as np
 from scipy import signal
@@ -44,6 +49,10 @@ class MorseDecoder:
         self.last_status = 0
         self.text_total = 0
         self.snr_db = 0.0
+        self.fist_marks = []        # recent mark lengths (ms)
+        self.fist_egaps = []        # recent gaps inside a letter (ms)
+        self.fist_lgaps = []        # recent gaps between letters (ms)
+        self.fist = None
 
     # ------------------------------------------------------------------ tone finding
     def _find_tone(self, x):
@@ -133,11 +142,19 @@ class MorseDecoder:
             self.unit = min(max(0.5 * self.unit + 0.5 * (sum(dots) / len(dots)), 22.0), 240.0)   # 5 .. 55 WPM
         self.marks += 1
         self.space_sent = False
+        if self.snr_db > 15:                                  # timing from a weak, noisy signal says nothing about the sender
+            self.fist_marks = (self.fist_marks + [ms])[-80:]
         if len(self.sym_ms) > 8:                              # not Morse: reset
             self.sym_ms = []
 
     def _space(self, ms):
-        pass
+        u = self.unit
+        if self.snr_db <= 15 or ms > 4.5 * u:                 # word gaps and pauses vary for everyone: not used
+            return
+        if ms < 2.0 * u:
+            self.fist_egaps = (self.fist_egaps + [ms])[-80:]
+        else:
+            self.fist_lgaps = (self.fist_lgaps + [ms])[-40:]
 
     def _gap_check(self):
         u = self.unit
@@ -164,5 +181,52 @@ class MorseDecoder:
         self.last_status += 1
         if self.last_status >= 5 and self.on_status:           # about twice a second
             self.last_status = 0
+            self.fist = judge_fist(self.fist_marks, self.fist_egaps, self.fist_lgaps)
             self.on_status({"wpm": round(1200.0 / self.unit, 1), "tone": round(self.tone), "key": bool(self.key),
-                            "snr": round(float(self.snr_db), 1), "ok": bool(self.snr_db > 12)})
+                            "snr": round(float(self.snr_db), 1), "ok": bool(self.snr_db > 12), "fist": self.fist})
+
+    def reset_fist(self):
+        """A new station (or a new frequency): forget the last sender's timing."""
+        self.fist_marks, self.fist_egaps, self.fist_lgaps, self.fist = [], [], [], None
+
+
+def _cv(v):
+    """Spread of a set of durations as a fraction of their average (0.05 = within about 5 %)."""
+    if len(v) < 4:
+        return None
+    a = np.asarray(v, float)
+    m = float(np.median(a))
+    if m <= 0:
+        return None
+    mad = float(np.median(np.abs(a - m))) * 1.4826            # robust: one mis-read mark does not spoil it
+    return mad / m
+
+
+def judge_fist(marks, egaps, lgaps):
+    """{'kind', 'label', 'detail', 'ratio', 'jitter'} once enough Morse has been heard, else None.
+
+    kind: machine (computer, beacon, memory keyer) / keyer (operator on a paddle) / bug / straight (straight key)."""
+    if len(marks) < 30 or len(egaps) < 15:
+        return None
+    a = np.asarray(marks, float)
+    lo, hi = float(a.min()), float(a.max())
+    if hi < 2.0 * lo:                                         # only one length heard so far: dots and dashes not both seen
+        return None
+    split = (lo * hi) ** 0.5
+    dots, dashes = [m for m in marks if m < split], [m for m in marks if m >= split]
+    if len(dots) < 8 or len(dashes) < 8:
+        return None
+    cd, ch, cg = _cv(dots), _cv(dashes), _cv(egaps)
+    cl = _cv(lgaps) if len(lgaps) >= 8 else None
+    ratio = float(np.median(dashes)) / float(np.median(dots))
+    even = cd < 0.08 and ch < 0.08 and cg < 0.12               # the elements themselves are machine-timed
+    if even and (cl is None or cl < 0.12) and 2.6 <= ratio <= 3.5:
+        kind, label, detail = "machine", "Machine", "computer, beacon or memory keyer – every dot, dash and gap exactly in step"
+    elif even:
+        kind, label, detail = "keyer", "Operator (paddle)", "electronic keyer: perfect dots and dashes, hand-timed spacing between letters"
+    elif cd < 0.10 and ch >= 0.12:
+        kind, label, detail = "bug", "Operator (bug)", "semi-automatic key: even dots, hand-made dashes"
+    else:
+        kind, label, detail = "straight", "Operator (straight key)", "hand keyed – the timing wanders like a person's"
+    jit = max(x for x in (cd, ch, cg) if x is not None)
+    return {"kind": kind, "label": label, "detail": detail, "ratio": round(ratio, 2), "jitter": round(100 * jit, 1)}

@@ -409,6 +409,25 @@ class DecoderManager:
     def _morse_text(self, t):
         self.morse_text = (self.morse_text + t)[-4000:]
         self.emit("morse", {"text": t})
+        try:
+            from .cwinfo import CwLog
+            cw = self.__dict__.get("cwlog")
+            if cw is None:
+                def home():
+                    lat, lon = self.settings.get("adsb_lat"), self.settings.get("adsb_lon")
+                    return (float(lat), float(lon)) if lat is not None and lon is not None else None
+                cw = self.cwlog = CwLog(home_fn=home)
+            f = self.freq_fn() if self.freq_fn else 0
+            if f and abs(f - self.__dict__.get("_cw_freq", f)) > 1000:     # another frequency: another sender
+                cw.reset()
+                if self.morse:
+                    self.morse.reset_fist()
+            self._cw_freq = f
+            fist = self.morse.fist if self.morse else None
+            for st in cw.feed(t, fist, f):
+                self.emit("morse", {"station": st})
+        except Exception:                                  # noqa: BLE001
+            log.exception("Morse station details")
 
     def _morse_status(self, st):
         self.morse_status = st

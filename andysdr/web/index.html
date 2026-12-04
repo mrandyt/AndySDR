@@ -1391,6 +1391,8 @@
     <div><span class="muted">SIGNAL</span> <b id="mSnr">--</b> dB</div>
     <div><span class="muted">FREQ</span> <b id="mFreq">--</b></div>
   </div>
+  <div class="morse-fist" id="mFist" title="How the Morse is being sent, judged from the timing of the dots, dashes and gaps"><span class="muted">SENT BY</span> <b>listening…</b></div>
+  <div class="morse-beacon" id="mBeacon" hidden></div>
   <div class="ticker" id="mTicker" title="Live ticker tape – newest letters appear on the right"><span id="mTape"></span></div>
   <div class="morse-page" id="mPage" title="Everything decoded so far"></div>
   <div class="row wrapline">
@@ -1399,6 +1401,8 @@
     <button class="btn" id="mClear">Clear</button>
     <button class="btn" id="mCopy" title="Copy the decoded text">Copy text</button>
   </div>
+  <div class="morse-freqs-h"><b>Stations heard</b> <span class="muted small">what each station sent about itself – click to tune back</span></div>
+  <div class="morse-stations" id="mStations"><span class="muted small">None yet – a station shows here once its callsign follows DE.</span></div>
   <div class="morse-freqs-h"><b>Popular Morse frequencies</b> <span class="muted small">click one to tune it (CW mode)</span></div>
   <div class="morse-freqs" id="mFreqs"></div>
 </div>
