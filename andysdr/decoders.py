@@ -89,6 +89,8 @@ DECODERS = {
                "help": "Records the pass, then SatDump makes the images. 137.9 MHz, DIG25 mode."},
     "ft8":    {"name": "FT8 / FT4 weak-signal digital (ft8_lib)", "exe": "decode_ft8",
                "help": "Decodes FT8 (15 s) or FT4 (7.5 s) in USB mode – tune the dial frequency (e.g. 14.074 MHz). Starts by itself on FT8/FT4 channels from the band plan."},
+    "wspr":   {"name": "WSPR propagation beacons (rtlsdr-wsprd)", "exe": "wspr_decode",
+               "help": "Decodes WSPR beacons in 2-minute slots on the even UTC minute, in USB mode – tune a WSPR dial frequency (e.g. 14.0956 MHz). Spots appear on the FT8 page list and map (mode WSPR) with power and distance, and count towards the Propagation chart."},
     "morse":  {"name": "Morse code / CW (built in)", "exe": None,
                "help": "Reads Morse from the audio: finds the tone, follows the speed (5-50 WPM) and prints the text on a ticker tape. Use CW mode on the HF bands. Press the MORSE key to open it."},
     "goes":   {"name": "GOES HRIT weather satellite (SatDump)", "exe": "satdump",
@@ -300,6 +302,7 @@ class DecoderManager:
         self.on_pager = None       # set by the radio: on_pager(line) -> Pager Messages tab
         self.on_dsd_line = None    # set by the radio: on_dsd_line(line) -> the Last heard list
         self.ft8 = None
+        self.wspr = None
         self.freq_fn = None        # set by the radio: () -> tuned frequency (Hz)
         self.job_fn = None         # set by the radio: () -> running scheduled job (dict) or None
         self.dial_fn = None        # set by the radio: () -> FT8 dial frequency of the tuned channel (Hz)
@@ -453,6 +456,13 @@ class DecoderManager:
             m.update(hamloc.place(m.get("call"), m.get("grid") or grids.get(m.get("call"), ""), home))
         except Exception:      # noqa: BLE001  - a location is a nicety, never a reason to lose the message
             pass
+        pl = self.__dict__.get("proplog")
+        if pl is not None:
+            try:
+                pl.add(m)
+                pl.save()                                          # at most once a minute
+            except Exception:                                      # noqa: BLE001
+                log.exception("propagation log")
         self.ft8_history = (self.ft8_history + [m])[-300:]
         self.emit("ft8", m)
 
@@ -594,6 +604,15 @@ class DecoderManager:
                 self.sub = proto
                 self.ft8 = Ft8Decoder(exe, proto, on_message=self._ft8_msg, on_log=self.log, dial=self.dial_fn)
                 self.log(f"{proto.upper()} decoder running – decoding at the end of each {self.ft8.slot_len:g} s UTC slot. "
+                         "Keep the PC clock accurate (Windows: Settings > Time > Sync now).")
+            elif dec_id == "wspr":
+                from .wspr import WsprDecoder
+                exe = find_exe("wspr_decode", ov)
+                if not exe:
+                    raise FileNotFoundError("wspr_decode.exe not found – see Help > Decoders")
+                self.wspr = WsprDecoder(exe, os.path.join(data_dir(), "wspr"), on_spot=self._ft8_msg, on_log=self.log,
+                                        dial=self.dial_fn)
+                self.log("WSPR decoder running – each 2-minute slot is decoded just before the next even UTC minute. "
                          "Keep the PC clock accurate (Windows: Settings > Time > Sync now).")
             elif dec_id in ("goes", "metop"):
                 pipe, mhz, label = (("goes_hrit", 1694.1, "GOES HRIT") if dec_id == "goes" else ("metop_ahrpt", 1701.3, "Metop AHRPT"))
@@ -1188,6 +1207,9 @@ class DecoderManager:
         if self.ft8:
             self.ft8.stop()
             self.ft8 = None
+        if self.wspr:
+            self.wspr.stop()
+            self.wspr = None
         self.morse = None
         self.acars = None
         self.sonde = None
@@ -1353,6 +1375,8 @@ class DecoderManager:
                 self.sstv.process(out["audio_ungated"])
             elif a == "ft8" and self.ft8:
                 self.ft8.process(out["audio_ungated"])
+            elif a == "wspr" and self.wspr:
+                self.wspr.process(out["audio_ungated"])
             elif a == "morse" and self.morse:
                 self.morse.process(out["audio_ungated"])
             elif a == "acars" and self.acars:

@@ -141,6 +141,7 @@ function onJSON(m) {
     case "geo_look": renderGeo(d); break;
     case "antenna_map": renderAntennaMap(d); break;
     case "images": renderImages(d); break;
+    case "prop": renderProp(d); break;
     case "recordings": renderRecordings(d); break;
     case "mesh": MESH = d; renderMesh(); break;
     case "mesh_msg": meshAddMsg(d); break;
@@ -1337,7 +1338,7 @@ function tabEffects(name) {
   if (name === "rep") { repFillBanks(); repAsk(); }
   if (name === "sch") send({ cmd: "schedule" });
   if (name === "sonde") { setTimeout(() => { sondeHubAsk(); renderSondeSide(); sondeMapDraw(); }, 50); }
-  if (name === "ft8") { FT8.unseen = 0; $("ft8Badge").hidden = true; renderFt8(); }
+  if (name === "ft8") { FT8.unseen = 0; $("ft8Badge").hidden = true; renderFt8(); propAsk(); }
   if (name === "mesh") { meshRead(meshConv); renderMesh(); setTimeout(() => $("meshMsgs").scrollTop = 1e9, 0); }
   if (name === "pag") { PAG.unseen = 0; pagBadge(); }
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
@@ -2808,7 +2809,7 @@ function renderQuick() {
 const fmtBw = (hz) => hz >= 1000 ? (hz / 1000).toFixed(hz % 1000 ? 1 : 0).replace(/\.0$/, "") + " kHz" : hz + " Hz";
 // What each decoder / identified signal needs: [mode-independent width in Hz, why]
 const BW_DECODER = { dsd: [12500, "digital voice channel"], tetra: [25000, "TETRA 25 kHz carrier"], tetrapol: [12500, "TETRAPOL 12.5 kHz channel"], pager: [12500, "pager channel"], data: [12500, "data channel"],
-  sstv: null, wefax: [2400, "weather-fax audio"], lrpt: [25000, "Meteor LRPT"], ft8: [2700, "FT8/FT4 audio"] };
+  sstv: null, wefax: [2400, "weather-fax audio"], lrpt: [25000, "Meteor LRPT"], ft8: [2700, "FT8/FT4 audio"], wspr: [2700, "WSPR audio"] };
 const BW_SIGNAL = [[/M17/, 9000], [/TETRAPOL/, 12500], [/TETRA/, 25000], [/DMR|P25|NXDN|dPMR|Digital|Pager|APRS|DTMF/, 12500]];
 function nearestBw(mode, want, atLeast) {
   const list = (BWS[mode] || []).map((x) => x[0]);
@@ -3921,8 +3922,8 @@ function onFt8(m) {
   renderFt8();
 }
 function renderFt8() {
-  const run = S && S.decoder === "ft8";
-  $("ft8Stat").textContent = run ? `running · ${(S.decoder_sub || "ft8").toUpperCase()} · ${FT8.msgs.length} messages` : `stopped · ${FT8.msgs.length} messages kept`;
+  const run = S && (S.decoder === "ft8" || S.decoder === "wspr");
+  $("ft8Stat").textContent = run ? `running · ${(S.decoder === "wspr" ? "WSPR" : (S.decoder_sub || "ft8")).toUpperCase()} · ${FT8.msgs.length} messages` : `stopped · ${FT8.msgs.length} messages kept`;
   if (!$("tab-ft8").classList.contains("active")) return;
   const cq = $("ft8Cq").checked;
   $("ft8Table").querySelector("tbody").innerHTML = FT8.msgs.filter((m) => !cq || m.cq).slice().reverse().map((m) =>
@@ -4036,7 +4037,8 @@ function ft8Zoom(dz, mx, my) {
 const FT8_DIR = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 function ft8BandOf(rf) {
   if (!rf) return "";
-  const b = FT8_BANDS.filter((x) => rf >= x[1] - 500 && rf <= x[1] + 4000)[0];
+  const b = FT8_BANDS.filter((x) => rf >= x[1] - 500 && rf <= x[1] + 4000)[0]
+    || FT8_BANDS.filter((x) => WSPR_FOR[x[1]] && rf >= WSPR_FOR[x[1]] && rf <= WSPR_FOR[x[1]] + 3000)[0];
   return b ? b[0] : (rf / 1e6).toFixed(3) + " MHz";
 }
 function ft8Select(call) {
@@ -4088,6 +4090,42 @@ $("ft8Stop").onclick = () => send({ cmd: "decoder", id: "", sub: "auto" });
 const ft8Go = (sub) => { const f = +$("ft8Band").value; if (f) send({ cmd: "tune", freq: sub === "ft4" ? (FT4_FOR[f] || f) : f, mode: "USB" }); setTimeout(() => send({ cmd: "decoder", id: "ft8", sub }), 400); };
 const FT4_FOR = { 3573000: 3575000, 7074000: 7047500, 10136000: 10140000, 14074000: 14080000, 18100000: 18104000, 21074000: 21140000, 24915000: 24919000, 28074000: 28180000, 50313000: 50318000, 144174000: 144170000 };
 $("ft8Start").onclick = () => ft8Go("ft8");
+/* WSPR: each band's dial frequency, keyed by the FT8 dial in the band box */
+const WSPR_FOR = { 1840000: 1836600, 3573000: 3568600, 5357000: 5364700, 7074000: 7038600, 10136000: 10138700, 14074000: 14095600,
+  18100000: 18104600, 21074000: 21094600, 24915000: 24924600, 28074000: 28124600, 50313000: 50293000, 50323000: 50293000, 144174000: 144489000 };
+$("ft8StartW").onclick = () => {
+  const f = WSPR_FOR[+$("ft8Band").value] || 14095600;
+  send({ cmd: "tune", freq: f, mode: "USB" }); setTimeout(() => send({ cmd: "decoder", id: "wspr", sub: "auto" }), 400);
+};
+/* ---- Propagation: stations heard per band and hour */
+const PROP = { d: null, day: "" };
+function propAsk() { send({ cmd: "prop", days: 7 }); }
+setInterval(() => { if ($("tab-ft8").classList.contains("active")) propAsk(); }, 120000);
+$("propRefresh").onclick = propAsk;
+$("propDay").onchange = () => { PROP.day = $("propDay").value; renderProp(PROP.d); };
+function renderProp(d) {
+  if (!d) return; PROP.d = d;
+  const days = d.days || [];
+  if (!days.length) return;
+  if (!PROP.day || !days.includes(PROP.day)) PROP.day = days[days.length - 1];
+  $("propDay").innerHTML = days.slice().reverse().map((x) => `<option ${x === PROP.day ? "selected" : ""}>${x}</option>`).join("");
+  const g = d.grid[PROP.day] || {}, hours = [...Array(24).keys()].map((h) => String(h).padStart(2, "0"));
+  const used = d.bands.filter((b) => hours.some((h) => g[h] && g[h][b]));
+  if (!used.length) { $("propGrid").innerHTML = `<span class="muted small">Nothing heard on ${esc(PROP.day)}.</span>`; return; }
+  const max = Math.max(1, ...used.flatMap((b) => hours.map((h) => (g[h] && g[h][b] ? g[h][b].n : 0))));
+  const today = new Date().toISOString().slice(0, 10), nowH = String(new Date().getUTCHours()).padStart(2, "0");
+  const cell = (b, h) => {
+    const c = g[h] && g[h][b];
+    if (!c) return `<td class="c${PROP.day === today && h === nowH ? " now" : ""}"></td>`;
+    const k = Math.log(1 + c.n) / Math.log(1 + max);                   // 0..1, log so one station still shows
+    const bg = `hsl(${200 - 70 * k}, ${45 + 35 * k}%, ${16 + 34 * k}%)`;   // dark blue -> bright green
+    const modes = Object.entries(c.modes || {}).map(([m, n]) => `${m} ${n}`).join(", ");
+    const tip = `${b} ${h}:00–${h}:59 UTC: ${c.n} station${c.n > 1 ? "s" : ""}${c.far ? ` · furthest ${c.farcall} ${c.far.toLocaleString()} km` : ""}${modes ? ` · ${modes} decodes` : ""}`;
+    return `<td class="c${PROP.day === today && h === nowH ? " now" : ""}" style="background:${bg}" title="${esc(tip)}">${c.n}</td>`;
+  };
+  $("propGrid").innerHTML = `<table><tr><th></th>${hours.map((h) => `<th>${h}</th>`).join("")}</tr>`
+    + used.slice().reverse().map((b) => `<tr><td class="b">${b}</td>${hours.map((h) => cell(b, h)).join("")}</tr>`).join("") + "</table>";
+}
 $("ft8Start4").onclick = () => ft8Go("ft4");
 
 /* ---- notes on passes: a small pencil on each pass in the report (which way the antenna pointed, what you changed) */
@@ -4671,7 +4709,8 @@ const HELP = {
   autoid: ["Auto ID (automatic signal identification)", "When ticked, AndySDR analyses whatever you are listening to and shows what it is next to the VFO: DMR (it spots the 30 ms TDMA bursts), P25, NXDN, dPMR, pagers (POCSAG/FLEX), APRS, DTMF, SSTV, WEFAX, TETRA, TETRAPOL or analogue voice (with any CTCSS tone). It then switches to the right mode and starts the matching decoder by itself, and stops it again when the channel goes back to voice. SSTV pictures are caught from their very first line. A decoder you pick yourself, or one stored on a memory channel, is never overridden. It also picks the right analogue mode: it tells FM, AM and upper/lower sideband apart from the signal itself and switches to NFM, AM, USB or LSB (after two readings in a row, so one odd second changes nothing). It only does that when the evidence is clear - a carrier with nobody talking is left alone - and never over a mode you chose by hand with the MODE buttons until you tune somewhere else. WFM (broadcast) and CW are never changed. Untick to turn it off."],
   morsebox: ["Morse code decoder", "Press the MORSE key (DECODE row) to open this box. AndySDR switches to CW mode and reads Morse from the audio: it finds the pitch of the tone by itself, follows the sending speed (about 5-50 WPM) and prints the letters on the ticker tape, newest on the right; the box underneath keeps everything decoded. SPEED, TONE and SIGNAL show what it hears and the green light flashes with the keying. Click a popular frequency to tune it – most activity is near the QRP spots (7.030, 14.060 MHz), the IARU beacons (14.100, 28.200 MHz) and aviation NDB beacons (190-530 kHz). Weak or very fast signals decode with mistakes (shown as ¿); a clean tone with the signal 15 dB or more above the noise works best. SENT BY says how the Morse is being sent, from its timing (needs about 30 clear dots and dashes): Machine (computer, beacon or memory keyer – everything exactly in step), Operator (paddle) – an electronic keyer with hand-timed spacing, Operator (bug) or Operator (straight key). STATIONS HEARD lists each callsign that follows DE, with its country from the callsign and whatever the station itself sent: Op (name), QTH, Rig, Pwr, Ant, the RST it gave and its locator (then distance and bearing from you); nothing is looked up on the internet. On the IARU / NCDXF beacon frequencies (14.100, 18.110, 21.150, 24.930, 28.200 MHz) BEACON NOW names the beacon whose 10-second turn it is and the next one. ✕ hides the box but decoding carries on; ■ Stop ends it."],
   ft8map: ["FT8 world map", "Every station heard in the last hour that has sent its grid square, drawn where it is, with a line from you (your position: ADS-B tab). Blue = calling CQ, green = in a contact. Mouse wheel (or ＋ / －) zooms, drag moves the map, double-click zooms in there, ⤢ shows the whole world again. Stations in the same grid square are spread round it on short lines so each can be clicked. Click a station, or a callsign in the list, and the panel on the right shows everything heard from it: country, locator, distance and bearing, bands and modes, who it is in contact with, reports, its last messages, and links to its QRZ.com profile (name, location, often its transceiver) and PSKReporter. To keep FT8 running whenever the radio is idle, choose “listens to FT8” under Settings → Scheduler → When idle: the band then follows the time of day (10-17 m around midday, 20 m afternoon and evening, 40/80 m at night) and moves on after 15 minutes if a band is quiet. The map comes from OpenStreetMap, so it needs the internet; the dots work without."],
-  ft8tab: ["FT8 / FT4", "Weak-signal amateur digital modes. Pick a band and press ▶ FT8 (or ▶ FT4): AndySDR tunes USB to the dial frequency and decodes every 15 s UTC slot (FT4: 7.5 s). It also starts by itself when you tune or scan onto an FT8/FT4 channel from the band plan and something is on the air. The PC clock must be accurate. CQ only hides everything except stations calling CQ. From/Grid are read from the message; Country comes from the callsign prefix and Distance (with compass direction) from the grid square and My position (set on the ADS-B tab). A station that sent its grid earlier keeps its distance on later messages."],
+  ft8tab: ["FT8 / FT4", "Weak-signal amateur digital modes. Pick a band and press ▶ FT8 (or ▶ FT4): AndySDR tunes USB to the dial frequency and decodes every 15 s UTC slot (FT4: 7.5 s). It also starts by itself when you tune or scan onto an FT8/FT4 channel from the band plan and something is on the air. The PC clock must be accurate. CQ only hides everything except stations calling CQ. From/Grid are read from the message; Country comes from the callsign prefix and Distance (with compass direction) from the grid square and My position (set on the ADS-B tab). A station that sent its grid earlier keeps its distance on later messages. ▶ WSPR tunes the chosen band's WSPR frequency (e.g. 14.0956 MHz) and decodes the beacons every 2 minutes (on the even UTC minute): each spot shows the station, its locator, its power in dBm (often milliwatts) and the signal-to-noise ratio, in the same list and on the same map."],
+  prop: ["Propagation", "How many different stations were heard on each band in each UTC hour, from FT8, FT4 and WSPR – the ionosphere at a glance. The high bands (10–17 m) light up around midday, 20 m in the afternoon and evening, 40 and 80 m after dark. Hover a square for the number of stations, the furthest one and the decodes per mode; the current hour has a coloured outline. Pick an earlier day (14 are kept). It fills itself whenever FT8 or WSPR runs – choose Settings → Scheduler → When idle → listens to FT8 and the idle radio hops bands by the time of day, alternating FT8 and WSPR on open bands."],
   wfsize: ["Spectrum / waterfall size", "Each box has its own handle. Drag the small bar between the spectrum and the waterfall to make the spectrum taller or shorter, and the small bar under the waterfall to size the waterfall (double-click either bar to reset both). The Waterfall menu picks a fixed waterfall height – Small, Medium, Large or Huge – and Auto fills the space that is left. Once you size a box the panel grows with it and the page scrolls. Reset size puts both back to normal. Your choice is remembered."],
   acars: ["Aircraft text (ACARS)", "ACARS is the airlines' text messaging with aircraft: position and weather reports, flight times (out, off, on, in), maintenance data and short messages. In the UK it is on AM channels around 131 MHz – 131.525, 131.725 and 131.825 are the busiest. Press ▶ Start ACARS (or the ACARS key) and tune one; AndySDR switches to AM and lists what it reads: aircraft registration, flight number, the two-letter label and the message. Click any message to open its details: the aircraft (type, owner and a photo), the flight's route from and to, the airports the message mentions and what that kind of message is – looked up online (only the registration, flight number and airport codes are sent). Click a frequency button to tune it. A block with a damaged character is repaired when it can be, otherwise it is dropped, so a weak signal gives fewer messages rather than wrong ones. Link tests and acknowledgements have no text – tick Hide link tests to hide them. Messages are saved to a CSV file each day, and Export CSV saves the list. ▶ Start VDL2 does the same job for the newer digital link on 136 MHz (UK: 136.975 MHz is the busiest, then 136.725 to 136.925): it reads the 25 kHz wide data signal and lists the ACARS messages inside it, marked VDL2 next to the aircraft. Pick a VDL2 frequency button, wait for a burst – the line at the top counts bursts and frames. VDL2 needs a reasonably strong signal (a short airband or wideband VHF antenna and a clear view); the receiver is set to the 25 kHz digital mode automatically."],
   stdc: ["Inmarsat-C (STD-C) ships' safety messages", "The same L-band antenna as AERO also receives Inmarsat-C: the Enhanced Group Call (EGC / SafetyNET) broadcasts every ship's terminal listens to - weather warnings and forecasts, navigation warnings, search and rescue, piracy reports. Pick 'STD-C ships' safety (EGC)' in the rate box (or press the 1537.100 button, a channel listeners report for Alphasat 25°E - check the waterfall for a hump about 2 kHz wide, the channel can move), then ▶ Start. SatDump's Inmarsat-C decoder does the work; each message appears in the decoder log and in HISTORY as Inmarsat-C with its priority, service and area."],

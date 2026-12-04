@@ -266,7 +266,7 @@
     <button class="tab" data-tab="acars">AIRCRAFT TEXT <span class="tab-badge" id="acarsBadge" hidden>0</span></button>
     <button class="tab" data-tab="sonde">SONDES <span class="tab-badge" id="sondeBadge" hidden>0</span></button>
     <button class="tab" data-tab="ism">SENSORS <span class="tab-badge" id="ismBadge" hidden>0</span></button>
-    <button class="tab" data-tab="ft8">FT8 / FT4 <span class="tab-badge" id="ft8Badge" hidden>0</span></button>
+    <button class="tab" data-tab="ft8">FT8 / WSPR <span class="tab-badge" id="ft8Badge" hidden>0</span></button>
     <button class="tab" data-tab="mesh">MESHCORE <span class="tab-badge" id="meshBadge" hidden></span></button>
     <button class="tab" data-tab="img">WEATHER IMAGES</button>
     <button class="tab" data-tab="rec">RECORDINGS</button>
@@ -614,12 +614,13 @@
   <!-- FT8 / FT4 -->
   <div class="tabpage" id="tab-ft8">
     <div class="row wrapline" data-help="ft8tab">
-      <b>FT8 / FT4 weak-signal digital</b>
+      <b>FT8 / FT4 / WSPR weak-signal digital</b>
       <span class="muted small" id="ft8Stat">stopped</span>
       <span class="grow"></span>
       <label>Band <select id="ft8Band"><option value="">– jump to a dial frequency –</option></select></label>
       <button class="btn" id="ft8Start" title="Tune USB to the chosen dial frequency and start the FT8 decoder">▶ FT8</button>
       <button class="btn" id="ft8Start4" title="Start FT4 (7.5 s slots)">▶ FT4</button>
+      <button class="btn" id="ft8StartW" title="Tune this band's WSPR dial frequency and decode WSPR beacons (2-minute slots on the even UTC minute)">▶ WSPR</button>
       <button class="btn danger" id="ft8Stop">■ Stop</button>
       <label><input type="checkbox" id="ft8Cq"> CQ only</label>
       <button class="btn" id="ft8Clear">Clear</button>
@@ -638,7 +639,13 @@
         <tbody></tbody>
       </table>
     </div>
-    <p class="muted small">FT8 and FT4 are decoded in USB mode from the 12 kHz audio, once per 15 s (FT4: 7.5 s) UTC time slot, so the PC clock must be right. "Sync" is the decoder's candidate score, not a calibrated SNR. Tune a band-plan dial frequency (e.g. 14.074 MHz) and AndySDR starts the decoder by itself when something is on the air.</p>
+    <div class="prop" data-help="prop">
+      <div class="row wrapline"><b>Propagation – stations heard per band, hour by hour (UTC)</b>
+        <span class="muted small">from FT8, FT4 and WSPR; brighter = more stations; hover a square for the furthest</span><span class="grow"></span>
+        <label>Day <select id="propDay"></select></label><button class="btn sm" id="propRefresh">↻</button></div>
+      <div id="propGrid" class="propgrid"><span class="muted small">Nothing logged yet – listen to FT8 or WSPR (or choose Settings → Scheduler → When idle → listens to FT8) and the chart fills itself.</span></div>
+    </div>
+    <p class="muted small">FT8 and FT4 are decoded in USB mode from the 12 kHz audio, once per 15 s (FT4: 7.5 s) UTC time slot, WSPR once per 2-minute slot, so the PC clock must be right. "Sync" is the decoder's candidate score for FT8/FT4 and the signal-to-noise ratio in dB for WSPR. Tune a band-plan dial frequency (e.g. 14.074 MHz, or 14.0956 MHz for WSPR) and AndySDR starts the decoder by itself.</p>
   </div>
 
   <!-- IMAGES -->

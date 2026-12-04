@@ -66,7 +66,7 @@ AG_DROP_MAX_DB = 20.0    # ... and whatever the fractions work out at, never fur
 # left - FM voice, pagers, packet - is what the automatic gain was written for, where only the frequency carries
 # meaning and backing off a distorting signal genuinely helps.
 AG_STEADY = frozenset({"adsb", "meshsdr", "ism", "aero", "goes", "metop", "lrpt", "acars", "wefax", "sstv",
-                       "vdl2", "ft8", "sonde"})
+                       "vdl2", "ft8", "wspr", "sonde"})
 FREQ_CHECK_EVERY_S = 6.0     # how often to check where the carrier really is during a pass
 
 AUTO_MODE_VOTES = 4          # readings in a row, all taken on a real signal, before the demodulator is changed
@@ -173,6 +173,9 @@ class Radio:
         from .ft8hop import Hopper
         self.ft8hop = Hopper()                    # FT8 when idle: follows the open band through the day
         self.decoders.on_ft8_heard = self.ft8hop.heard
+        from .propagation import PropLog
+        self.proplog = PropLog()                  # stations heard per band and hour (FT8 / FT4 / WSPR)
+        self.decoders.proplog = self.proplog
         self._ft8hop_t = 0.0
         self.pager = PagerStore(settings, self._emit)
         self.datalink = DatalinkStore(settings, self._emit)
@@ -338,6 +341,10 @@ class Radio:
             log.exception("gps position")
 
     def stop(self):
+        try:
+            self.proplog.save(force=True)
+        except Exception:
+            swallowed(log, "engine:proplog")
         try:
             self.dmrdb.stop()
         except Exception:
@@ -698,8 +705,21 @@ class Radio:
         self.call(do)
 
     def _auto_feed(self, out):
-        if self.decoders.active in ("adsb", "ft8", "goes", "metop", "meshsdr", "ism", "aero"):
+        if self.decoders.active in ("adsb", "ft8", "wspr", "goes", "metop", "meshsdr", "ism", "aero"):
             return
+        # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
+        if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
+                and self.mode == "USB" and "wspr" not in self.auto_failed and self.scan["state"] in ("manual", "hold")):
+            from . import wspr as _wspr
+            band = _wspr.match_dial(self.freq, 300)
+            if band:
+                if self.decoders.start("wspr", "auto"):
+                    self.auto_owned = True
+                    self._emit("event", {"level": "info", "text": f"Auto: WSPR {band} dial frequency – WSPR decoder started"})
+                    self._push_state(True)
+                else:
+                    self.auto_failed.add("wspr")
+                return
         # band plan says FT8 / FT4 here and something is on the air: start that decoder
         if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
                 and self.sq_open and "ft8" not in self.auto_failed and self.scan["state"] in ("manual", "hold")):
@@ -1169,7 +1189,7 @@ class Radio:
             if after in ("adsb", "park", "ft8") and idle and not self.scheduler_busy():
                 # nobody has touched the radio for an hour: after a job it goes to ADS-B, FT8, or parks on a quiet frequency
                 if after == "ft8":
-                    band, f = self.ft8hop.start(time.gmtime().tm_hour, time.time())
+                    band, f, _mode = self.ft8hop.start(time.gmtime().tm_hour, time.time())
                     self._ft8hop_from = time.time()
                     prev = {"freq": f, "mode": "USB", "decoder": "ft8", "sub": "ft8"}
                     log.info("job over and the radio is idle - FT8 on %s", band)
@@ -1210,11 +1230,11 @@ class Radio:
             return
         nxt = h.tick(time.gmtime(now).tm_hour, now)
         if nxt:
-            band, f = nxt
-            log.info("FT8 when idle: moving to %s", band)
+            band, f, mode = nxt
+            log.info("idle listening: %s on %s", mode.upper(), band)
             self._tune(f, "USB", force=True)
-            if self.decoders.active != "ft8":
-                self.decoders.start("ft8", "ft8")
+            if self.decoders.active != mode:
+                self.decoders.start(mode, "ft8" if mode == "ft8" else "auto")
             self._push_state(True)
 
     def scheduler_busy(self):

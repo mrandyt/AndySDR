@@ -165,6 +165,25 @@ jobs:
         run: |
           TETRA_RX="dist/AndySDR/decoders/tetra-rx/tetra-rx.exe" python tests/test_tetra.py
 
+      - name: Build wspr_decode (WSPR decoder from rtlsdr-wsprd, GPL-3.0)
+        continue-on-error: true            # if this fails the WSPR decoder says wspr_decode is missing; everything else still ships
+        shell: msys2 {0}
+        run: |
+          RW=1ca9b83dd2562ce9ef2453aacdd5bc3aab982c7d      # the commit this was developed against
+          pacman -S --noconfirm --needed mingw-w64-x86_64-fftw
+          git init -q /tmp/rtlsdr-wsprd && cd /tmp/rtlsdr-wsprd && git fetch -q --depth 1 https://github.com/Guenael/rtlsdr-wsprd.git $RW && git checkout -q FETCH_HEAD
+          cd "$GITHUB_WORKSPACE"
+          D="$GITHUB_WORKSPACE/dist/AndySDR/decoders/wspr"
+          mkdir -p "$D"
+          gcc -O2 -w -static -I/tmp/rtlsdr-wsprd -o "$D/wspr_decode.exe" decoders_src/wspr/wspr_decode.c \
+              /tmp/rtlsdr-wsprd/wsprd/fano.c /tmp/rtlsdr-wsprd/wsprd/nhash.c /tmp/rtlsdr-wsprd/wsprd/tab.c \
+              /tmp/rtlsdr-wsprd/wsprd/wsprd.c /tmp/rtlsdr-wsprd/wsprd/wsprd_utils.c /tmp/rtlsdr-wsprd/wsprd/wsprsim_utils.c \
+              -lfftw3f -lm
+          cp /tmp/rtlsdr-wsprd/LICENSE "$D/LICENSE-rtlsdr-wsprd-GPL-3.0.txt"
+          printf 'rtlsdr-wsprd (wsprd/ decoder only) %s https://github.com/Guenael/rtlsdr-wsprd (GPL-3.0)\nFFTW3 (GPL-2.0+) from MSYS2 mingw-w64, linked statically.\nFront end: decoders_src/wspr/wspr_decode.c in the AndySDR repository.\n' $RW > "$D/ANDYSDR_SOURCE.txt"
+          cd "$D" && ./wspr_decode.exe --selftest && echo "WSPR self-test: decoded" || echo "WSPR self-test FAILED"
+          ls -l "$D"
+
       - name: Build tetrapol_dump (Tetrapol-kit TETRAPOL frame decoder, GPL-2.0)
         continue-on-error: true            # if this fails the TETRAPOL decoder says tetrapol_dump is missing; everything else still ships
         shell: msys2 {0}

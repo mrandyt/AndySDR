@@ -1786,3 +1786,11 @@ body.phone .snd-mapbox{height:300px}
 .ft8zoom .btn { width: 30px; padding: 2px 0; }
 #ft8Table td.ft8call { cursor: pointer; text-decoration: underline dotted; }
 @media (max-width: 1100px) { .ft8row { flex-direction: column; } .ft8info { flex-basis: auto; height: auto; max-height: 300px; } }
+
+/* Propagation chart: bands x hours */
+.prop { margin: 4px 0 10px; }
+.propgrid table { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+.propgrid th { font-weight: 500; color: var(--muted, #8b98a5); padding: 0 2px; }
+.propgrid td.b { text-align: right; padding-right: 6px; color: var(--muted, #8b98a5); white-space: nowrap; }
+.propgrid td.c { width: 26px; height: 18px; border-radius: 3px; text-align: center; color: #e6edf3; background: #1a222c; cursor: default; }
+.propgrid td.c.now { outline: 1px solid var(--accent); }

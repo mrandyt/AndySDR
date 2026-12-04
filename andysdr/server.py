@@ -1018,6 +1018,8 @@ class Server:
                     job = next((j for j in r.scheduler.jobs() if j.get("action") == "sondehunt"), None)
                 if job:
                     r.scheduler.run_now(job["id"])
+            elif cmd == "prop":
+                self._reply(c, "prop", r.proplog.view(max(1, min(14, int(m.get("days") or 2)))))
             elif cmd == "images":
                 self._reply(c, "images", self._images())
             elif cmd == "recordings":
