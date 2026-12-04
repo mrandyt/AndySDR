@@ -185,16 +185,21 @@ class NetDmr:
 
     def stop(self):
         self._run = False
-        if self.modem is not None:
-            self.modem.close()
-            self.modem = None
-        if self.sock is not None:
+        # the network thread can clear these at the same moment (it drops the socket on a failed login): take our own copy
+        modem, self.modem = self.modem, None
+        if modem is not None:
             try:
-                self.sock.sendto(b"RPTCL" + struct.pack(">I", self._rid()), self._addr())
-            except OSError:
+                modem.close()
+            except Exception:                              # noqa: BLE001
+                pass
+        sock = self.sock
+        if sock is not None:
+            try:
+                sock.sendto(b"RPTCL" + struct.pack(">I", self._rid()), self._addr())
+            except (OSError, AttributeError):
                 pass
             try:
-                self.sock.close()
+                sock.close()
             except OSError:
                 pass
         self._set("off")
