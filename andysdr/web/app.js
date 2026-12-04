@@ -246,6 +246,7 @@ function onHello(h) {
     .map((a) => `<span>http://${a}:${port}</span>`).join("") + `<span class="small muted">or http://${h.server.host}:${port}</span>`;
   $("netPass").textContent = h.server.password || "(shown on the main PC only)";
   $("csvExport").href = `/api/export.csv?token=${encodeURIComponent(token)}`;
+  $("chirpExport").href = `/api/chirp.csv?token=${encodeURIComponent(token)}`;
   $("sStart").value = fmtMHz(S.search.start, 4); $("sStop").value = fmtMHz(S.search.stop, 4);
   $("sStep").value = String(S.search.step); $("sThr").value = S.search.threshold; $("sThrO").textContent = S.search.threshold + " dB";
   document.querySelector(`input[name=smode][value=${S.search.mode}]`).checked = true;

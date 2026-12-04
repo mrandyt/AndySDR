@@ -348,6 +348,12 @@ class Server:
             await self._send(writer, 200, data, "text/csv",
                              extra={"Content-Disposition": 'attachment; filename="andysdr_memory.csv"'})
             return
+        if path == "/api/chirp.csv":
+            from . import chirpcsv
+            data = chirpcsv.export(self.radio.memory.data).encode("utf-8")
+            await self._send(writer, 200, data, "text/csv",
+                             extra={"Content-Disposition": 'attachment; filename="andysdr_handheld_chirp.csv"'})
+            return
         if path == "/api/pager.csv":
             data = self.radio.pager.export_csv().encode("utf-8-sig")
             fname = time.strftime("andysdr_pager_%Y%m%d_%H%M.csv")
