@@ -93,7 +93,8 @@ class CwLog:
         self.words = (self.words + [w])[-40:]
         out = []
         prev = self.words[-2] if len(self.words) > 1 else ""
-        if is_call(w):
+        after_key = prev in KEYS or (prev in FILLER and any(x in KEYS for x in self.words[-4:-1]))
+        if is_call(w) and not after_key:                     # "RIG FT991A": a radio, not a station
             n = self.seen.get(w, 0) + 1
             self.seen[w] = n
             if len(self.seen) > 60:
@@ -129,7 +130,10 @@ class CwLog:
             while j < len(ws) and ws[j] in FILLER:
                 j += 1
             vals = []
-            while j < len(ws) and len(vals) < most and ws[j] not in SEP and ws[j] not in KEYS and not is_call(ws[j]):
+            # a rig name can look like a callsign (FT991A, TS590SG): only the op name and RST stop at a callsign
+            stop_call = field in ("op", "rst", "qth")
+            while j < len(ws) and len(vals) < most and ws[j] not in SEP and ws[j] not in KEYS and ws[j] != "ES" \
+                    and not (stop_call and is_call(ws[j])):
                 vals.append(ws[j])
                 j += 1
             if not vals or not (j < len(ws) or len(vals) >= most):    # complete only once something follows it

@@ -69,6 +69,9 @@ def test_details():
     assert st["country"] == "Germany" and 900 < st["km"] < 1200
     assert "G4XYZ" in c.stations and "op" not in c.stations["G4XYZ"]
     assert "5NN" not in c.stations and "JO62QM" not in c.stations
+    c.feed("M0ABC DE G3XYZ = XCVR HR IS FT991A ES ANT EFHW = K ", None, 7030000)
+    assert c.stations["G3XYZ"]["rig"] == "FT991A" and c.stations["G3XYZ"]["ant"] == "EFHW"
+    assert "FT991A" not in c.stations                              # a radio, not a station
 
 
 if __name__ == "__main__":
