@@ -175,7 +175,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           D="$GITHUB_WORKSPACE/dist/AndySDR/decoders/wspr"
           mkdir -p "$D"
-          gcc -O2 -w -static -I/tmp/rtlsdr-wsprd -o "$D/wspr_decode.exe" decoders_src/wspr/wspr_decode.c \
+          gcc -O2 -w -static -include stdint.h -I/tmp/rtlsdr-wsprd -o "$D/wspr_decode.exe" decoders_src/wspr/wspr_decode.c \
               /tmp/rtlsdr-wsprd/wsprd/fano.c /tmp/rtlsdr-wsprd/wsprd/nhash.c /tmp/rtlsdr-wsprd/wsprd/tab.c \
               /tmp/rtlsdr-wsprd/wsprd/wsprd.c /tmp/rtlsdr-wsprd/wsprd/wsprd_utils.c /tmp/rtlsdr-wsprd/wsprd/wsprsim_utils.c \
               -lfftw3f -lm

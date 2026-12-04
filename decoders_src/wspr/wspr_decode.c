@@ -7,6 +7,7 @@
  *   wspr_decode <file.iq> <dial_hz>   one line per decode:  WSPR <MHz> <snr> <dt> <drift> <call> <loc> <dBm>
  *   wspr_decode --selftest            makes a "K1JT FN20QI 20" signal in noise and decodes it (exit 0 if found)
  */
+#include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
