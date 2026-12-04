@@ -58,6 +58,25 @@ def is_newer(latest, current):
     return bool(a) and bool(b) and a > b
 
 
+def update_script(args, exe, logf, relaunch=""):
+    """The batch file the update task runs: the installer, a note of how it went, then AndySDR again through Explorer
+    (so with your normal rights, not elevated)."""
+    q = lambda x: '"' + x + '"'
+    line = " ".join(q(a) if (" " in a or "\\" in a) else a for a in args)
+    after = f"explorer.exe {q(exe)}" if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
+    return "\r\n".join([
+        "@echo off",
+        line,
+        f"echo %date% %time% INFO update task: installer finished with code %errorlevel% >> {q(logf)}",
+        "ping -n 3 127.0.0.1 > nul",
+        after,
+        "ping -n 11 127.0.0.1 > nul",
+        # Explorer did not start it (no desktop session to hand it to?): start it directly rather than leave the radio off
+        f'tasklist /FI "IMAGENAME eq AndySDR.exe" | find /I "AndySDR.exe" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
+        f"echo %date% %time% INFO update task: AndySDR started again >> {q(logf)}",
+        ""])
+
+
 def install_mode():
     """installer = made by AndySDR-Setup.exe, portable = unzipped folder, source = python run_andysdr.py"""
     if not getattr(sys, "frozen", False):
@@ -577,13 +596,13 @@ def apply_update():
         # writes down how it went and starts AndySDR again (through Explorer, so with normal rights, not elevated).
         exe = os.path.join(app_dir(), "AndySDR.exe")
         logf = os.path.join(data_dir(), "logs", "update-task.log")
-        q = lambda x: '"' + x + '"'
-        line = " ".join(q(a) if " " in a or "\\" in a else a for a in args)
-        after = f'explorer.exe {q(exe)}' if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
-        cmd = (f'{line} & echo %date% %time% INFO update task: installer finished with code %errorlevel% >> {q(logf)}'
-               f' & {after} & echo %date% %time% INFO update task: done >> {q(logf)}')
+        script = os.path.join(upd, "run-update.cmd")
+        with open(script, "w", encoding="mbcs" if os.name == "nt" else "utf-8", newline="") as f:
+            f.write(update_script(args, exe, logf, relaunch))
         log.info("update task: installing %s", args)
-        subprocess.Popen(["cmd.exe", "/c", cmd], cwd=os.environ.get("TEMP", "C:\\Windows\\Temp"),
+        # the steps go in a batch file: passed on a command line, Python's \" quoting is not understood by cmd.exe and the
+        # restart got a broken path (3-4 Dec: AndySDR never came back by itself after an update)
+        subprocess.Popen(["cmd.exe", "/c", script], cwd=os.environ.get("TEMP", "C:\\Windows\\Temp"),
                          creationflags=0x08000000 | 0x00000008)          # no window, detached
         return 0
     except Exception:      # noqa: BLE001
