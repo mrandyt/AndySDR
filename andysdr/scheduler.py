@@ -320,8 +320,33 @@ class Scheduler:
                 self.save_job(dict(oj, enabled=True))
         self._start(c)
 
+    def book_showers(self, today=None):
+        """Meteor showers: book the next peaks (once each; deleting one is respected) unless switched off."""
+        if not self.s.get("auto_showers", True):
+            return []
+        from . import showers
+        today = today or dt.date.today()
+        seen = set(self.s.get("showers_booked", []) or [])
+        have = {j.get("id") for j in self.jobs()}
+        new = [j for j in showers.upcoming(today) if j["id"] not in seen and j["id"] not in have]
+        for j in new:
+            self.save_job(j)
+            seen.add(j["id"])
+            log.info("meteor shower booked: %s on %s", j["name"], j["date"])
+        if new:
+            self.s["showers_booked"] = sorted(seen)[-40:]
+            self.s.save()
+        return new
+
     def _loop(self):
+        last_day = None
         while self.alive:
+            try:
+                if dt.date.today() != last_day:
+                    last_day = dt.date.today()
+                    self.book_showers()
+            except Exception:
+                log.exception("meteor shower booking")
             try:
                 self.tick()
             except Exception:

@@ -1081,6 +1081,14 @@ class Radio:
         rec.update(passlog.pass_tags(job.get("max_el"), self._nominal_freq(job), self.s.get("lrpt_filter", True)))
         if rec.get("gain") is None and had_gain is not None:
             rec["gain"] = round(had_gain, 1)
+        if job.get("sat") == "iss" and job.get("action") == "sstv" and self.pass_images:
+            try:
+                if self.scheduler.sats.iss_event_seen():
+                    log.info("ISS SSTV: pictures received - an ARISS event is on, every pass for the next days")
+                    self._emit("event", {"level": "info", "text": "ISS SSTV event is on! A picture came down on this pass - "
+                                                                 "AndySDR now takes every ISS pass for the next 3 days."})
+            except Exception:                                  # noqa: BLE001
+                log.exception("ISS event")
         self.pass_images = 0
         self.passlog.add(rec)
         self._health_pass("rx1", rec)

@@ -34,9 +34,10 @@ GEO_BLOCK = 3600
 SATELLITES = {
     "iss": {"name": "ISS SSTV (ARISS)", "norad": 25544, "kind": "leo", "action": "sstv", "mode": "NFM",
             "freqs": [145800000], "min_el": 10, "lead": 60, "tail": 30,
-            "note": "ISS SSTV runs only during ARISS event windows (announced a few weeks ahead). Tick it on "
-                    "and AndySDR listens on every pass; set the event dates below to limit it. Pictures that "
-                    "decode appear in Weather images."},
+            "note": "ISS SSTV runs only during ARISS event windows (announced a few weeks ahead). Tick it on and "
+                    "AndySDR finds the events itself: between events it tries only the high passes (45° and up); "
+                    "the moment a picture decodes it takes every pass for the next 3 days, and each new picture "
+                    "extends that. Set event dates below to override. Pictures appear in Weather images."},
     "iss_aprs": {"name": "ISS packet radio (APRS)", "norad": 25544, "kind": "leo", "action": "data", "mode": "NFM",
                  "freqs": [145825000], "min_el": 10, "lead": 30, "tail": 20,
                  "note": "The ISS digipeater on 145.825 MHz: 1200 baud AX.25 packets from radio amateurs all over Europe, "
@@ -363,6 +364,30 @@ class SatPlanner:
             return None
         return look_angles(sat, obs[0], obs[1], obs[2], now or time.time())
 
+    # ---- ISS picture events: found by listening, not from a calendar
+    ISS_PROBE_EL = 45          # between events, only high passes are tried (strong signal, little radio time used)
+    ISS_EVENT_DAYS = 3         # after a picture decodes, every pass for this long (events run about a week)
+
+    def iss_event_on(self, now=None):
+        return float(self.s.get("iss_sstv_until") or 0) > (now or time.time())
+
+    def iss_event_seen(self, now=None):
+        """A picture came from the ISS: an ARISS event is on - take every pass for the next few days."""
+        now = now or time.time()
+        was = self.iss_event_on(now)
+        self.s["iss_sstv_until"] = now + self.ISS_EVENT_DAYS * 86400
+        self.s.save()
+        return not was
+
+    def pass_wanted(self, sid, p, now):
+        """ISS SSTV with no event dates set: between events only the high passes are tried."""
+        if sid != "iss" or p.get("geo"):
+            return True
+        c = self.cfg()[sid]
+        if c["from"] or c["to"] or self.iss_event_on(now):
+            return True
+        return p["max_el"] >= self.ISS_PROBE_EL
+
     def in_window(self, sid, now):
         c = self.cfg()[sid]
         if c["days"] and time.localtime(now).tm_wday not in c["days"]:      # Mon=0 .. Sun=6; none ticked = every day
@@ -384,6 +409,8 @@ class SatPlanner:
             if only is not None and not only(sid, d):
                 continue
             for p in self.passes(sid, now):
+                if not self.pass_wanted(sid, p, now):
+                    continue
                 if p["aos"] - d["lead"] <= now < p["los"] + d["tail"]:
                     key = f"sat:{sid}:{int(p['aos'] // 60)}" if not p.get("geo") else f"sat:{sid}:{int(now // GEO_BLOCK)}"
                     if key in self.done:
@@ -411,7 +438,7 @@ class SatPlanner:
             if not c["enabled"]:
                 continue
             for p in self.passes(sid, now):
-                if self.in_window(sid, p["aos"]):
+                if self.in_window(sid, p["aos"]) and self.pass_wanted(sid, p, now):
                     rows.append({"sat": sid, "name": SATELLITES[sid]["name"], "aos": p["aos"], "los": p["los"],
                                  "max_el": round(p["max_el"]), "az": round(p["az_aos"]), "geo": bool(p.get("geo")),
                                  "freq": c["freq"], "track": c["track"] and not p.get("geo"),
