@@ -178,7 +178,7 @@ jobs:
           gcc -O2 -w -static -include stdint.h -I/tmp/rtlsdr-wsprd -o "$D/wspr_decode.exe" decoders_src/wspr/wspr_decode.c \
               /tmp/rtlsdr-wsprd/wsprd/fano.c /tmp/rtlsdr-wsprd/wsprd/nhash.c /tmp/rtlsdr-wsprd/wsprd/tab.c \
               /tmp/rtlsdr-wsprd/wsprd/wsprd.c /tmp/rtlsdr-wsprd/wsprd/wsprd_utils.c /tmp/rtlsdr-wsprd/wsprd/wsprsim_utils.c \
-              -lfftw3f -lm
+              -lfftw3f -lm -Wl,--stack,33554432        # 32 MB stack: the decoder needs 2-4 MB, Windows gives 1 MB
           cp /tmp/rtlsdr-wsprd/LICENSE "$D/LICENSE-rtlsdr-wsprd-GPL-3.0.txt"
           printf 'rtlsdr-wsprd (wsprd/ decoder only) %s https://github.com/Guenael/rtlsdr-wsprd (GPL-3.0)\nFFTW3 (GPL-2.0+) from MSYS2 mingw-w64, linked statically.\nFront end: decoders_src/wspr/wspr_decode.c in the AndySDR repository.\n' $RW > "$D/ANDYSDR_SOURCE.txt"
           cd "$D" && ./wspr_decode.exe --selftest && echo "WSPR self-test: decoded" || echo "WSPR self-test FAILED"
