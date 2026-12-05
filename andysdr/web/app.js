@@ -168,6 +168,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
+    case "rx3": renderRx3(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
@@ -5049,3 +5050,21 @@ function runGlow() {
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
 }
+
+// ---- third receiver: 406 MHz beacons on the spare dongle
+function renderRx3(d) {
+  const sel = $("rx3Dev"); if (!sel) return;
+  const opts = (d.devices || []).map(x => [x.key, x.label]);
+  if (d.device && !opts.some(o => o[0] === d.device)) opts.unshift([d.device, d.device + " (not found)"]);
+  sel.innerHTML = '<option value="">– choose the discone dongle –</option>' + opts.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("");
+  sel.value = d.device || "";
+  $("rx3On").checked = !!d.enabled;
+  if (document.activeElement !== $("rx3Gain")) $("rx3Gain").value = d.gain;
+  $("rx3Stat").textContent = d.running ? `Listening on 406 MHz – level ${d.level ?? "?"} dB` : (d.error ? "Not running: " + d.error : "Off");
+  $("rx3List").innerHTML = (d.beacons || []).length ? "<table class='tbl'><tr><th>Time</th><th>Kind</th><th>Type</th><th>Country</th><th>ID</th><th>Position</th><th>Check</th></tr>" +
+    d.beacons.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString()}</td><td>${b.selftest ? "self-test" : "<b>DISTRESS</b>"}</td><td>${esc(b.type)}</td><td>${esc(b.country)}</td><td>${b.hex}</td><td>${b.lat != null ? b.lat.toFixed(2) + ", " + b.lon.toFixed(2) : "–"}</td><td>${b.ok1 ? "OK" : "bad"}</td></tr>`).join("") + "</table>" : "<span class='muted'>No beacons heard yet (self-tests happen now and then; real ones are rare).</span>";
+}
+const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40 });
+["rx3On", "rx3Dev", "rx3Gain"].forEach(id => $(id).addEventListener("change", rx3Send));
+$("rx3Find").onclick = () => send({ cmd: "rx3_status" });
+$("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });

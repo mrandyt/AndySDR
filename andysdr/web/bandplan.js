@@ -233,6 +233,7 @@ const BANDPLAN = [
   [1427.000, 1452.000, "Fixed links / mobile", "cellular", 0, "DIG25", 100000, ""],
   [1452.000, 1492.000, "L-band 4G (SDL)", "cellular", 0, "DIG25", 100000, ""],
   [1492.000, 1518.000, "Fixed / mobile", "cellular", 0, "DIG25", 100000, ""],
+  [406.020, 406.045, "COSPAS-SARSAT 406 MHz distress beacons (EPIRB / ELT / PLB) - receive only, do not pass on", "satellite", 0, "NFM", 3000, "406 beacons"],
   [1518.000, 1559.000, "Inmarsat / MSS downlink", "satellite", 0, "DIG25", 25000, "Inmarsat-C, AERO, STD-C"],
   [1559.000, 1610.000, "GNSS L1 (GPS / Galileo / GLONASS)", "satellite", 0, "DIG25", 100000, "GPS 1575.42 MHz"],
   [1610.000, 1626.500, "Iridium / Globalstar", "satellite", 0, "DIG25", 25000, ""],

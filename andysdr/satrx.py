@@ -158,7 +158,9 @@ class SatRx:
     def candidates(self, force=False):
         """RTL-SDR dongles the main radio is not using."""
         mine = self._main_key()
-        return [d for d in self._enumerate(force) if d.key != mine]
+        rx3 = getattr(self.radio, "rx3", None)
+        third = rx3.key() if rx3 is not None else None
+        return [d for d in self._enumerate(force) if d.key != mine and d.key != third]
 
     def choose(self):
         want = self.cfg()["device"]

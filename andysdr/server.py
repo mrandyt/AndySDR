@@ -1315,6 +1315,12 @@ class Server:
                 else:
                     await asyncio.get_running_loop().run_in_executor(None, r.satrx.stop_preview)
                 r.scheduler._emit()
+            elif cmd == "rx3_cfg":
+                kw = {k: m[k] for k in ("enabled", "device", "gain") if k in m}
+                await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
+            elif cmd == "rx3_status":
+                await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.candidates(True))
+                self._reply(c, "rx3", r.rx3.status())
             elif cmd == "satrx_refresh":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.satrx.candidates(True))
                 r.scheduler._emit()

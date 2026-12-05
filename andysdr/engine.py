@@ -293,6 +293,9 @@ class Radio:
         self.scheduler = Scheduler(self, settings)
         from .satrx import SatRx
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
+        from .rx3 import Rx3
+        self.rx3 = Rx3(self)                 # an optional third dongle (discone) watching 406 MHz distress beacons
+        threading.Timer(8.0, lambda: self.rx3.restart()).start()
         self.biasmon = BiasMonitor()
         self._bias_emit = 0.0
         from .meshlink import MeshLink
@@ -362,6 +365,10 @@ class Radio:
             self.satrx.shutdown()
         except Exception:
             swallowed(log, "engine:234")
+        try:
+            self.rx3.shutdown()
+        except Exception:
+            swallowed(log, "engine:rx3")
         try:
             self.mesh.stop()
         except Exception:
