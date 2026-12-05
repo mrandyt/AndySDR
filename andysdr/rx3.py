@@ -49,7 +49,7 @@ def wanted_mode(s, now=None):
     now = now or time.time()
     if s.get("rx3_showers", True) and shower_now(now):
         return "meteor"
-    if s.get("rx3_sondes", True):
+    if s.get("rx3_sondes", False):
         t = time.gmtime(now)
         mins = t.tm_hour * 60 + t.tm_min
         if mins >= 22 * 60 + 45 or mins < 1 * 60 + 45:
@@ -82,7 +82,7 @@ class Rx3:
     def cfg(self):
         s = self.s
         return {"enabled": bool(s.get("rx3_enabled", False)), "device": str(s.get("rx3_device", "") or ""),
-                "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", True)),
+                "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", False)),
                 "showers": bool(s.get("rx3_showers", True))}
 
     def configure(self, **kw):
