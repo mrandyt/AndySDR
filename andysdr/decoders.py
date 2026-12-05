@@ -89,6 +89,8 @@ DECODERS = {
                "help": "Records the pass, then SatDump makes the images. 137.9 MHz, DIG25 mode."},
     "ft8":    {"name": "FT8 / FT4 weak-signal digital (ft8_lib)", "exe": "decode_ft8",
                "help": "Decodes FT8 (15 s) or FT4 (7.5 s) in USB mode – tune the dial frequency (e.g. 14.074 MHz). Starts by itself on FT8/FT4 channels from the band plan."},
+    "rtty":   {"name": "RTTY / DWD weather teletype (built in)", "exe": None,
+               "help": "Radioteletype, 50 baud 450 Hz shift (DWD Pinneberg weather texts: sea forecasts, gale warnings, station reports). Tune USB about 1.5 kHz below the listed frequency, e.g. 145.8 kHz for DDH47 on 147.3 kHz, 4581.5 for 4583 kHz, 10099.3 for 10100.8 kHz. The tones are found by themselves and either polarity works; text appears line by line in the decoder log."},
     "wspr":   {"name": "WSPR propagation beacons (rtlsdr-wsprd)", "exe": "wspr_decode",
                "help": "Decodes WSPR beacons in 2-minute slots on the even UTC minute, in USB mode – tune a WSPR dial frequency (e.g. 14.0956 MHz). Spots appear on the FT8 page list and map (mode WSPR) with power and distance, and count towards the Propagation chart."},
     "morse":  {"name": "Morse code / CW (built in)", "exe": None,
@@ -303,6 +305,8 @@ class DecoderManager:
         self.on_dsd_line = None    # set by the radio: on_dsd_line(line) -> the Last heard list
         self.ft8 = None
         self.wspr = None
+        self.rtty = None
+        self._rtty_line = ""
         self.freq_fn = None        # set by the radio: () -> tuned frequency (Hz)
         self.job_fn = None         # set by the radio: () -> running scheduled job (dict) or None
         self.dial_fn = None        # set by the radio: () -> FT8 dial frequency of the tuned channel (Hz)
@@ -408,6 +412,18 @@ class DecoderManager:
     def _sonde_status(self, st):
         self.sonde_status = st
         self.emit("datalink_status", {"sonde": st})
+
+    def _rtty_text(self, t):
+        """Whole lines go to the decoder log (and the message history); a very long line is broken at 80 characters."""
+        self._rtty_line += t
+        while "\n" in self._rtty_line or len(self._rtty_line) > 80:
+            if "\n" in self._rtty_line:
+                line, self._rtty_line = self._rtty_line.split("\n", 1)
+            else:
+                line, self._rtty_line = self._rtty_line[:80], self._rtty_line[80:]
+            if line.strip():
+                self.log("RTTY: " + line.strip())
+                self.emit("rtty", {"line": line.strip()})
 
     def _morse_text(self, t):
         self.morse_text = (self.morse_text + t)[-4000:]
@@ -608,6 +624,11 @@ class DecoderManager:
                 self.ft8 = Ft8Decoder(exe, proto, on_message=self._ft8_msg, on_log=self.log, dial=self.dial_fn)
                 self.log(f"{proto.upper()} decoder running – decoding at the end of each {self.ft8.slot_len:g} s UTC slot. "
                          "Keep the PC clock accurate (Windows: Settings > Time > Sync now).")
+            elif dec_id == "rtty":
+                from .rtty import RttyDecoder
+                self._rtty_line = ""
+                self.rtty = RttyDecoder(on_text=self._rtty_text, on_status=lambda st: self.emit("rtty", {"status": st}))
+                self.log("RTTY decoder running (50 baud, 450 Hz shift – DWD weather). Text appears here line by line.")
             elif dec_id == "wspr":
                 from .wspr import WsprDecoder
                 exe = find_exe("wspr_decode", ov)
@@ -1213,6 +1234,10 @@ class DecoderManager:
         if self.wspr:
             self.wspr.stop()
             self.wspr = None
+        if self.rtty:
+            if self._rtty_line.strip():
+                self.log("RTTY: " + self._rtty_line.strip())
+            self.rtty = None
         self.morse = None
         self.acars = None
         self.sonde = None
@@ -1380,6 +1405,8 @@ class DecoderManager:
                 self.ft8.process(out["audio_ungated"])
             elif a == "wspr" and self.wspr:
                 self.wspr.process(out["audio_ungated"])
+            elif a == "rtty" and self.rtty:
+                self.rtty.process(out["audio_ungated"])
             elif a == "morse" and self.morse:
                 self.morse.process(out["audio_ungated"])
             elif a == "acars" and self.acars:

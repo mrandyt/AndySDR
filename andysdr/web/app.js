@@ -2810,7 +2810,7 @@ function renderQuick() {
 const fmtBw = (hz) => hz >= 1000 ? (hz / 1000).toFixed(hz % 1000 ? 1 : 0).replace(/\.0$/, "") + " kHz" : hz + " Hz";
 // What each decoder / identified signal needs: [mode-independent width in Hz, why]
 const BW_DECODER = { dsd: [12500, "digital voice channel"], tetra: [25000, "TETRA 25 kHz carrier"], tetrapol: [12500, "TETRAPOL 12.5 kHz channel"], pager: [12500, "pager channel"], data: [12500, "data channel"],
-  sstv: null, wefax: [2400, "weather-fax audio"], lrpt: [25000, "Meteor LRPT"], ft8: [2700, "FT8/FT4 audio"], wspr: [2700, "WSPR audio"] };
+  sstv: null, wefax: [2400, "weather-fax audio"], lrpt: [25000, "Meteor LRPT"], ft8: [2700, "FT8/FT4 audio"], wspr: [2700, "WSPR audio"], rtty: [2700, "RTTY audio"] };
 const BW_SIGNAL = [[/M17/, 9000], [/TETRAPOL/, 12500], [/TETRA/, 25000], [/DMR|P25|NXDN|dPMR|Digital|Pager|APRS|DTMF/, 12500]];
 function nearestBw(mode, want, atLeast) {
   const list = (BWS[mode] || []).map((x) => x[0]);

@@ -66,7 +66,7 @@ AG_DROP_MAX_DB = 20.0    # ... and whatever the fractions work out at, never fur
 # left - FM voice, pagers, packet - is what the automatic gain was written for, where only the frequency carries
 # meaning and backing off a distorting signal genuinely helps.
 AG_STEADY = frozenset({"adsb", "meshsdr", "ism", "aero", "goes", "metop", "lrpt", "acars", "wefax", "sstv",
-                       "vdl2", "ft8", "wspr", "sonde"})
+                       "vdl2", "ft8", "wspr", "rtty", "sonde"})
 FREQ_CHECK_EVERY_S = 6.0     # how often to check where the carrier really is during a pass
 
 AUTO_MODE_VOTES = 4          # readings in a row, all taken on a real signal, before the demodulator is changed
@@ -709,7 +709,7 @@ class Radio:
         self.call(do)
 
     def _auto_feed(self, out):
-        if self.decoders.active in ("adsb", "ft8", "wspr", "goes", "metop", "meshsdr", "ism", "aero"):
+        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero"):
             return
         # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
         if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
