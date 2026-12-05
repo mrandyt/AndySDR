@@ -117,7 +117,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "state": S = d; renderState(); adsbStat(); runGlow(); break;
+    case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
     case "device": DEV = d; renderDevice(); break;
@@ -5072,3 +5072,21 @@ const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);
+
+// ---- starting a decoder yourself opens the window where its output appears
+const DEC_HOME = { aero: "acars", acars: "acars", vdl2: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+  pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
+let decLast = null, userTouch = 0;
+document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);
+document.addEventListener("keydown", () => { userTouch = Date.now(); }, true);
+function decGoHome() {
+  const now = S.decoder || "";
+  if (decLast === null) { decLast = now; return; }          // the first state after loading: stay where we are
+  if (now === decLast) return;
+  decLast = now;
+  if (!now || S.job || Date.now() - userTouch > 6000) return;   // a job or auto-ID started it: don't pull you away
+  if (now === "morse" && typeof morseOpen === "function") { morseOpen(false); return; }
+  const tab = DEC_HOME[now] || "dec";
+  const cur = document.querySelector(".tabpage.active");
+  if (!cur || cur.id !== "tab-" + tab) showTab(tab);
+}
