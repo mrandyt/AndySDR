@@ -512,7 +512,7 @@
   <!-- ADS-B AIRCRAFT -->
   <div class="tabpage" id="tab-adsb">
     <div class="row wrapline" data-help="adsb">
-      <button class="btn primary" id="adsbStart" title="Tunes to 1090 MHz and starts decoding aircraft">▶ Start ADS-B (1090 MHz)</button>
+      <button class="btn primary" id="adsbStart" data-dec="adsb" title="Tunes to 1090 MHz and starts decoding aircraft">▶ Start ADS-B (1090 MHz)</button>
       <button class="btn" id="adsbStop">■ Stop</button>
       <span class="adsb-stat" id="adsbStat"></span>
       <span class="grow"></span>
@@ -586,7 +586,7 @@
   <div class="tabpage" id="tab-sonde">
     <div class="row wrapline" data-help="sonde">
       <button class="btn primary" id="sondeHunt" title="Finds a balloon by itself: asks SondeHub which balloons are up near you, tries their frequencies, sweeps 400-406 MHz for others, then tracks the one it hears and sets the gain. Runs for about 2 hours.">🎈 Find a balloon</button>
-      <button class="btn" id="sondeStart" title="Switches to narrow FM (16 kHz wide) and starts reading RS41 balloons on the frequency you are tuned to now">▶ Decode this frequency</button>
+      <button class="btn" id="sondeStart" data-dec="sonde" title="Switches to narrow FM (16 kHz wide) and starts reading RS41 balloons on the frequency you are tuned to now">▶ Decode this frequency</button>
       <span id="sondeHuntStat" class="sig-chip"></span>
       <span class="grow"></span>
       <span class="muted small" id="sondeCount"></span>
@@ -618,9 +618,9 @@
       <span class="muted small" id="ft8Stat">stopped</span>
       <span class="grow"></span>
       <label>Band <select id="ft8Band"><option value="">– jump to a dial frequency –</option></select></label>
-      <button class="btn" id="ft8Start" title="Tune USB to the chosen dial frequency and start the FT8 decoder">▶ FT8</button>
-      <button class="btn" id="ft8Start4" title="Start FT4 (7.5 s slots)">▶ FT4</button>
-      <button class="btn" id="ft8StartW" title="Tune this band's WSPR dial frequency and decode WSPR beacons (2-minute slots on the even UTC minute)">▶ WSPR</button>
+      <button class="btn" id="ft8Start" data-dec="ft8:ft8" title="Tune USB to the chosen dial frequency and start the FT8 decoder">▶ FT8</button>
+      <button class="btn" id="ft8Start4" data-dec="ft8:ft4" title="Start FT4 (7.5 s slots)">▶ FT4</button>
+      <button class="btn" id="ft8StartW" data-dec="wspr" title="Tune this band's WSPR dial frequency and decode WSPR beacons (2-minute slots on the even UTC minute)">▶ WSPR</button>
       <button class="btn danger" id="ft8Stop">■ Stop</button>
       <label><input type="checkbox" id="ft8Cq"> CQ only</label>
       <button class="btn" id="ft8Clear">Clear</button>
@@ -1413,7 +1413,7 @@
   <div class="ticker" id="mTicker" title="Live ticker tape – newest letters appear on the right"><span id="mTape"></span></div>
   <div class="morse-page" id="mPage" title="Everything decoded so far"></div>
   <div class="row wrapline">
-    <button class="btn" id="mStart" title="Switch to CW mode and start decoding">▶ Start</button>
+    <button class="btn" id="mStart" data-dec="morse" title="Switch to CW mode and start decoding">▶ Start</button>
     <button class="btn danger" id="mStop">■ Stop</button>
     <button class="btn" id="mClear">Clear</button>
     <button class="btn" id="mCopy" title="Copy the decoded text">Copy text</button>

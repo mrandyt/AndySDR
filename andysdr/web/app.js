@@ -117,7 +117,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "state": S = d; renderState(); adsbStat(); break;
+    case "state": S = d; renderState(); adsbStat(); runGlow(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
     case "device": DEV = d; renderDevice(); break;
@@ -5039,3 +5039,13 @@ function renderRtlSer(list) {
 }
 $("rtlSerFind").onclick = () => send({ cmd: "rtl_dongles" });
 $("rtlSerCard").addEventListener("toggle", () => { if ($("rtlSerCard").open) send({ cmd: "rtl_dongles" }); });
+
+/* Start buttons glow while what they start is running: data-dec="decoder" or "decoder:sub" */
+function runGlow() {
+  document.querySelectorAll("[data-dec]").forEach((b) => {
+    const [dec, sub] = b.dataset.dec.split(":");
+    const on = !!S && S.decoder === dec && (!sub || (S.decoder_sub || dec) === sub);
+    b.classList.toggle("running", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
