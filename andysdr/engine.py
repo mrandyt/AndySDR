@@ -176,6 +176,9 @@ class Radio:
         from .propagation import PropLog
         self.proplog = PropLog()                  # stations heard per band and hour (FT8 / FT4 / WSPR)
         self.decoders.proplog = self.proplog
+        from .stationlog import StationLog, default_folder
+        self.stationlog = StationLog(lambda: self.s.get("stations_folder") or default_folder())
+        self.decoders.stationlog = self.stationlog
         self._ft8hop_t = 0.0
         self.pager = PagerStore(settings, self._emit)
         self.datalink = DatalinkStore(settings, self._emit)
@@ -343,6 +346,7 @@ class Radio:
     def stop(self):
         try:
             self.proplog.save(force=True)
+            self.stationlog.save()
         except Exception:
             swallowed(log, "engine:proplog")
         try:

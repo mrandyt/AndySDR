@@ -461,6 +461,9 @@ class DecoderManager:
             try:
                 pl.add(m)
                 pl.save()                                          # at most once a minute
+                sl = self.__dict__.get("stationlog")
+                if sl is not None:
+                    sl.add(m)
             except Exception:                                      # noqa: BLE001
                 log.exception("propagation log")
         self.ft8_history = (self.ft8_history + [m])[-300:]
