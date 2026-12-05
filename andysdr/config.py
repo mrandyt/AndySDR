@@ -38,6 +38,7 @@ def data_dir():
 
 
 DEFAULTS = {
+    "warmup_cal": True,   # pre-apply each receiver's learned cold-start frequency drift
     "device": "",                 # device key chosen in the Device panel ("" = first found)
     "sample_rate": 2400000,
     "frequency": 145500000,       # tuned (VFO) frequency in Hz

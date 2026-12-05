@@ -231,6 +231,8 @@ class Radio:
         self.navtex = navtex.Navtex()        # NAVTEX maritime text on 518 / 490 / 4209.5 kHz
         self.meteors = meteorscatter.MeteorCounter(os.path.join(data_dir(), "meteors"))   # GRAVES radar pings
         self.health = StationHealth(os.path.join(data_dir(), "health.json"), alert=self._health_alert)
+        from .warmup import WarmupLog
+        self.warmup = WarmupLog(os.path.join(data_dir(), "warmup.json"))   # learns each receiver's cold-start drift
         self._health_t = 0.0
         self.tone_t = 0.0                 # when the tone was last heard
         try:
@@ -449,6 +451,8 @@ class Radio:
             self._bias_check()
             if not getattr(self, "_dev_missing", None):
                 self.s["device"] = dev.key
+            if getattr(dev, "kind", "") != "sim":
+                self.warmup.opened(dev.key)
             self._emit("event", {"level": "info", "text": f"Receiver: {dev.label} @ {sr / 1e6:.2f} MS/s"})
         except Exception as e:
             log.exception("open device")
@@ -579,6 +583,55 @@ class Radio:
             self.health.overloads(getattr(dev, "overloads", None))
         on = getattr(self.decoders, "active", None) == "adsb"
         self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
+        self._warmup_tick(now)
+
+    def _warmup_tick(self, now):
+        """Cold-start drift: while AERO / STD-C is locking, keep the VFO on the carrier by itself and learn the drift."""
+        if getattr(self.decoders, "active", None) != "aero" or self.dev is None:
+            return
+        a = self.decoders.aero
+        m = a.measurement() if a else None
+        if not m:
+            return
+        off, snr = m[0], (m[1] if len(m) > 1 else 0)
+        locked = bool((a.stats or {}).get("lock"))
+        key = self.dev.key
+        if snr is not None and snr > 6:
+            self.warmup.record(key, self.freq, off if not locked else 0.0)
+        if locked or snr is None or snr < 6:
+            return
+        if abs(off) > 150 and now - getattr(self, "_recentre_t", 0) > 18:
+            self._recentre_t = now
+            log.info("warm-up auto-centre: %+.0f Hz (snr %.0f)", off, snr)
+            self.call(self._do_aero_centre)
+
+    def _do_aero_centre(self):
+        a = self.decoders.aero
+        if not a or self.decoders.active != "aero":
+            return
+        m = a.measurement()
+        if not m or abs(m[0]) < 5:
+            return
+        self._stop_scan()
+        self.channel = None
+        self._tune(int(round(self.freq + m[0])))
+        self._push_state(True)
+
+    def _warmup_preapply(self, f):
+        """When a decoder starts during warm-up, shift the tune by the learned drift so it lands on the carrier sooner."""
+        try:
+            if self.dev is None or not self.s.get("warmup_cal", True):
+                return f
+            ppm = self.warmup.predict_ppm(self.dev.key)
+            if not ppm:
+                return f
+            shift = int(round(f * ppm / 1e6))
+            if abs(shift) > 50:
+                log.info("warm-up pre-apply: %+d Hz (%.2f ppm) on %s", shift, ppm, self.dev.label)
+                return f + shift
+        except Exception:                              # noqa: BLE001
+            log.exception("warm-up pre-apply")
+        return f
 
     def _adsb_gain(self):
         """ADS-B keeps an RF gain of its own: aircraft 50-100 miles away need far more gain than a local repeater, and
@@ -1847,6 +1900,7 @@ class Radio:
                 self.channel = None
                 lo, hi = aero.BAND_MHZ
                 f = self.freq if lo * 1e6 <= self.freq <= hi * 1e6 else int(aero.CHANNELS[0]["mhz"] * 1e6)
+                f = self._warmup_preapply(f)                  # cold start: shift onto the carrier using the learned drift
                 self._tune(f, "DIG25", force=True)            # IQ decoder: the receiver is re-centred, the VFO stays on the channel
                 self.decoders.start(dec_id, sub)
             else:
