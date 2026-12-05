@@ -168,7 +168,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": renderRx3(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
@@ -5068,3 +5068,4 @@ const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device
 ["rx3On", "rx3Dev", "rx3Gain"].forEach(id => $(id).addEventListener("change", rx3Send));
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
+setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);

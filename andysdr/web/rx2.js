@@ -44,8 +44,18 @@ function rx2State() {
 }
 
 /* ---------- the strip under the tabs (both receivers, on every screen) ---------- */
+function rx3Chip() {
+  const d = window.RX3S;
+  const on = d && d.running;
+  const name = d && d.device ? (d.device.replace("rtlsdr:", "Nooelec ")) : "not in use";
+  const n = d && d.beacons ? d.beacons.length : 0;
+  const line = on ? `406 MHz beacon watch${n ? " – " + n + " heard" : ""}` : (d && d.error ? d.error : "off");
+  return `<div class="rxs-chip ${on ? "on" : "off"}" role="button" tabindex="0" data-go3 title="Third receiver – 406 MHz distress beacons (discone)"><i class="rxs-dot ${on ? "ok" : ""}"></i><div><small>RECEIVER 3</small><b>${esc(name)}</b><span>${esc(line)}</span></div></div>`;
+}
+
 function rxStripRender() {
   const el = rx2$("rxStrip"); if (!el || !S) return;
+  if (document.activeElement && document.activeElement.id === "rxsAnt") return;   // don't close the antenna list while it is open
   let main = "Listening";
   if (S.scan === "scan") main = "Scanning the memory"; else if (S.scan === "search") main = "Searching for signals";
   else if (S.freq) main = `Tuned to ${fmtMHz(S.freq, 4)} MHz ${S.mode || ""}`;
@@ -53,8 +63,15 @@ function rxStripRender() {
   if (run) main = `Recording: ${String(run.name).split(" pass")[0]} until ${run.until}`;
   const st = rx2State(), r = SCH && SCH.satrx;
   const dev2 = r && (r.using || (r.devices && r.devices[0] && r.devices[0].label)) || "";
-  el.innerHTML = `<div class="rxs-chip on"><i class="rxs-dot ok"></i><div><small>RECEIVER 1</small><b>${esc(S.device || "–")}</b><span>${esc(main)}</span></div></div>
-    <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>`;
+  el.innerHTML = `<div class="rxs-chip on"><i class="rxs-dot ok"></i><div><small>RECEIVER 1</small><b>${esc(S.device || "–")}</b><span>${esc(main)}</span></div>
+    <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (loop), B (L-band patch, bias-T), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
+    <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>
+    ${rx3Chip()}
+    <div class="rxs-chip off" title="Plug in another RTL-SDR, give it its own serial (Settings > Receivers) and tell Claude what it is for"><i class="rxs-dot"></i><div><small>RECEIVER 4</small><b>spare</b><span>not fitted</span></div></div>`;
+  const ant = rx2$("rxsAnt");
+  if (ant) { ant.onclick = (e) => e.stopPropagation(); ant.onchange = () => send({ cmd: "device_setting", key: "antenna", value: ant.value }); }
+  const g3 = el.querySelector("[data-go3]");
+  if (g3) g3.onclick = () => { const c = document.getElementById("rx3Card"); if (c) c.open = true; window.showSettings("receivers", "rx3Card"); };
   const go = el.querySelector("[data-go]");
   go.onclick = () => showTab("rx2");
   const b = rx2$("rx2Badge"); if (b) b.hidden = st.k !== "rec" && st.k !== "view";
