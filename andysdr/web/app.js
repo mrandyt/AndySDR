@@ -4102,12 +4102,12 @@ const PROP = { d: null, day: "" };
 function propAsk() { send({ cmd: "prop", days: 7 }); }
 setInterval(() => { if ($("tab-ft8").classList.contains("active")) propAsk(); }, 120000);
 $("propRefresh").onclick = propAsk;
-$("propDay").onchange = () => { PROP.day = $("propDay").value; renderProp(PROP.d); };
+$("propDay").onchange = () => { PROP.day = $("propDay").value; PROP.user = PROP.day !== (PROP.d.days || []).slice(-1)[0]; renderProp(PROP.d); };
 function renderProp(d) {
   if (!d) return; PROP.d = d;
   const days = d.days || [];
   if (!days.length) return;
-  if (!PROP.day || !days.includes(PROP.day)) PROP.day = days[days.length - 1];
+  if (!PROP.user || !PROP.day || !days.includes(PROP.day)) PROP.day = days[days.length - 1];   // follow today unless an older day was picked
   $("propDay").innerHTML = days.slice().reverse().map((x) => `<option ${x === PROP.day ? "selected" : ""}>${x}</option>`).join("");
   const g = d.grid[PROP.day] || {}, hours = [...Array(24).keys()].map((h) => String(h).padStart(2, "0"));
   const used = d.bands.filter((b) => hours.some((h) => g[h] && g[h][b]));
