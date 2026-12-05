@@ -221,6 +221,7 @@ function onHello(h) {
   if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); (h.morse.stations || []).forEach((st) => { MORSE_ST[st.call] = st; }); renderMorseStations(); }
   const st = h.settings || {};
   ISMW.pins = st.ism_pins || {};
+  if ($("setStationsFolder") && document.activeElement !== $("setStationsFolder")) $("setStationsFolder").value = st.stations_folder || "";
   if ($("setAfterJob")) { $("setAfterJob").value = st.after_job || "adsb"; $("setParkFreq").value = ((st.park_freq || 350e6) / 1e6).toFixed(3); }
   custRemote(st.hidden_buttons);
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
@@ -4083,6 +4084,8 @@ $("ft8Cq").onchange = renderFt8;
 if ($("setOpenSched")) $("setOpenSched").onclick = () => showTab("sch");
 if ($("setAfterJob")) {
   $("setAfterJob").onchange = () => send({ cmd: "settings", values: { after_job: $("setAfterJob").value } });
+  $("setStationsFolder").onchange = () => send({ cmd: "settings", values: { stations_folder: $("setStationsFolder").value.trim() } });
+  $("setStationsFolderReset").onclick = () => { $("setStationsFolder").value = ""; send({ cmd: "settings", values: { stations_folder: "" } }); };
   $("setParkFreq").onchange = () => { const v = parseFloat($("setParkFreq").value); if (v > 0) send({ cmd: "settings", values: { park_freq: Math.round(v * 1e6) } }); };
 }
 $("ft8Clear").onclick = () => { FT8.msgs = []; renderFt8(); };

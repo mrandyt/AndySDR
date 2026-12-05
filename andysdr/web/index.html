@@ -1240,6 +1240,11 @@
       <h2 class="set-h">🩺 Updates &amp; system</h2><p class="set-sub">Updates, a health check, shortcuts and help.</p>
       <div class="set-grid">
         <div class="card" data-help="updates" data-find="update version download github release install">
+        <h3>System – where files are saved</h3>
+        <div class="row wrapline"><label class="small">Daily stations spreadsheets go to
+          <input id="setStationsFolder" type="text" style="width:420px" placeholder="Documents\AndySDR stations (default)"></label>
+          <button class="btn sm" id="setStationsFolderReset">Default</button></div>
+        <p class="muted small">Type a folder path, e.g. <span class="mono">D:\Radio\Logs</span> – it is created if missing. Leave empty for Documents\AndySDR stations.</p>
         <h3>Updates</h3>
         <p>AndySDR <b id="updCur" class="mono"></b> <span id="updLine" class="muted small"></span></p>
         <div class="row wrapline">
