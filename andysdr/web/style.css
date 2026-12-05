@@ -1808,3 +1808,6 @@ body.phone .snd-mapbox{height:300px}
 .lockbadge.ok { background: #0d3b1a; color: #3dff6e; border-color: #3dff6e; }
 .rxs-lock { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-weight: 700; font-size: 12px; letter-spacing: .05em; color: #ff6b6b; white-space: nowrap; }
 .rxs-lock.ok { color: #3dff6e; }
+.stdclist { max-height: 420px; overflow: auto; }
+.stdcmsg { border-top: 1px solid var(--line); padding: 6px 0; }
+.stdcmsg pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }

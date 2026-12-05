@@ -169,6 +169,7 @@ function onJSON(m) {
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); break;
+    case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
@@ -5089,4 +5090,12 @@ function decGoHome() {
   const tab = DEC_HOME[now] || "dec";
   const cur = document.querySelector(".tabpage.active");
   if (!cur || cur.id !== "tab-" + tab) showTab(tab);
+}
+
+// ---- Inmarsat-C (STD-C) messages, shown under the AERO / STD-C controls
+const STDC = [];
+function stdcAdd(d) {
+  STDC.unshift(Object.assign({ t: Date.now() / 1000 }, d)); STDC.length = Math.min(STDC.length, 200);
+  $("stdcBox").hidden = false; $("stdcCount").textContent = `– ${STDC.length} this session (all are kept in HISTORY)`;
+  $("stdcList").innerHTML = STDC.map((m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`).join("");
 }
