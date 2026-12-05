@@ -1852,6 +1852,8 @@ class Radio:
         if not flags or not flags.get("bias_t") or getattr(d, "hw", None) not in (2, 4, 7):
             return
         ant = getattr(d, "antenna", "") or "Antenna A"
+        if getattr(self, "freq", 0) < 30e6:
+            return                                   # an HF job uses Antenna A (Hi-Z / loop); the patch isn't wanted there, so bias-T on B is irrelevant
         if ant != "Antenna B":
             self._emit("event", {"level": "warn", "text": f"Bias-T is ON but {ant} is selected - the RSP only powers an antenna or LNA "
                                                           "through Antenna B. Choose Antenna B in Settings › Receivers."})

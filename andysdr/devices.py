@@ -378,7 +378,10 @@ def rtl_lib():
     return _rtl or None
 
 
-def list_rtl_native():
+def list_rtl_native(with_positions=True):
+    """Every RTL-SDR dongle.  Each real dongle also gets a position-locked twin keyed ``rtlpos:<index>`` so a receiver
+    can be tied to a physical USB socket instead of the serial - RTL serials are often blank or duplicated, and when
+    a dongle is plugged straight into the PC (no hub) its enumeration position is stable across restarts."""
     lib = rtl_lib()
     if not lib:
         return []
@@ -390,7 +393,34 @@ def list_rtl_native():
         man, prod, ser = (x.value.decode("latin-1", "replace").strip() for x in (m, p, s))
         name = " ".join(x for x in (man, prod) if x) or (lib.rtlsdr_get_device_name(i) or b"RTL-SDR").decode("latin-1")
         out.append(RtlNativeDevice(i, ser, f"{name} :: {ser}" if ser else name))
+        if with_positions:
+            out.append(pos_device(i, ser, name))
     return out
+
+
+def pos_device(index, serial="", name="RTL-SDR"):
+    lbl = f"USB position #{index + 1} – {name}" + (f" ({serial})" if serial else " (no serial)")
+    d = RtlNativeDevice(index, serial, lbl, by_pos=True)
+    return d
+
+
+def open_rtl(key):
+    """Build a fresh RTL device for a stored key: ``rtlpos:<i>`` (position-locked) or ``rtlsdr:<serial|index>``."""
+    if not key:
+        return None
+    if key.startswith("rtlpos:"):
+        try:
+            i = int(key.split(":", 1)[1])
+        except ValueError:
+            return None
+        for d in list_rtl_native(with_positions=False):
+            if d.index == i:
+                return pos_device(i, d.serial, d.label.split(" :: ")[0])
+        return pos_device(i)
+    for d in list_rtl_native(with_positions=False):
+        if d.key == key:
+            return d
+    return None
 
 
 class RtlNativeDevice(BaseDevice):
@@ -398,9 +428,10 @@ class RtlNativeDevice(BaseDevice):
     RATES = [250000, 960000, 1200000, 1440000, 1920000, 2400000, 2880000]
     TUNERS = {1: "E4000", 2: "FC0012", 3: "FC0013", 4: "FC2580", 5: "R820T/R860", 6: "R828D"}
 
-    def __init__(self, index, serial, label):
-        super().__init__(f"rtlsdr:{serial or index}", label)
+    def __init__(self, index, serial, label, by_pos=False):
+        super().__init__(f"rtlpos:{index}" if by_pos else f"rtlsdr:{serial or index}", label)
         self.index, self.serial = index, serial
+        self.by_pos = by_pos
         self.dev = None
         self.ppm = 0
         self.direct = 0
@@ -409,6 +440,8 @@ class RtlNativeDevice(BaseDevice):
         self._buf = None
 
     def _find_index(self):
+        if self.by_pos:
+            return self.index                        # locked to a USB position: use it as-is, ignore the serial
         # USB order can change between plug-ins - find our dongle again by serial
         lib = rtl_lib()
         import ctypes

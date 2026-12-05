@@ -156,11 +156,14 @@ class SatRx:
         return found
 
     def candidates(self, force=False):
-        """RTL-SDR dongles the main radio is not using."""
+        """RTL-SDR dongles the main radio is not using (each dongle appears once by serial and once by USB position)."""
         mine = self._main_key()
         rx3 = getattr(self.radio, "rx3", None)
         third = rx3.key() if rx3 is not None else None
-        return [d for d in self._enumerate(force) if d.key != mine and d.key != third]
+        found = self._enumerate(force)
+        taken = {mine, third}
+        tidx = {getattr(d, "index", None) for d in found if d.key in taken} - {None}      # also hide the other twin of a dongle already in use
+        return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
 
     def choose(self):
         want = self.cfg()["device"]
