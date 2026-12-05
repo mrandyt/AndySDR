@@ -1811,3 +1811,11 @@ body.phone .snd-mapbox{height:300px}
 .stdclist { max-height: 420px; overflow: auto; }
 .stdcmsg { border-top: 1px solid var(--line); padding: 6px 0; }
 .stdcmsg pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+.metchart { display: flex; align-items: flex-end; gap: 2px; height: 70px; margin: 4px 0; border-bottom: 1px solid var(--line); }
+.metchart div { flex: 1; background: #3aa3ff; min-height: 1px; border-radius: 2px 2px 0 0; }
+.metaxis { display: flex; justify-content: space-between; font-size: 11px; opacity: .7; }
+.bmap { position: relative; width: 768px; max-width: 100%; height: 400px; overflow: hidden; border-radius: 8px; margin: 4px 0; }
+.bmap img { position: absolute; width: 256px; height: 256px; }
+.bmap .bdot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #3aa3ff; border: 2px solid #fff; }
+.bmap .bdot.real { background: #ff3b3b; }
+.bmap .bdot.new { width: 14px; height: 14px; margin: -7px 0 0 -7px; }

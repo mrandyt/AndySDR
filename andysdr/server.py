@@ -781,6 +781,7 @@ class Server:
                 r.record(bool(m["on"]))
             elif cmd == "decoder":
                 r.set_decoder(m.get("id", ""), m.get("sub", "auto"))
+                r.remember_run(m.get("id", ""), m.get("sub", "auto"))
             elif cmd == "hotspot_net":
                 # The hotspot network picker: FreeDMR runs the dongle from AndySDR (BlueDV is closed first);
                 # BrandMeister / Fusion / D-Star go through BlueDV (AndySDR lets go of the dongle and opens BlueDV).

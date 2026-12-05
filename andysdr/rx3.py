@@ -359,9 +359,15 @@ class Rx3:
         c = self.cfg()
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
-                    pings=self.pings, sonde_frames=self.sonde_frames,
+                    pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])
+
+    def _hours(self):
+        try:
+            return self.radio.meteors.hourly(24)
+        except Exception:                                # noqa: BLE001
+            return []
 
     def _push(self):
         try:

@@ -296,6 +296,7 @@ class Radio:
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) watching 406 MHz distress beacons
         threading.Timer(8.0, lambda: self.rx3.restart()).start()
+        threading.Timer(20.0, lambda: self.resume_run()).start()
         self.biasmon = BiasMonitor()
         self._bias_emit = 0.0
         from .meshlink import MeshLink
@@ -407,10 +408,21 @@ class Radio:
         if not self.dev_list:
             self.refresh_devices()
         dev = next((d for d in self.dev_list if d.key == key), None)
+        self._dev_missing = None
         if dev is None:
-            real = [d for d in self.dev_list if d.kind != "sim"]
-            # saved receiver not found (e.g. listed under a new name) - use the first real one
-            dev = real[0] if (real and key != "sim") else self.dev_list[-1]
+            # saved receiver not found.  Never take a dongle the 2nd / 3rd receiver is set to use; an SDRplay that has
+            # gone (another program holds it, its service hung) is waited for on the simulator, not swapped for a dongle
+            spare = {self.s.get("satrx_device"), self.s.get("rx3_device")}
+            real = [d for d in self.dev_list if d.kind != "sim" and d.key not in spare]
+            if str(key).startswith("sdrplay") or not real or key == "sim":
+                dev = self.dev_list[-1]
+            else:
+                dev = real[0]
+            if key != "sim":
+                self._dev_missing = key
+                self._health_alert("Main receiver missing",
+                                   f"{key} was not found (unplugged, or another program such as SDRconnect / SDR# is "
+                                   "using it). AndySDR keeps looking and switches back by itself when it is free.")
         self._fix_saved_freq(dev)
         try:
             # pick a sample rate the DSP chain divides evenly
@@ -435,7 +447,8 @@ class Radio:
                     log.exception("restore receiver switch %s", k)
             self.dev = dev
             self._bias_check()
-            self.s["device"] = dev.key
+            if not getattr(self, "_dev_missing", None):
+                self.s["device"] = dev.key
             self._emit("event", {"level": "info", "text": f"Receiver: {dev.label} @ {sr / 1e6:.2f} MS/s"})
         except Exception as e:
             log.exception("open device")
@@ -541,6 +554,26 @@ class Radio:
         if now - self._health_t < 10:
             return
         self._health_t = now
+        miss = getattr(self, "_dev_missing", None)
+        if miss and now - getattr(self, "_miss_t", 0) > 30 and self.job is None:
+            self._miss_t = now
+            try:
+                if any(d.key == miss for d in devices.list_devices(self.s.get("rtl_tcp_servers", []))):
+                    log.info("main receiver %s is back - switching to it", miss)
+                    self.refresh_devices()
+                    self._open_device(miss)
+                    if not getattr(self, "_dev_missing", None):
+                        self._emit("event", {"level": "info", "text": f"Main receiver is back: {self.dev.label}"})
+                        self.call(self.resume_run)
+            except Exception:                              # noqa: BLE001
+                log.exception("looking for the main receiver")
+        r3 = getattr(self, "rx3", None)
+        if r3 is not None and r3.cfg()["enabled"] and not r3.run and now - getattr(self, "_rx3_t", now - 50) > 60:
+            self._rx3_t = now                             # Receiver 3 stopped or its dongle went: try again each minute
+            threading.Thread(target=r3.restart, name="rx3-retry", daemon=True).start()
+            if r3.error and now - getattr(self, "_rx3_alert", 0) > 3600:
+                self._rx3_alert = now
+                self._health_alert("Receiver 3 not running", r3.error + " – AndySDR tries again every minute.")
         dev = self.dev
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))
@@ -1769,6 +1802,32 @@ class Radio:
         if ant != "Antenna B":
             self._emit("event", {"level": "warn", "text": f"Bias-T is ON but {ant} is selected - the RSP only powers an antenna or LNA "
                                                           "through Antenna B. Choose Antenna B in Settings › Receivers."})
+
+    RESUME = ("aero",)          # long-running listening you start yourself and want back after a restart / update
+
+    def remember_run(self, dec_id, sub):
+        """You started or stopped a decoder by hand: keep (or forget) it so it starts again after a restart."""
+        try:
+            if dec_id in self.RESUME:
+                self.s["resume_run"] = {"decoder": dec_id, "sub": sub, "freq": int(self.freq), "mode": self.mode,
+                                        "antenna": self.s.get("antenna")}
+            else:
+                self.s["resume_run"] = None
+            self.s.save()
+        except Exception:
+            swallowed(log, "engine:remember_run")
+
+    def resume_run(self):
+        """At start-up: put back the long-running decoder that was running when AndySDR closed (e.g. STD-C)."""
+        r = self.s.get("resume_run")
+        if not r or self.job is not None or self.decoders.active:
+            return
+        log.info("resuming %s on %.4f MHz after a restart", r["decoder"], r["freq"] / 1e6)
+        if r.get("antenna"):
+            self.device_setting("antenna", r["antenna"])
+        self.set_frequency(int(r["freq"]), r.get("mode"))
+        self.set_decoder(r["decoder"], r.get("sub") or "auto")
+        self._emit("event", {"level": "info", "text": f"Started again after the restart: {r['decoder'].upper()} ({r.get('sub')}) on {r['freq'] / 1e6:.3f} MHz"})
 
     def set_decoder(self, dec_id, sub="auto"):
         def do():

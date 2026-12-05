@@ -90,6 +90,16 @@ class MeteorCounter:
                 "today": sum(1 for t in self.times if t >= midnight),
                 "last": self.last}
 
+    def hourly(self, hours=24):
+        """Pings in each of the last `hours` clock hours, oldest first: [(hour start epoch, count), ...]."""
+        now = self.clock()
+        top = int(now // 3600) * 3600
+        out = []
+        for k in range(hours - 1, -1, -1):
+            h0 = top - k * 3600
+            out.append((h0, sum(1 for t in self.times if h0 <= t < h0 + 3600)))
+        return out
+
     def _save(self, p):
         if not self.folder:
             return

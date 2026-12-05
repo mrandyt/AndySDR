@@ -5065,6 +5065,9 @@ function renderRx3(d) {
   if (document.activeElement !== $("rx3Gain")) $("rx3Gain").value = d.gain;
   $("rx3Sondes").checked = d.sondes !== false; $("rx3Showers").checked = d.showers !== false;
   $("rx3Stat").textContent = d.running ? `Now: ${d.doing}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB · meteor pings ${d.pings || 0} · balloon frames ${d.sonde_frames || 0}` : (d.error ? "Not running: " + d.error : "Off");
+  const mh = d.meteor_hours || [], mx = Math.max(1, ...mh.map((h) => h[1]));
+  $("rx3Met").innerHTML = mh.some((h) => h[1]) ? `<div class="small"><b>Meteor pings per hour</b> (last 24 h)</div><div class="metchart">${mh.map((h) => `<div title="${new Date(h[0] * 1000).getHours()}:00 – ${h[1]} pings" style="height:${Math.round(100 * h[1] / mx)}%"></div>`).join("")}</div><div class="metaxis"><span>${new Date(mh[0][0] * 1000).getHours()}:00</span><span>now</span></div>` : "";
+  rx3Map(d.beacons || []);
   $("rx3List").innerHTML = (d.beacons || []).length ? "<table class='tbl'><tr><th>Time</th><th>Kind</th><th>Type</th><th>Country</th><th>ID</th><th>Position</th><th>Check</th></tr>" +
     d.beacons.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString()}</td><td>${b.selftest ? "self-test" : "<b>DISTRESS</b>"}</td><td>${esc(b.type)}</td><td>${esc(b.country)}</td><td>${b.hex}</td><td>${b.lat != null ? b.lat.toFixed(2) + ", " + b.lon.toFixed(2) : "–"}</td><td>${b.ok1 ? "OK" : "bad"}</td></tr>`).join("") + "</table>" : "<span class='muted'>No beacons heard yet (self-tests happen now and then; real ones are rare).</span>";
 }
@@ -5098,4 +5101,21 @@ function stdcAdd(d) {
   STDC.unshift(Object.assign({ t: Date.now() / 1000 }, d)); STDC.length = Math.min(STDC.length, 200);
   $("stdcBox").hidden = false; $("stdcCount").textContent = `– ${STDC.length} this session (all are kept in HISTORY)`;
   $("stdcList").innerHTML = STDC.map((m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`).join("");
+}
+
+// ---- 406 MHz beacons that sent a position: a small map (one 3x3 block of map tiles round the newest one)
+function rx3Map(bs) {
+  const el = $("rx3MapBox"); if (!el) return;
+  const pts = bs.filter((b) => b.lat != null && b.lon != null);
+  if (!pts.length) { el.innerHTML = ""; return; }
+  const z = 5, n = 2 ** z, T = 256;
+  const xy = (lat, lon) => [(lon + 180) / 360 * n * T, (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n * T];
+  const [cx, cy] = xy(pts[0].lat, pts[0].lon), tx = Math.floor(cx / T) - 1, ty = Math.floor(cy / T) - 1;
+  let h = "";
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const x = ((tx + i) % n + n) % n, y = ty + j;
+    if (y >= 0 && y < n) h += `<img src="https://tile.openstreetmap.org/${z}/${x}/${y}.png" style="left:${i * T}px;top:${j * T}px" alt="">`;
+  }
+  pts.forEach((b, k) => { const [px, py] = xy(b.lat, b.lon); h += `<i class="bdot ${b.selftest ? "" : "real"} ${k ? "" : "new"}" style="left:${px - tx * T}px;top:${py - ty * T}px" title="${esc(b.type)} ${esc(b.country)} ${b.hex}${b.selftest ? " (self-test)" : ""}"></i>`; });
+  el.innerHTML = `<div class="small"><b>Beacon positions</b> (rough, ±15 km) – © OpenStreetMap contributors</div><div class="bmap">${h}</div>`;
 }
