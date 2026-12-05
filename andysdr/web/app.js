@@ -1333,6 +1333,7 @@ fillBands("amateur");
 
 /* ======================================================= tabs */
 function tabEffects(name) {
+  if (name === "morse") { const b = $("morseBox"), h = $("morseHome"); if (b && h && b.parentNode !== h) h.appendChild(b); if (b) { b.classList.add("intab"); b.hidden = false; } if (typeof renderMorse === "function") renderMorse(); }
   if (name === "img") send({ cmd: "images" });
   if (name === "rec") { send({ cmd: "recordings" }); send({ cmd: "tm_list" }); }
   if (name === "hist") histGo();
@@ -1434,7 +1435,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, balloon hunts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "morse", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
@@ -4899,6 +4900,7 @@ function renderMorseStations() {
 }
 $("mStations").onclick = (e) => { const d = e.target.closest(".morse-st"); if (d && +d.dataset.f) send({ cmd: "tune", freq: +d.dataset.f, mode: "CW" }); };
 const morseOpen = (start) => {
+  showTab("morse");
   $("morseBox").hidden = false;
   if (start) morseStart();
   renderMorse();
@@ -5078,7 +5080,7 @@ $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);
 
 // ---- starting a decoder yourself opens the window where its output appears
-const DEC_HOME = { aero: "acars", acars: "acars", vdl2: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
   pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);
@@ -5089,7 +5091,6 @@ function decGoHome() {
   if (now === decLast) return;
   decLast = now;
   if (!now || S.job || Date.now() - userTouch > 6000) return;   // a job or auto-ID started it: don't pull you away
-  if (now === "morse" && typeof morseOpen === "function") { morseOpen(false); return; }
   const tab = DEC_HOME[now] || "dec";
   const cur = document.querySelector(".tabpage.active");
   if (!cur || cur.id !== "tab-" + tab) showTab(tab);

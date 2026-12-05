@@ -1819,3 +1819,5 @@ body.phone .snd-mapbox{height:300px}
 .bmap .bdot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #3aa3ff; border: 2px solid #fff; }
 .bmap .bdot.real { background: #ff3b3b; }
 .bmap .bdot.new { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.morse-box.intab { position: static; width: auto; max-width: none; z-index: auto; box-shadow: none; margin: 8px 0; }
+.morse-box.intab #mClose { display: none; }
