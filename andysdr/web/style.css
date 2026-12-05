@@ -1806,3 +1806,5 @@ body.phone .snd-mapbox{height:300px}
 .led.lockled { width: 14px; height: 14px; }
 .lockbadge { font-weight: 700; font-size: 12px; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; background: #3b0d0d; color: #ff6b6b; border: 1px solid #ff3b3b; }
 .lockbadge.ok { background: #0d3b1a; color: #3dff6e; border-color: #3dff6e; }
+.rxs-lock { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-weight: 700; font-size: 12px; letter-spacing: .05em; color: #ff6b6b; white-space: nowrap; }
+.rxs-lock.ok { color: #3dff6e; }
