@@ -119,6 +119,21 @@ def convert_stdc(js):
             "t": js.get("timestamp")}
 
 
+LOG_LOCK = re.compile(r"(?:Viterbi BER : ([0-9.]+)%, )?Lock : (SYNCED|NOSYNC|SYNCING)")
+LOG_SNR = re.compile(r"SNR : (-?[0-9.]+)dB")
+
+
+def lock_value(v):
+    """SatDump's lock_state: the text SYNCED, a bool, or 0/1/2 (NOSYNC / SYNCING / SYNCED)."""
+    if isinstance(v, str):
+        return v.upper() == "SYNCED"
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v >= 2
+    return False
+
+
 def parse_stats(js):
     """SatDump's /api statistics (a dict per module) -> {lock, ber, corr, snr, peak_snr, carrier_hz} for the keys present."""
     out = {}
@@ -128,7 +143,7 @@ def parse_stats(js):
         if not isinstance(v, dict):
             continue
         if "lock_state" in v:
-            out["lock"] = v.get("lock_state") == "SYNCED"
+            out["lock"] = lock_value(v.get("lock_state"))
             if isinstance(v.get("viterbi_ber"), (int, float)):
                 out["ber"] = float(v["viterbi_ber"])
             if isinstance(v.get("correlator_corr"), (int, float)):
@@ -316,6 +331,15 @@ class AeroRunner:
                     continue
                 if "Packet :" in line:
                     continue
+                m_lk = LOG_LOCK.search(line)              # some decoders (STD-C) only say their lock in the log
+                if m_lk:
+                    with self._lock:
+                        self.log_lock = (time.time(), m_lk.group(2) == "SYNCED",
+                                         float(m_lk.group(1)) / 100 if m_lk.group(1) else None)
+                m_sn = LOG_SNR.search(line)
+                if m_sn:
+                    with self._lock:
+                        self.log_snr = (time.time(), float(m_sn.group(1)))
                 self.on_log(line)
         except (OSError, ValueError):
             pass
@@ -394,6 +418,12 @@ class AeroRunner:
         self._scan_files()
         self._measure_offset()
         now = time.time()
+        ll = getattr(self, "log_lock", None)
+        if ll and now - ll[0] < 90 and "lock" not in self.stats:      # the decoder only reports its lock in its log
+            self.stats = dict(self.stats, lock=ll[1], **({"ber": ll[2]} if ll[2] is not None else {}))
+        ls = getattr(self, "log_snr", None)
+        if ls and now - ls[0] < 30 and "snr" not in self.stats:
+            self.stats = dict(self.stats, snr=ls[1])
         locked = bool(self.stats.get("lock"))
         if locked:
             self.t_lock = now
