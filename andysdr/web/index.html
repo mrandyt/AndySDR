@@ -268,6 +268,7 @@
     <button class="tab" data-tab="ism">SENSORS <span class="tab-badge" id="ismBadge" hidden>0</span></button>
     <button class="tab" data-tab="ft8">FT8 / WSPR <span class="tab-badge" id="ft8Badge" hidden>0</span></button>
     <button class="tab" data-tab="morse">MORSE</button>
+    <button class="tab" data-tab="rx3r">DISCONE RADIO</button>
     <button class="tab" data-tab="mesh">MESHCORE <span class="tab-badge" id="meshBadge" hidden></span></button>
     <button class="tab" data-tab="img">WEATHER IMAGES</button>
     <button class="tab" data-tab="rec">RECORDINGS</button>
@@ -405,6 +406,28 @@
 
 
   <!-- MESHCORE -->
+  <div class="tabpage" id="tab-rx3r">
+    <h3 style="margin:4px 0">Receiver 3 – discone radio</h3>
+    <div id="rx3rState" class="muted" style="margin-bottom:6px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <button class="btn" id="rx3Manual">▶ Take over (manual radio)</button>
+      <button class="btn" id="rx3Listen" disabled>🔊 Listen</button>
+    </div>
+    <div id="rx3rPanel" style="opacity:.5">
+      <canvas id="rx3sp" width="900" height="120" style="width:100%;height:120px;background:#07090b;border-radius:6px 6px 0 0;cursor:crosshair"></canvas>
+      <canvas id="rx3wf" width="900" height="180" style="width:100%;height:180px;background:#000;border-radius:0 0 6px 6px;cursor:crosshair"></canvas>
+      <div id="rx3info" class="muted small" style="margin:4px 0"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <label>Freq <input type="number" id="rx3Freq" step="0.0001" style="width:110px"> MHz</label>
+        <button class="btn sm" id="rx3Dn">−</button><button class="btn sm" id="rx3Up">+</button>
+        <label>step <select id="rx3Step"><option value="1000">1k</option><option value="5000">5k</option><option value="12500" selected>12.5k</option><option value="25000">25k</option><option value="100000">100k</option></select></label>
+        <label>Mode <select id="rx3Mode"><option>WFM</option><option>NFM</option><option>AM</option><option>USB</option><option>LSB</option><option>CW</option></select></label>
+        <label>Gain <input type="number" id="rx3GainM" min="0" max="50" placeholder="auto" style="width:70px"></label>
+        <label>Squelch <input type="range" id="rx3Sq" min="-120" max="0" value="-60"></label>
+      </div>
+      <p class="muted small">Click the waterfall to tune. Taking over pauses the 406 beacon watch; it resumes when you press Back to 406 watch.</p>
+    </div>
+  </div>
   <div class="tabpage" id="tab-morse"><div id="morseHome"></div></div>
   <div class="tabpage" id="tab-mesh">
     <div class="card sat-card" id="msdrCard" data-help="meshsdr">
@@ -1443,6 +1466,7 @@
 <script src="bandplan.js"></script>
 <script src="app.js"></script>
 <script src="rx2.js"></script>
+<script src="rx3radio.js"></script>
 <script src="settings.js"></script>
 <script src="phone.js"></script>
 </body>

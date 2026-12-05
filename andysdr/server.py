@@ -246,6 +246,15 @@ class Server:
             for c in self.clients:
                 if c.audio:
                     c.push(frame)
+        elif kind == "spectrum3":
+            hdr = struct.pack("<Bddd", 4, payload["center"], payload["fs"], payload["freq"])
+            frame = _ws_frame(hdr + payload["data"], 2)
+            for c in self.clients:
+                c.push(frame, droppable=True)
+        elif kind == "audio3":
+            frame = _ws_frame(b"\x05" + payload, 2)
+            for c in self.clients:
+                c.push(frame)
         else:
             if kind == "state":
                 payload = dict(payload, listeners=len(self.clients))

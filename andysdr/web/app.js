@@ -88,6 +88,8 @@ function connect() {
     if (t === 1) onSpectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
     else if (t === 2) player.push(new Int16Array(ev.data.slice(1)));
     else if (t === 3 && typeof rx2OnSpec === "function") rx2OnSpec(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
+    else if (t === 4 && window.rx3Spectrum) rx3Spectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
+    else if (t === 5 && window.rx3Audio) rx3Audio(ev.data.slice(1));
   };
 }
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -168,7 +170,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
@@ -1333,6 +1335,7 @@ fillBands("amateur");
 
 /* ======================================================= tabs */
 function tabEffects(name) {
+  if (name === "rx3r") { try { send({ cmd: "rx3_status" }); } catch (e) {} }
   if (name === "morse") { const b = $("morseBox"), h = $("morseHome"); if (b && h && b.parentNode !== h) h.appendChild(b); if (b) { b.classList.add("intab"); b.hidden = false; } if (typeof renderMorse === "function") renderMorse(); }
   if (name === "img") send({ cmd: "images" });
   if (name === "rec") { send({ cmd: "recordings" }); send({ cmd: "tm_list" }); }
@@ -1435,7 +1438,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, balloon hunts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "morse", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "morse", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
