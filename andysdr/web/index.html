@@ -1001,11 +1001,14 @@
           <div id="rtlSerList">Press ⟳ to list the dongles.</div>
           <button class="btn sm" id="rtlSerFind">⟳ List dongles</button>
         </details>
-        <details class="small" id="rx3Card" style="margin-top:8px"><summary><b>Third receiver – 406 MHz distress beacons</b> (spare dongle on the discone)</summary>
+        <details class="small" id="rx3Card" style="margin-top:8px"><summary><b>Third receiver – discone</b> (406 MHz beacons, weather balloons, meteor showers)</summary>
           <p class="muted">A spare RTL-SDR (your second Nooelec on the discone) listens to 406.020–406.045 MHz all the time and decodes COSPAS-SARSAT beacons (EPIRB / ELT / PLB): ID, country, type, self-test or real, and a rough position when sent. Give it its own serial first (box above). You may receive these but must not pass on what you hear; for a real distress call 999 and ask for the Coastguard.</p>
           <label><input type="checkbox" id="rx3On"> On</label>
           <select id="rx3Dev"></select> Gain <input type="number" id="rx3Gain" min="0" max="50" step="1" style="width:60px"> dB
-          <button class="btn sm" id="rx3Find">⟳</button>
+          <button class="btn sm" id="rx3Find">⟳</button><br>
+          <label><input type="checkbox" id="rx3Sondes"> Weather balloons every night 22:45–01:45 UTC (Watnall / Herstmonceux launches)</label><br>
+          <label><input type="checkbox" id="rx3Showers"> Meteor shower peaks: GRAVES radar pings on 143.049 MHz (Geminids, Ursids, Quadrantids …)</label>
+          <p class="muted">The rest of the time it watches 406 MHz. It switches by itself; the RSP2 is not interrupted.</p>
           <div id="rx3Stat" class="muted"></div>
           <div id="rx3List"></div>
         </details>

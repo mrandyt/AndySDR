@@ -1,0 +1,46 @@
+"""Receiver 3: picks the right job by time, and counts a GRAVES ping fed through its own tuning chain."""
+import calendar, os, sys, time, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import numpy as np
+from andysdr import rx3, meteorscatter
+
+ts = lambda s: calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M"))
+S = {}
+assert rx3.wanted_mode(S, ts("2026-12-05 15:00")) == "406"
+assert rx3.wanted_mode(S, ts("2026-12-05 23:30")) == "sonde"
+assert rx3.wanted_mode(S, ts("2026-12-13 22:00")) == "meteor"          # Geminids peak night
+assert rx3.wanted_mode(S, ts("2026-12-14 03:00")) == "meteor"          # still running after midnight
+assert rx3.wanted_mode({"rx3_showers": False}, ts("2026-12-13 23:00")) == "sonde"
+assert rx3.wanted_mode({"rx3_sondes": False}, ts("2026-12-05 23:30")) == "406"
+
+class Dev:
+    key, label = "rtlsdr:x", "fake"
+    def __init__(self): self.center = 0; self.n = 0
+    def set_sample_rate(self, r): pass
+    def set_center(self, f): self.center = f
+    def open(self): pass
+    def close(self): pass
+    def set_gain(self, g): pass
+    def read(self, n):
+        t = (np.arange(n) + self.n) / rx3.FS; self.n += n
+        x = 0.01 * (np.random.randn(n) + 1j * np.random.randn(n))
+        sec = self.n / rx3.FS
+        if 3.0 < sec < 3.6:                                       # a 0.6 s ping 1 kHz above the dial
+            x += 0.5 * np.exp(2j * np.pi * (rx3.GRAVES + 1000 - self.center) * t)
+        if sec > 6: time.sleep(0.01)
+        return x.astype(np.complex64)
+
+class Radio:
+    def __init__(self):
+        self.s = {"rx3_enabled": True, "rx3_device": "rtlsdr:x"}
+        self.meteors = meteorscatter.MeteorCounter(tempfile.mkdtemp())
+        self.ev = []
+    def _emit(self, k, p): self.ev.append((k, p))
+
+rx3.wanted_mode = lambda s, now=None: "meteor"
+r = Radio(); x = rx3.Rx3(r); x.candidates = lambda force=False: [Dev()]
+x.restart(); time.sleep(8); x.stop()
+pings = [p for k, p in r.ev if k == "meteor"]
+print("pings", pings)
+assert pings, "the ping was not counted"
+print("rx3 OK")

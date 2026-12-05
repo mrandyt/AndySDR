@@ -1,10 +1,13 @@
-"""Third receiver: a spare RTL-SDR dongle (Andy's second Nooelec, on the discone) that sits on 406 MHz all the time
-and decodes COSPAS-SARSAT distress beacons, while the RSP2 and the 137 MHz Nooelec do their own jobs.
+"""Third receiver: a spare RTL-SDR dongle (Andy's second Nooelec, on the discone).  It looks after the VHF/UHF jobs the
+RSP2 can no longer do (the RSP2 has only the HF loop and the L-band patch), choosing by itself what to do:
 
-Settings: rx3_enabled, rx3_device (the dongle's key, e.g. rtlsdr:00000002), rx3_gain (dB).
-The dongle must have a serial of its own (Settings > Receivers > change serial), or it cannot be told apart from the
-137 MHz Nooelec.
+  * meteor-shower peaks (the dates in showers.py, 21:30 for about 7 hours): GRAVES radar pings on 143.049 MHz USB
+  * every night 22:45-01:45 UTC (Watnall / Herstmonceux balloon launches about 23:15): weather balloons 400-406 MHz
+  * the rest of the time: COSPAS-SARSAT 406 MHz distress beacons
+
+Settings: rx3_enabled, rx3_device (e.g. rtlsdr:00000001), rx3_gain (dB), rx3_sondes, rx3_showers (both default on).
 """
+import datetime as dt
 import logging
 import threading
 import time
@@ -12,14 +15,46 @@ import time
 import numpy as np
 from scipy import signal as sps
 
-from . import beacon406, devices
+from . import beacon406, devices, showers
+from .radiosonde import RadiosondeDecoder
 
 log = logging.getLogger("andysdr.rx3")
 
 FS = 960000
 DECIM = 20                            # 960k -> 48k
-SHIFT = 150000                        # tune 150 kHz away so the dongle's DC spike is out of the beacon band
+SHIFT = 150000                        # tune 150 kHz away so the dongle's DC spike is clear of the signal
 BLOCK = FS // 10
+GRAVES = 143049000
+SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
+SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
+NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz", "meteor": "meteor pings (GRAVES 143.049 MHz)"}
+
+
+def shower_now(now=None):
+    """The meteor-shower peak running at this moment (UTC), or None."""
+    t = dt.datetime.utcfromtimestamp(now or time.time())
+    for j in showers.upcoming(t.date() - dt.timedelta(days=2)):
+        try:
+            h, m = (int(x) for x in j["start"].split(":"))
+            start = dt.datetime.fromisoformat(j["date"]).replace(hour=h, minute=m)
+        except (ValueError, KeyError):
+            continue
+        if start <= t < start + dt.timedelta(minutes=int(j.get("duration", 0))):
+            return j
+    return None
+
+
+def wanted_mode(s, now=None):
+    """What the third receiver should be doing at this moment (UTC)."""
+    now = now or time.time()
+    if s.get("rx3_showers", True) and shower_now(now):
+        return "meteor"
+    if s.get("rx3_sondes", True):
+        t = time.gmtime(now)
+        mins = t.tm_hour * 60 + t.tm_min
+        if mins >= 22 * 60 + 45 or mins < 1 * 60 + 45:
+            return "sonde"
+    return "406"
 
 
 class Rx3:
@@ -31,7 +66,15 @@ class Rx3:
         self.run = False
         self.error = ""
         self.level = None
+        self.mode = None
+        self.detail = ""
+        self.discard = 0
+        self.target = 0
+        self.scan = None
+        self.sdec = None
         self.beacons = []                    # newest first
+        self.sonde_frames = 0
+        self.pings = 0
         self._found = ([], 0.0)
         self.dec = beacon406.Beacon406Decoder(on_beacon=self._beacon, on_log=self._log)
 
@@ -39,7 +82,8 @@ class Rx3:
     def cfg(self):
         s = self.s
         return {"enabled": bool(s.get("rx3_enabled", False)), "device": str(s.get("rx3_device", "") or ""),
-                "gain": float(s.get("rx3_gain", 40.0))}
+                "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", True)),
+                "showers": bool(s.get("rx3_showers", True))}
 
     def configure(self, **kw):
         if "enabled" in kw:
@@ -48,6 +92,9 @@ class Rx3:
             self.s["rx3_device"] = str(kw["device"] or "")
         if "gain" in kw:
             self.s["rx3_gain"] = max(0.0, min(50.0, float(kw["gain"])))
+        for k in ("sondes", "showers"):
+            if k in kw:
+                self.s["rx3_" + k] = bool(kw[k])
         self.s.save()
         self.restart()
 
@@ -101,6 +148,12 @@ class Rx3:
 
     shutdown = stop
 
+    def _tune(self, f):
+        """Put frequency f at 0 Hz of the 48k output (the dongle sits SHIFT above it)."""
+        self.target = int(f)
+        self.dev.set_center(self.target + SHIFT)
+        self.discard = 3
+
     def _loop(self):
         dev = self.dev
         try:
@@ -109,18 +162,29 @@ class Rx3:
             dev.open()
             dev.set_gain(self.cfg()["gain"])
             self.error = ""
-            self._log(f"406 MHz beacon watch on {dev.label}")
         except Exception as e:                           # noqa: BLE001
             self.error = f"could not open the dongle: {e}"
             self.run = False
             self._push()
             return
-        taps = sps.firwin(161, 18000, fs=FS).astype(np.float32)
-        zi = np.zeros(len(taps) - 1, np.complex64)
+        self.mode = None
+        taps = {bw: sps.firwin(161, bw, fs=FS).astype(np.complex64) for bw in (8000, 18000)}
+        bw = 18000
+        zi = np.zeros(160, np.complex64)
         n0 = 0
-        last_push = 0.0
+        last_push = last_mode = 0.0
         quiet = time.time()
         while self.run:
+            now = time.time()
+            if now - last_mode > 30:
+                last_mode = now
+                m = wanted_mode(self.s, now)
+                if m != self.mode:
+                    self._begin(m)
+                    bw = 18000 if m == "406" else 8000
+                    zi = np.zeros(160, np.complex64)
+            if self.mode == "sonde":
+                self._sonde_step(now)
             try:
                 x = dev.read(BLOCK)
             except Exception as e:                       # noqa: BLE001
@@ -133,14 +197,20 @@ class Rx3:
                 time.sleep(0.05)
                 continue
             quiet = time.time()
+            if self.discard > 0:
+                self.discard -= 1
+                continue
+            self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+            if self.mode == "sonde" and self.scan is not None:
+                self._sonde_spectrum(x)
+                continue
             t = (np.arange(len(x)) + n0 % FS) / FS          # 150 kHz is whole cycles per second
             n0 += len(x)
             y = x * np.exp(2j * np.pi * SHIFT * t).astype(np.complex64)
-            y, zi = sps.lfilter(taps, 1.0, y, zi=zi)
-            y = y[(DECIM - (n0 - len(x)) % DECIM) % DECIM::DECIM]
-            self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+            y, zi = sps.lfilter(taps[bw], 1.0, y, zi=zi)
+            y = y[(DECIM - (n0 - len(x)) % DECIM) % DECIM::DECIM].astype(np.complex64)
             try:
-                self.dec.process(y.astype(np.complex64))
+                self._feed(y)
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 decode")
             if time.time() - last_push > 5:
@@ -152,6 +222,119 @@ class Rx3:
             pass
         self.run = False
         self._push()
+
+    # ---------------------------------------------------------------- the three jobs
+    def _begin(self, m):
+        self.mode = m
+        self.scan = None
+        if m == "406":
+            self._tune(beacon406.CENTRE)
+            self.detail = "406.020-406.045 MHz"
+        elif m == "meteor":
+            self._tune(GRAVES)
+            self.usb = sps.firwin(201, 1500, fs=48000) * np.exp(2j * np.pi * 1500 * np.arange(201) / 48000)
+            self.usb_zi = np.zeros(200, np.complex128)
+            try:
+                self.radio.meteors.reset_audio()
+            except Exception:                            # noqa: BLE001
+                pass
+            j = shower_now()
+            self.detail = "143.049 MHz USB" + (f" – {j['name'].split(':')[1].split('(')[0].strip()}" if j else "")
+        else:
+            self.sdec = None
+            self.cands = []
+            self.try_t = 0.0
+            self._sonde_scan_start()
+        self._log(f"Receiver 3: {NAMES[m]}")
+        self._push()
+
+    def _feed(self, y):
+        if self.mode == "406":
+            self.dec.process(y)
+        elif self.mode == "meteor":
+            a, self.usb_zi = sps.lfilter(self.usb, 1.0, y, zi=self.usb_zi)
+            audio = np.real(a).astype(np.float32)
+            for p in self.radio.meteors.feed(audio * 20.0, GRAVES):
+                self.pings += 1
+                self.radio._emit("meteor", {"who": "Meteor ping (Receiver 3)", "to": f"{p['secs']} s",
+                                            "text": f"{p['snr']} dB, Doppler {p['doppler']:+d} Hz", "freq": GRAVES})
+        elif self.mode == "sonde" and self.sdec is not None:
+            prev = np.concatenate(([self.last], y[:-1]))
+            self.last = y[-1]
+            self.sdec.process(np.angle(y * np.conj(prev)).astype(np.float32))
+
+    # balloons: sweep 400-406 MHz for carriers, then listen to each for a while; stay while frames decode
+    def _sonde_scan_start(self):
+        self.scan = {"centres": list(np.arange(SONDE_LO + 400e3, SONDE_HI, 800e3)), "i": 0, "acc": None, "n": 0, "peaks": []}
+        self.dev.set_center(int(self.scan["centres"][0]))
+        self.discard = 3
+        self.detail = "searching 400-406 MHz"
+
+    def _sonde_spectrum(self, x):
+        sc = self.scan
+        n = 4096
+        seg = x[: (len(x) // n) * n].reshape(-1, n)
+        if not len(seg):
+            return
+        p = np.mean(np.abs(np.fft.fftshift(np.fft.fft(seg * np.hanning(n), axis=1), axes=1)) ** 2, axis=0)
+        sc["acc"] = p if sc["acc"] is None else sc["acc"] + p
+        sc["n"] += 1
+        if sc["n"] < 5:
+            return
+        db = 10 * np.log10(sc["acc"] / sc["n"] + 1e-20)
+        floor = float(np.median(db))
+        c = sc["centres"][sc["i"]]
+        f = c + (np.arange(n) - n // 2) * FS / n
+        keep = (np.abs(f - c) < 380e3) & (np.abs(f - c) > 8e3)
+        for k in np.argsort(db)[::-1][:20]:
+            if keep[k] and db[k] > floor + 12 and all(abs(f[k] - q[0]) > 20e3 for q in sc["peaks"]):
+                sc["peaks"].append((float(f[k]), float(db[k] - floor)))
+        sc["i"] += 1
+        sc["acc"], sc["n"] = None, 0
+        if sc["i"] < len(sc["centres"]):
+            self.dev.set_center(int(sc["centres"][sc["i"]]))
+            self.discard = 3
+            return
+        self.cands = sorted(sc["peaks"], key=lambda q: -q[1])[:8]
+        self.scan = None
+        self.try_t = 0.0
+        if not self.cands:
+            self._sonde_scan_start()
+            self.detail = "no balloon signal yet - searching again"
+
+    def _sonde_step(self, now):
+        if self.scan is not None:
+            return
+        if self.sdec is not None and self.sdec.frames > self.sonde_seen:
+            self.sonde_seen = self.sdec.frames
+            self.try_t = now                            # still decoding: stay on it
+            return
+        if now - self.try_t < SONDE_TRY_S:
+            return
+        if not self.cands:
+            self.sdec = None
+            self._sonde_scan_start()
+            return
+        f, snr = self.cands.pop(0)
+        f = round(f / 1e3) * 1e3
+        self._tune(f)
+        self.sdec = RadiosondeDecoder(on_sonde=self._sonde)
+        self.sonde_seen = 0
+        self.last = np.complex64(0)
+        self.try_t = now
+        self.detail = f"trying {f / 1e6:.3f} MHz ({snr:.0f} dB)"
+
+    def _sonde(self, r):
+        self.sonde_frames += 1
+        self.detail = f"balloon {r['id']} on {self.target / 1e6:.3f} MHz"
+        try:
+            dl = self.radio.decoders.datalink
+            if dl:
+                dl.add_sonde(r, self.target)
+        except Exception:                                # noqa: BLE001
+            pass
+        if self.sonde_frames % 30 == 1:
+            self._log(f"Receiver 3: sonde {r['id']} {r['lat']:.4f}, {r['lon']:.4f}  {r['alt']:.0f} m on {self.target / 1e6:.3f} MHz")
 
     # ---------------------------------------------------------------- output
     def _log(self, text):
@@ -174,7 +357,9 @@ class Rx3:
 
     def status(self):
         c = self.cfg()
-        return dict(c, running=self.run, error=self.error, level=self.level,
+        return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
+                    doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
+                    pings=self.pings, sonde_frames=self.sonde_frames,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])
 

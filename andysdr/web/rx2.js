@@ -49,8 +49,8 @@ function rx3Chip() {
   const on = d && d.running;
   const name = d && d.device ? (d.device.replace("rtlsdr:", "Nooelec ")) : "not in use";
   const n = d && d.beacons ? d.beacons.length : 0;
-  const line = on ? `406 MHz beacon watch${n ? " – " + n + " heard" : ""}` : (d && d.error ? d.error : "off");
-  return `<div class="rxs-chip ${on ? "on" : "off"}" role="button" tabindex="0" data-go3 title="Third receiver – 406 MHz distress beacons (discone)"><i class="rxs-dot ${on ? "ok" : ""}"></i><div><small>RECEIVER 3</small><b>${esc(name)}</b><span>${esc(line)}</span></div></div>`;
+  const line = on ? (d.mode === "406" ? `406 MHz beacon watch${n ? " – " + n + " heard" : ""}` : d.mode === "meteor" ? `Meteor pings – ${d.pings || 0} so far` : `Weather balloons – ${d.detail || "searching"}`) : (d && d.error ? d.error : "off");
+  return `<div class="rxs-chip ${on ? "on" : "off"}" role="button" tabindex="0" data-go3 title="Third receiver (discone): 406 MHz beacons, balloons at night, meteor shower peaks"><i class="rxs-dot ${on ? "ok" : ""}"></i><div><small>RECEIVER 3</small><b>${esc(name)}</b><span>${esc(line)}</span></div></div>`;
 }
 
 function rxStripRender() {
