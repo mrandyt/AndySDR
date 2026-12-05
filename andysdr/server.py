@@ -1322,6 +1322,12 @@ class Server:
             elif cmd == "rx3_status":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.candidates(True))
                 self._reply(c, "rx3", r.rx3.status())
+            elif cmd == "rx3_manual":
+                r.rx3.manual_on(bool(m.get("on")))
+            elif cmd == "rx3_tune":
+                r.rx3.manual_tune(freq=m.get("freq"), mode=m.get("mode"))
+            elif cmd == "rx3_set":
+                r.rx3.manual_set(**{k: m[k] for k in ("gain", "squelch", "mode", "audio") if k in m})
             elif cmd == "satrx_refresh":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.satrx.candidates(True))
                 r.scheduler._emit()

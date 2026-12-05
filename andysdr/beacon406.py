@@ -129,6 +129,11 @@ class Beacon406Decoder:
         self.noise = None
         self.capture = None
         self.seen = {}
+        self.fails = 0                   # bursts heard but not decoded (kept silent; shown in status only)
+        self.decoded = 0
+        self._last_try = 0.0
+        self._hits = 0                   # consecutive windows with an in-band carrier (to spot a continuous signal)
+        self._mute_until = 0.0           # stop trying for a while after a continuous carrier or a run of failures
 
     def process(self, iq):
         iq = np.asarray(iq, np.complex64)
@@ -138,6 +143,7 @@ class Beacon406Decoder:
                 self._burst(self.capture)
                 self.capture = None
             return
+        now = time.time()
         self.buf = np.concatenate([self.buf, iq])[-int(0.05 * RATE) * 4:]
         n = int(0.02 * RATE)
         if len(self.buf) < n:
@@ -148,20 +154,34 @@ class Beacon406Decoder:
         if self.noise is None:
             self.noise = med
         self.noise = 0.98 * self.noise + 0.02 * med
-        if peak > 300 * self.noise:                        # a carrier ~25 dB over the noise: a burst starts
-            self.capture = self.buf[-n:].copy()
-            self.buf = np.zeros(0, np.complex64)
+        strong = peak > 300 * self.noise                   # a carrier ~25 dB over the noise
+        if not strong:
+            self._hits = 0
+            return
+        self._hits += 1
+        # a real beacon is a ~0.5 s burst then silence.  A signal that stays strong for seconds is a continuous carrier
+        # (a birdie or another service), not a beacon: stop trying for a minute instead of re-capturing it forever.
+        if self._hits > 60:                                # ~1.2 s of unbroken carrier
+            self._mute_until = now + 60
+            self._hits = 0
+            return
+        if now < self._mute_until or now - self._last_try < 1.5:
+            return
+        self._last_try = now
+        self.capture = self.buf[-n:].copy()
+        self.buf = np.zeros(0, np.complex64)
 
     def _burst(self, iq):
         try:
             r = demod(iq)
-        except Exception as e:                             # noqa: BLE001
-            self.log(f"406: burst could not be read ({e})")
+        except Exception:                                  # noqa: BLE001
+            self.fails += 1
             return
         if not r:
-            self.log("406 MHz: a burst was heard but could not be decoded (too weak or a different signal)")
+            self.fails += 1                                # stay silent: only a decoded beacon is worth the log
             return
         d = parse(*r)
+        self.decoded += 1
         d["t"] = time.time()
         sp = np.abs(np.fft.fft(iq[: int(0.12 * RATE)], 1 << 14))
         d["freq"] = int(self.centre + np.fft.fftfreq(1 << 14, 1 / RATE)[np.argmax(sp)])

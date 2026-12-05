@@ -16,6 +16,7 @@ import numpy as np
 from scipy import signal as sps
 
 from . import beacon406, devices, showers
+from .dsp import Receiver, Spectrum
 from .radiosonde import RadiosondeDecoder
 
 log = logging.getLogger("andysdr.rx3")
@@ -27,7 +28,11 @@ BLOCK = FS // 10
 GRAVES = 143049000
 SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
-NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz", "meteor": "meteor pings (GRAVES 143.049 MHz)"}
+MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
+SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
+NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
+         "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)"}
+MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
 
 
 def shower_now(now=None):
@@ -77,6 +82,17 @@ class Rx3:
         self.pings = 0
         self._found = ([], 0.0)
         self.dec = beacon406.Beacon406Decoder(on_beacon=self._beacon, on_log=self._log)
+        # manual radio (tune / waterfall / listen)
+        self.manual = False
+        self.want_audio = False
+        self.m_freq = 99000000
+        self.m_mode = "WFM"
+        self.m_gain = None               # None = follow the auto gain; a number = manual gain
+        self.m_sq = -60.0
+        self.m_level = None
+        self.mrx = None
+        self.mspec = None
+        self._retune = False
 
     # ---------------------------------------------------------------- settings / devices
     def cfg(self):
@@ -100,6 +116,38 @@ class Rx3:
 
     def key(self):
         return self.cfg()["device"] if self.run else None
+
+    # ---------------------------------------------------------------- manual radio controls
+    def manual_on(self, on):
+        self.manual = bool(on)
+        if not self.manual:
+            self.want_audio = False
+        self._push()
+
+    def manual_tune(self, freq=None, mode=None):
+        if mode and mode in MAN_FREQS:
+            self.m_mode = mode
+        if freq is not None:
+            self.m_freq = int(freq)
+        elif mode:
+            self.m_freq = MAN_FREQS.get(mode, self.m_freq)
+        self.manual = True
+        self._retune = True
+        self._push()
+
+    def manual_set(self, **kw):
+        if "gain" in kw:
+            g = kw["gain"]
+            self.m_gain = None if g in (None, "", "auto") else max(0.0, min(50.0, float(g)))
+        if "squelch" in kw:
+            self.m_sq = max(-120.0, min(0.0, float(kw["squelch"])))
+            if self.mrx:
+                self.mrx.squelch_db = self.m_sq
+        if "mode" in kw and kw["mode"]:
+            self.manual_tune(mode=kw["mode"])
+        if "audio" in kw:
+            self.want_audio = bool(kw["audio"])
+        self._push()
 
     def candidates(self, force=False):
         found, when = self._found
@@ -176,13 +224,16 @@ class Rx3:
         quiet = time.time()
         while self.run:
             now = time.time()
-            if now - last_mode > 30:
+            want = "manual" if self.manual else wanted_mode(self.s, now)
+            if want != self.mode or (now - last_mode > 30 and not self.manual):
                 last_mode = now
-                m = wanted_mode(self.s, now)
-                if m != self.mode:
-                    self._begin(m)
-                    bw = 18000 if m == "406" else 8000
+                if want != self.mode:
+                    self._begin(want)
+                    bw = 18000 if want == "406" else 8000
                     zi = np.zeros(160, np.complex64)
+            if self.mode == "manual":
+                self._manual_block(dev)
+                continue
             if self.mode == "sonde":
                 self._sonde_step(now)
             try:
@@ -223,10 +274,74 @@ class Rx3:
         self.run = False
         self._push()
 
-    # ---------------------------------------------------------------- the three jobs
+    # ---------------------------------------------------------------- manual radio
+    def _manual_begin(self, dev):
+        self.scan = None
+        self.mrx = Receiver(FS)
+        self.mrx.set_mode(self.m_mode if self.m_mode in ("WFM", "NFM", "AM", "USB", "LSB", "CW") else "NFM")
+        self.mrx.squelch_db = self.m_sq
+        self.mspec = Spectrum(4096)
+        self._man_apply_tune(dev)
+        self._man_push = 0.0
+        self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
+        self._log(f"Receiver 3: manual radio on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
+
+    def _man_apply_tune(self, dev):
+        self.center = int(self.m_freq + MAN_OFFSET)
+        dev.set_center(self.center)
+        if self.mrx and self.mrx.mode != self.m_mode:
+            self.mrx.set_mode(self.m_mode)
+        g = self.m_gain if self.m_gain is not None else self.cfg()["gain"]
+        try:
+            dev.set_gain(float(g))
+        except Exception:                                # noqa: BLE001
+            pass
+        self.discard = 3
+        self._retune = False
+
+    def _manual_block(self, dev):
+        if self.mrx is None:
+            self._manual_begin(dev)
+        if self._retune:
+            self._man_apply_tune(dev)
+            self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
+        try:
+            x = dev.read(BLOCK)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3 manual read: %s", e)
+            time.sleep(0.05)
+            return
+        if not len(x):
+            time.sleep(0.05)
+            return
+        if self.discard > 0:
+            self.discard -= 1
+            return
+        self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+        now = time.time()
+        if now - self._man_push > 0.07:                  # ~14 waterfall rows a second
+            self._man_push = now
+            db = self.mspec.process(x, alpha=0.5)
+            if db is not None:
+                q = np.clip((db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
+                self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
+                                               "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+        out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
+        self.m_level = round(float(out["level_db"]), 1)
+        if self.want_audio:
+            pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
+            self.radio._emit("audio3", pcm)
+
+    # ---------------------------------------------------------------- the auto jobs
     def _begin(self, m):
         self.mode = m
         self.scan = None
+        if m == "manual":
+            self.mrx = None                              # built on first manual block
+            self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
+            self._push()
+            return
+        self.mrx = None
         if m == "406":
             self._tune(beacon406.CENTRE)
             self.detail = "406.020-406.045 MHz"
@@ -360,6 +475,8 @@ class Rx3:
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
+                    manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode,
+                    m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])
 
