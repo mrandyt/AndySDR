@@ -1968,7 +1968,9 @@ function renderAero() {
   const st = DL.status.aero || {}, on = S.decoder === "aero" && st.running, led = $("aeroLed"), el = $("aeroStat");
   $("aeroStart").textContent = S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO";
   $("aeroCentre").disabled = !on || st.off_hz == null;
-  led.className = "led" + (on && st.state === "locked" ? " on" : on && st.state === "carrier" ? " amber on" : "");
+  const lk = on && st.state === "locked";
+  led.className = "led lockled" + (lk ? " locked on" : on ? " red on" : "");
+  const bd = $("aeroLock"); if (bd) { bd.hidden = !on; bd.textContent = lk ? "LOCKED" : "NOT LOCKED"; bd.className = "lockbadge" + (lk ? " ok" : ""); }
   if (!on) { el.textContent = S.decoder === "aero" ? " Starting SatDump…" : ""; return; }
   const rate = st.bps ? `${st.bps} bit/s` : "", off = st.off_hz != null ? `${st.off_hz > 0 ? "+" : ""}${Math.round(st.off_hz)} Hz` : "";
   const q = (v, good, lbl) => (v == null ? "" : ` · ${lbl} ${v}`);

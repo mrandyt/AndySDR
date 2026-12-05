@@ -1802,3 +1802,7 @@ body.phone .snd-mapbox{height:300px}
 @media (prefers-reduced-motion: no-preference) { .btn.running { animation: runpulse 2s ease-in-out infinite; } }
 @keyframes runpulse { 50% { box-shadow: 0 0 0 1px #3ddc84, 0 0 4px rgba(61,220,132,.35); } }
 .rxs-ant { margin-left: auto; font-size: 12px; padding: 2px 4px; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+.led.lockled.locked.on, [data-theme] .led.lockled.locked.on { background: #3dff6e; box-shadow: 0 0 10px #3dff6e; }
+.led.lockled { width: 14px; height: 14px; }
+.lockbadge { font-weight: 700; font-size: 12px; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; background: #3b0d0d; color: #ff6b6b; border: 1px solid #ff3b3b; }
+.lockbadge.ok { background: #0d3b1a; color: #3dff6e; border-color: #3dff6e; }
