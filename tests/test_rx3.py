@@ -68,3 +68,20 @@ assert r2.adsb.started and r2.adsb.frames>0, ("adsb", r2.adsb.started, r2.adsb.f
 x.stop()
 assert not r2.adsb.started, "adsb not stopped on shutdown"
 print("rx3 ADS-B OK")
+
+# ---- scan job: steps a band, parks on a signal
+rx3.wanted_mode = lambda s, now=None: "scan"
+r3 = Radio2(); r3.s.update({"rx3_job": "scan", "rx3_scan_lo": 145.4e6, "rx3_scan_hi": 145.6e6, "rx3_scan_step": 12500, "rx3_scan_sq": -50})
+class ScanDev(Dev):
+    def read(self, n):
+        t = (np.arange(n) + self.n) / rx3.FS; self.n += n
+        x = 0.003 * (np.random.randn(n) + 1j * np.random.randn(n))
+        if abs(self.center - (145500000 + rx3.MAN_OFFSET)) < 2000:
+            f = 145500000 - self.center
+            x += 0.5 * np.exp(2j * np.pi * f * t) * np.exp(1j * 2 * np.sin(2 * np.pi * 1200 * t))
+        if self.n / rx3.FS > 8: time.sleep(0.01)
+        return x.astype(np.complex64)
+xs = rx3.Rx3(r3); xs.candidates = lambda force=False: [ScanDev()]
+xs.restart(); time.sleep(7); st = xs.status(); xs.stop()
+assert st["mode"] == "scan" and st["scan_hits"], ("scan", st.get("scan_hits"))
+print("rx3 scan OK")

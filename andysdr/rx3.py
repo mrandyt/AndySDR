@@ -35,9 +35,9 @@ ADSB_FREQ = 1090000000
 VDL2_DEFAULT = 136975000             # the UK's busiest VDL2 / ACARS channel
 NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
-         "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)"}
+         "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
-JOBS = ("auto", "adsb", "vdl2")      # what Receiver 3 does when you are not driving it by hand
+JOBS = ("auto", "adsb", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
 
 
 def shower_now(now=None):
@@ -58,7 +58,7 @@ def wanted_mode(s, now=None):
     """What the third receiver should be doing at this moment (UTC)."""
     now = now or time.time()
     job = s.get("rx3_job", "auto")
-    if job in ("adsb", "vdl2"):
+    if job in ("adsb", "vdl2", "scan"):
         return job
     if s.get("rx3_showers", True) and shower_now(now):
         return "meteor"
@@ -112,7 +112,10 @@ class Rx3:
         s = self.s
         return {"enabled": bool(s.get("rx3_enabled", False)), "device": str(s.get("rx3_device", "") or ""),
                 "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", False)),
-                "showers": bool(s.get("rx3_showers", True)), "job": str(s.get("rx3_job", "auto"))}
+                "showers": bool(s.get("rx3_showers", True)), "job": str(s.get("rx3_job", "auto")),
+                "scan_lo": float(s.get("rx3_scan_lo", 144.0e6)), "scan_hi": float(s.get("rx3_scan_hi", 146.0e6)),
+                "scan_step": float(s.get("rx3_scan_step", 12500.0)), "scan_sq": float(s.get("rx3_scan_sq", -45.0)),
+                "scan_mode": str(s.get("rx3_scan_mode", "NFM"))}
 
     def configure(self, **kw):
         if "enabled" in kw:
@@ -128,6 +131,11 @@ class Rx3:
                     pass
         if "job" in kw and kw["job"] in JOBS:
             self.s["rx3_job"] = kw["job"]
+        for k, lo, hi in (("scan_lo", 24e6, 1700e6), ("scan_hi", 24e6, 1700e6), ("scan_step", 1000, 500000), ("scan_sq", -120, 0)):
+            if k in kw:
+                self.s["rx3_" + k] = max(lo, min(hi, float(kw[k])))
+        if "scan_mode" in kw and kw["scan_mode"] in ("NFM", "FM", "AM", "WFM"):
+            self.s["rx3_scan_mode"] = kw["scan_mode"]
         for k in ("sondes", "showers"):
             if k in kw:
                 self.s["rx3_" + k] = bool(kw[k])
@@ -268,6 +276,9 @@ class Rx3:
                 continue
             if self.mode == "adsb":
                 self._adsb_block(dev)
+                continue
+            if self.mode == "scan":
+                self._scan_block(dev)
                 continue
             if self.mode == "sonde":
                 self._sonde_step(now)
@@ -414,6 +425,22 @@ class Rx3:
             self._push()
             return
         self._set_fs(FS)
+        if m == "scan":
+            c = self.cfg()
+            self.mrx = Receiver(FS)
+            self.mrx.set_mode(c["scan_mode"] if c["scan_mode"] in ("WFM", "NFM", "AM", "FM") else "NFM")
+            self.mrx.squelch_db = c["scan_sq"]
+            self.scan_centres = [int(f) for f in np.arange(c["scan_lo"], c["scan_hi"] + 1, c["scan_step"])] or [int(c["scan_lo"])]
+            self.scan_i = 0
+            self.scan_parked = False
+            self.scan_hold = 0.0
+            self.scan_hits = []
+            self.scan_freq = self.scan_centres[0]
+            self._scan_tune()
+            self.detail = f"{c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz {c['scan_mode']}"
+            self._log(f"Receiver 3: scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz")
+            self._push()
+            return
         if m == "vdl2":
             from .vdl2 import Vdl2Decoder
             self.vdec = Vdl2Decoder(on_message=self._acars, on_status=lambda st: None)
@@ -448,6 +475,59 @@ class Rx3:
             self._sonde_scan_start()
         self._log(f"Receiver 3: {NAMES[m]}")
         self._push()
+
+    def _scan_tune(self):
+        self.center = int(self.scan_freq + MAN_OFFSET)
+        self.dev.set_center(self.center)
+        self.discard = 2
+
+    def _scan_next(self):
+        self.scan_i = (self.scan_i + 1) % len(self.scan_centres)
+        self.scan_freq = self.scan_centres[self.scan_i]
+        self._scan_tune()
+
+    def _scan_block(self, dev):
+        try:
+            x = dev.read(BLOCK)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3 scan read: %s", e)
+            time.sleep(0.05)
+            return
+        if not len(x) or self.discard > 0:
+            if self.discard > 0:
+                self.discard -= 1
+            else:
+                time.sleep(0.02)
+            return
+        self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+        self._emit_wf(x, self.center, self.scan_freq)
+        out = self.mrx.process(x.astype(np.complex64), self.scan_freq - self.center)
+        now = time.time()
+        open_ = bool(out.get("squelch_open")) or out["level_db"] > self.cfg()["scan_sq"]
+        if self.scan_parked:
+            self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)"
+            if self.want_audio:
+                pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
+                self.radio._emit("audio3", pcm)
+            if open_:
+                self.scan_hold = now
+            elif now - self.scan_hold > 2.5:             # signal gone: resume scanning
+                self.scan_parked = False
+                self._scan_next()
+        else:
+            if open_:
+                self.scan_parked = True
+                self.scan_hold = now
+                self.scan_freq = int(self.scan_freq)
+                self.scan_hits = ([{"freq": self.scan_freq, "t": now, "db": round(out["level_db"], 1)}] + self.scan_hits)[:30]
+                self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
+                self._log(f"Receiver 3 scan: signal on {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)")
+            else:
+                self.detail = f"scanning {self.scan_freq/1e6:.3f} MHz"
+                self._scan_next()
+        if now - getattr(self, "_spush", 0) > 2:
+            self._spush = now
+            self._push()
 
     def _adsb_block(self, dev):
         try:
@@ -595,6 +675,7 @@ class Rx3:
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
                     manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
+                    scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])

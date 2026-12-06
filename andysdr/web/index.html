@@ -1037,7 +1037,17 @@
             <option value="auto">Auto – 406 beacons + meteor showers</option>
             <option value="adsb">ADS-B aircraft (1090 MHz) – positions on the map</option>
             <option value="vdl2">VDL2 / ACARS aircraft (136.975 MHz) – text messages</option>
+            <option value="scan">Scan a band for active signals (listen as it stops)</option>
           </select></label>
+          <div id="rx3ScanOpts" style="display:none;margin:4px 0">
+            <label>From <input type="number" id="rx3ScanLo" step="0.001" style="width:95px"> MHz</label>
+            <label>to <input type="number" id="rx3ScanHi" step="0.001" style="width:95px"> MHz</label>
+            <label>step <select id="rx3ScanStep"><option value="6250">6.25k</option><option value="12500" selected>12.5k</option><option value="25000">25k</option><option value="100000">100k</option></select></label>
+            <label>mode <select id="rx3ScanMode"><option>NFM</option><option>AM</option><option>WFM</option></select></label>
+            <label>squelch <input type="range" id="rx3ScanSq" min="-100" max="0" value="-45"></label>
+            <button class="btn sm" id="rx3ScanListen">🔊 Listen</button>
+            <div id="rx3ScanState" class="muted small"></div>
+          </div>
           <p class="muted" id="rx3JobHelp">ADS-B and VDL2 give you lots of aircraft over the UK – the discone is ideal for both. While a job runs the discone is busy with it; switch back to Auto for the 406 watch.</p>
           <div id="rx3AutoOpts">
           <label><input type="checkbox" id="rx3Sondes"> Weather balloons every night 22:45–01:45 UTC (Watnall / Herstmonceux launches)</label><br>

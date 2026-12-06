@@ -5095,6 +5095,11 @@ function renderRx3(d) {
   $("rx3Sondes").checked = d.sondes !== false; $("rx3Showers").checked = d.showers !== false;
   if ($("rx3Job") && document.activeElement !== $("rx3Job")) $("rx3Job").value = d.job || "auto";
   if ($("rx3AutoOpts")) $("rx3AutoOpts").style.display = (d.job && d.job !== "auto") ? "none" : "";
+  if ($("rx3ScanOpts")) $("rx3ScanOpts").style.display = (d.job === "scan") ? "" : "none";
+  if ($("rx3ScanLo") && document.activeElement !== $("rx3ScanLo")) $("rx3ScanLo").value = ((d.scan_lo || 144e6) / 1e6).toFixed(3);
+  if ($("rx3ScanHi") && document.activeElement !== $("rx3ScanHi")) $("rx3ScanHi").value = ((d.scan_hi || 146e6) / 1e6).toFixed(3);
+  if ($("rx3ScanMode")) $("rx3ScanMode").value = d.scan_mode || "NFM";
+  if ($("rx3ScanState")) $("rx3ScanState").textContent = d.job === "scan" && d.running ? (d.scan_parked ? "Stopped on " : "Scanning … ") + ((d.scan_freq || 0) / 1e6).toFixed(4) + " MHz" + (d.scan_hits && d.scan_hits.length ? " · last hits: " + d.scan_hits.slice(0, 5).map((h) => (h.freq / 1e6).toFixed(4)).join(", ") : "") : "";
   $("rx3Stat").textContent = d.running ? `Now: ${d.doing}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB` + (d.mode === "vdl2" ? ` · ACARS ${d.acars || 0}` : d.mode === "adsb" ? " · see the ADS-B tab" : ` · meteor pings ${d.pings || 0}`) : (d.error ? "Not running: " + d.error : "Off");
   const mh = d.meteor_hours || [], mx = Math.max(1, ...mh.map((h) => h[1]));
   $("rx3Met").innerHTML = mh.some((h) => h[1]) ? `<div class="small"><b>Meteor pings per hour</b> (last 24 h)</div><div class="metchart">${mh.map((h) => `<div title="${new Date(h[0] * 1000).getHours()}:00 – ${h[1]} pings" style="height:${Math.round(100 * h[1] / mx)}%"></div>`).join("")}</div><div class="metaxis"><span>${new Date(mh[0][0] * 1000).getHours()}:00</span><span>now</span></div>` : "";

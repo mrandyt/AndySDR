@@ -92,10 +92,14 @@
     $("rx3Mode").onchange = () => send({ cmd: "rx3_set", mode: $("rx3Mode").value });
     $("rx3GainM").onchange = () => { const g = $("rx3GainM").value === "" ? 40 : +$("rx3GainM").value; send({ cmd: "rx3_cfg", gain: g }); send({ cmd: "rx3_set", gain: $("rx3GainM").value === "" ? "auto" : g }); };
     $("rx3Sq").oninput = () => send({ cmd: "rx3_set", squelch: +$("rx3Sq").value });
-    $("rx3Listen").onclick = () => {
-      if (ap.on) { ap.stop(); send({ cmd: "rx3_set", audio: false }); $("rx3Listen").textContent = "🔊 Listen"; }
-      else { ap.start(); send({ cmd: "rx3_set", audio: true }); $("rx3Listen").textContent = "🔇 Stop audio"; }
+    window.rx3ToggleAudio = () => {
+      if (ap.on) { ap.stop(); send({ cmd: "rx3_set", audio: false }); }
+      else { ap.start(); send({ cmd: "rx3_set", audio: true }); }
+      const on = ap.on, lbl = on ? "🔇 Stop audio" : "🔊 Listen";
+      if ($("rx3Listen")) $("rx3Listen").textContent = lbl;
+      if ($("rx3ScanListen")) $("rx3ScanListen").textContent = lbl;
     };
+    $("rx3Listen").onclick = () => window.rx3ToggleAudio();
     const click = (e) => { if (!spec3) return; const r = e.target.getBoundingClientRect(); const fLo = spec3.center - spec3.fs / 2; const f = fLo + (e.clientX - r.left) / r.width * spec3.fs; tune(Math.round(f / step()) * step()); };
     $("rx3wf").onclick = click; $("rx3sp").onclick = click;
     const opt = (id) => { /* opening the tab asks the server for status */ };
