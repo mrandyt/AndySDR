@@ -58,6 +58,8 @@ AUTO_ORDER = ["p1200", "p600", "p10500"]
 # Channels listeners have reported on Alphasat (25 deg E, the satellite a UK antenna points at).  They are NOT guaranteed:
 # Inmarsat moves them, so confirm on the waterfall that there is a narrow carrier at the frequency before trusting a preset.
 CHANNELS = [
+    {"mhz": 1545.2182, "mode": "p600",  "name": "Alphasat 25E  600 bit/s (easiest data)"},
+    {"mhz": 1545.2232, "mode": "p600",  "name": "Alphasat 25E  600 bit/s"},
     {"mhz": 1546.100, "mode": "p1200",  "name": "Alphasat 25E  1200 bit/s"},
     {"mhz": 1546.115, "mode": "p600",   "name": "Alphasat 25E  600 bit/s"},
     {"mhz": 1546.130, "mode": "p10500", "name": "Alphasat 25E  10500 bit/s"},

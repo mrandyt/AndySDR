@@ -121,6 +121,11 @@ class Rx3:
             self.s["rx3_device"] = str(kw["device"] or "")
         if "gain" in kw:
             self.s["rx3_gain"] = max(0.0, min(50.0, float(kw["gain"])))
+            if self.dev is not None and not self.manual:
+                try:
+                    self.dev.set_gain(self.s["rx3_gain"])
+                except Exception:   # noqa: BLE001
+                    pass
         if "job" in kw and kw["job"] in JOBS:
             self.s["rx3_job"] = kw["job"]
         for k in ("sondes", "showers"):
@@ -223,7 +228,8 @@ class Rx3:
     def _tune(self, f):
         """Put frequency f at 0 Hz of the 48k output (the dongle sits SHIFT above it)."""
         self.target = int(f)
-        self.dev.set_center(self.target + SHIFT)
+        self.center = int(self.target + SHIFT)
+        self.dev.set_center(self.center)
         self.discard = 3
 
     def _loop(self):
@@ -243,6 +249,8 @@ class Rx3:
         taps = {bw: sps.firwin(161, bw, fs=FS).astype(np.complex64) for bw in (8000, 18000)}
         bw = 18000
         zi = np.zeros(160, np.complex64)
+        self.wspec = Spectrum(2048)
+        self._wf_t = 0.0
         n0 = 0
         last_push = last_mode = 0.0
         quiet = time.time()
@@ -279,6 +287,7 @@ class Rx3:
                 self.discard -= 1
                 continue
             self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+            self._emit_wf(x, self.center, self.target)
             if self.mode == "sonde" and self.scan is not None:
                 self._sonde_spectrum(x)
                 continue
@@ -358,6 +367,17 @@ class Rx3:
         if self.want_audio:
             pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
             self.radio._emit("audio3", pcm)
+
+    def _emit_wf(self, x, center, freq):
+        if getattr(self, "wspec", None) is None or time.time() - self._wf_t < 0.1:
+            return
+        self._wf_t = time.time()
+        db = self.wspec.process(x, alpha=0.5)
+        if db is None:
+            return
+        q = np.clip((db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
+        self.radio._emit("spectrum3", {"center": int(center), "fs": int(self.fs), "freq": int(freq),
+                                       "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
 
     def _set_fs(self, fs):
         if self.fs != fs:
@@ -443,6 +463,7 @@ class Rx3:
             self.discard -= 1
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+        self._emit_wf(x, ADSB_FREQ, ADSB_FREQ)
         try:
             self.radio.adsb.feed(x, self.fs)
         except Exception:                                # noqa: BLE001

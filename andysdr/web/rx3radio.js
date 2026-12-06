@@ -74,9 +74,11 @@
     if (document.activeElement !== $("rx3Sq")) $("rx3Sq").value = d.m_squelch ?? -60;
     $("rx3Manual").textContent = d.manual ? "■ Back to 406 watch" : "▶ Take over (manual radio)";
     $("rx3Manual").classList.toggle("running", !!d.manual);
-    $("rx3rState").textContent = d.manual ? `Listening · ${(d.m_freq / 1e6).toFixed(4)} MHz ${d.m_mode} · signal ${d.m_level ?? "?"} dB` : "Automatic (406 / meteor). Take over to tune it yourself.";
+    $("rx3rState").textContent = d.manual ? `Listening · ${(d.m_freq / 1e6).toFixed(4)} MHz ${d.m_mode} · signal ${d.m_level ?? "?"} dB`
+      : `${d.doing || "Automatic"}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB (set gain below)`;
     $("rx3Listen").disabled = !d.manual;
-    $("rx3rPanel").style.opacity = d.manual ? "1" : "0.5";
+    if (document.activeElement !== $("rx3GainM")) $("rx3GainM").value = d.m_gain == null ? (d.gain ?? "") : d.m_gain;
+    $("rx3rPanel").style.opacity = "1";
   };
 
   // ---- controls
@@ -88,7 +90,7 @@
     $("rx3Dn").onclick = () => spec3 && tune(spec3.freq - step());
     $("rx3Up").onclick = () => spec3 && tune(spec3.freq + step());
     $("rx3Mode").onchange = () => send({ cmd: "rx3_set", mode: $("rx3Mode").value });
-    $("rx3GainM").onchange = () => send({ cmd: "rx3_set", gain: $("rx3GainM").value === "" ? "auto" : +$("rx3GainM").value });
+    $("rx3GainM").onchange = () => { const g = $("rx3GainM").value === "" ? 40 : +$("rx3GainM").value; send({ cmd: "rx3_cfg", gain: g }); send({ cmd: "rx3_set", gain: $("rx3GainM").value === "" ? "auto" : g }); };
     $("rx3Sq").oninput = () => send({ cmd: "rx3_set", squelch: +$("rx3Sq").value });
     $("rx3Listen").onclick = () => {
       if (ap.on) { ap.stop(); send({ cmd: "rx3_set", audio: false }); $("rx3Listen").textContent = "🔊 Listen"; }

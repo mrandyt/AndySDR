@@ -1762,7 +1762,8 @@ const ACARS_FREQS = [131525000, 131725000, 131825000, 131550000, 130025000];
 const VDL2_FREQS = [136975000, 136725000, 136775000, 136825000, 136875000, 136925000];
 // Inmarsat AERO channels listeners have reported on Alphasat (25 deg E). Inmarsat moves channels: check the waterfall for a narrow carrier.
 const AERO_CH = [[1546100000, "p1200", "1200 bit/s"], [1546115000, "p600", "600 bit/s"], [1546130000, "p10500", "10500 bit/s"],
-  [1545900000, "p10500", "AERO-H/H+ 10500 bit/s (wider, ~10 kHz)"], [1546000000, "auto", "AERO, 600/1200 bit/s"], [1546025000, "auto", "AERO, 600/1200 bit/s"],
+  [1545218200, "p600", "600 bit/s – usually the easiest AERO data channel"], [1545223200, "p600", "600 bit/s AERO data"],
+  [1545900000, "p10500", "AERO-H/H+ 10500 bit/s (wider, ~10 kHz)"], [1546000000, "auto", "AERO, 600/1200 bit/s"],
   [1537100000, "stdc", "STD-C ships' safety (EGC), reported - look for a ~2 kHz wide hump"], [1537700000, "stdc", "STD-C NCS common channel"], [1541450000, "stdc", "STD-C NCS common channel"],
   [0, "scan", "Scan the whole L-band (1537-1546 MHz) for live carriers"]];
 const ACARS_MAX_ROWS = 300;
