@@ -25,6 +25,7 @@ import time
 import urllib.parse
 
 from . import acarsinfo, autostart, capturemeta
+from .receivers import tagged, STREAMS
 from .alerts import Alerts, KINDS as ALERT_KINDS, clean_watch_list
 from . import ntfy
 from . import bmapi
@@ -65,6 +66,7 @@ class Client:
         self.authed = False
         self.alive = True
         self.audio = True
+        self.view = None           # remaster: the receiver id this screen is watching (None = old screen, old frames)
 
     def push(self, item, droppable=True):
         if not self.authed or not self.alive:
@@ -231,35 +233,51 @@ class Server:
             self.loop = None
 
     def _broadcast(self, kind, payload):
+        t = tagged(kind, payload)
+        if t is not None:                          # new screens: only the receiver they are viewing, one format
+            rid, what, raw = t
+            frame = None
+            for c in self.clients:
+                if c.view == rid and (what == "spec" or c.audio):
+                    frame = frame or _ws_frame(raw, 2)
+                    c.push(frame, droppable=(what == "spec"))
+        if kind in STREAMS:                        # old screens keep their old frames
+            old = [c for c in self.clients if c.view is None]
+            if old:
+                self._broadcast_old(kind, payload, old)
+            return
+        self._broadcast_old(kind, payload, self.clients)
+
+    def _broadcast_old(self, kind, payload, targets):
         if kind == "spectrum":
             hdr = struct.pack("<Bddd", 1, payload["center"], payload["fs"], payload["freq"])
             frame = _ws_frame(hdr + payload["data"], 2)
-            for c in self.clients:
+            for c in targets:
                 c.push(frame)
         elif kind == "satspec":
             hdr = struct.pack("<Bddd", 3, payload["center"], payload["fs"], payload["freq"])
             frame = _ws_frame(hdr + payload["data"], 2)
-            for c in self.clients:
+            for c in targets:
                 c.push(frame, droppable=True)
         elif kind == "audio":
             frame = _ws_frame(b"\x02" + payload, 2)
-            for c in self.clients:
+            for c in targets:
                 if c.audio:
                     c.push(frame)
         elif kind == "spectrum3":
             hdr = struct.pack("<Bddd", 4, payload["center"], payload["fs"], payload["freq"])
             frame = _ws_frame(hdr + payload["data"], 2)
-            for c in self.clients:
+            for c in targets:
                 c.push(frame, droppable=True)
         elif kind == "audio3":
             frame = _ws_frame(b"\x05" + payload, 2)
-            for c in self.clients:
+            for c in targets:
                 c.push(frame)
         else:
             if kind == "state":
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
-            for c in self.clients:
+            for c in targets:
                 c.push(frame, droppable=(kind in ("state", "adsb", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
 
     # ---------------------------------------------------------------- HTTP
@@ -1328,6 +1346,10 @@ class Server:
             elif cmd == "rx3_cfg":
                 kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode") if k in m}
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
+            elif cmd == "rx_view":
+                rid = m.get("id")
+                c.view = rid if rid in r.receivers.ids() else None
+                self._reply(c, "rx_view", {"id": c.view})
             elif cmd == "receivers":
                 self._reply(c, "receivers", r.receivers.list())
             elif cmd == "rx_cmd":

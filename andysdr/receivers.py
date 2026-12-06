@@ -15,6 +15,7 @@ Later stages move the real work into this layer; for now it only wraps what
 already exists, so nothing that works today changes.
 """
 import logging
+import struct
 
 log = logging.getLogger("andysdr.receivers")
 
@@ -177,3 +178,27 @@ class ReceiverHub:
             return True, ""
         except (KeyError, NotImplementedError, ValueError, TypeError) as e:
             return False, str(e)
+
+
+# ---------------------------------------------------------------- streams (stage 1b)
+# The old binary frames each had their own type number per receiver (1 main spectrum, 3 Rx2, 4 Rx3,
+# 2 main audio, 5 Rx3 audio).  New screens ask for ONE receiver with rx_view and get one format:
+#   type 6  spectrum:  <B B d d d> (6, receiver index, centre Hz, sample rate, tuned Hz) + data
+#   type 7  audio:     <B B>       (7, receiver index) + 16-bit PCM
+STREAMS = {"spectrum": ("lband", "spec"), "satspec": ("meteor", "spec"), "spectrum3": ("discone", "spec"),
+           "audio": ("lband", "audio"), "audio3": ("discone", "audio")}
+
+
+def rx_index(rid):
+    return ORDER.index(rid)
+
+
+def tagged(kind, payload):
+    """An old stream event -> (receiver id, 'spec'|'audio', frame bytes), or None if it is not a stream."""
+    if kind not in STREAMS:
+        return None
+    rid, what = STREAMS[kind]
+    i = rx_index(rid)
+    if what == "spec":
+        return rid, what, struct.pack("<BBddd", 6, i, payload["center"], payload["fs"], payload["freq"]) + payload["data"]
+    return rid, what, struct.pack("<BB", 7, i) + payload

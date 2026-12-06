@@ -74,3 +74,33 @@ def test_bad_receiver_does_not_hide_others():
 if __name__ == "__main__":
     test_same_shape(); test_actions(); test_bad_receiver_does_not_hide_others()
     print("receivers OK")
+
+
+def test_streams_routed_by_view():
+    import struct
+    from andysdr import server
+    Srv = [v for v in vars(server).values() if isinstance(v, type) and hasattr(v, "_broadcast_old")][0]
+
+    class C:
+        def __init__(self, view, audio=True):
+            self.view, self.audio, self.got = view, audio, []
+
+        def push(self, f, droppable=True):
+            self.got.append(f)
+
+    old, disc, lb, mute = C(None), C("discone"), C("lband"), C("discone", audio=False)
+    fake = type("F", (), {})()
+    fake.clients = {old, disc, lb, mute}
+    fake._broadcast_old = lambda k, p, t: Srv._broadcast_old(fake, k, p, t)
+    spec = {"center": 145e6, "fs": 960000.0, "freq": 145.5e6, "data": b"\x01\x02"}
+    Srv._broadcast(fake, "spectrum3", spec)
+    Srv._broadcast(fake, "audio3", b"\x00\x00")
+    assert len(old.got) == 2 and len(disc.got) == 2 and len(lb.got) == 0 and len(mute.got) == 1
+    raw = receivers.tagged("spectrum3", spec)[2]
+    assert struct.unpack("<BBddd", raw[:26])[:2] == (6, 2) and raw.endswith(b"\x01\x02")
+    assert receivers.tagged("state", {}) is None
+
+
+if __name__ == "__main__":
+    test_streams_routed_by_view()
+    print("streams OK")
