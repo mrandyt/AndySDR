@@ -124,7 +124,7 @@ function vfoMode() { const r = rxView(); return (window.RXID || "lband") !== "lb
 function setRxView(id) {
   window.RXID = id;
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
-  smooth = null;                                     // start the waterfall trace fresh for the new receiver
+  smooth = null; wfQueue.length = 0;                 // start the trace and waterfall fresh for the new receiver
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
   renderTopRx(); if (typeof renderLCD === "function") renderLCD();
@@ -739,11 +739,21 @@ const specC = $("spec"), wfC = $("wf");
 const sctx = specC.getContext("2d"), wctx = wfC.getContext("2d");
 let palette = [];
 let autoLo = null;
+const WF_PALETTES = {
+  blue: [[0, [0, 0, 10]], [0.25, [10, 30, 120]], [0.5, [20, 120, 220]], [0.72, [60, 200, 235]], [0.88, [170, 235, 250]], [1, [255, 255, 255]]],
+  rainbow: [[0, [0, 0, 8]], [0.25, [10, 30, 110]], [0.45, [0, 140, 200]], [0.62, [60, 210, 90]], [0.78, [250, 230, 60]], [0.9, [255, 70, 90]], [1, [255, 255, 255]]],
+  emerald: [[0, [0, 6, 2]], [0.3, [0, 50, 25]], [0.55, [10, 140, 70]], [0.75, [60, 220, 130]], [0.9, [180, 255, 210]], [1, [255, 255, 255]]],
+  ice: [[0, [0, 2, 10]], [0.3, [5, 30, 70]], [0.55, [0, 110, 150]], [0.75, [30, 210, 235]], [0.9, [190, 250, 255]], [1, [255, 255, 255]]],
+  purple: [[0, [4, 0, 10]], [0.3, [40, 10, 90]], [0.55, [110, 40, 200]], [0.75, [190, 110, 250]], [0.9, [240, 200, 255]], [1, [255, 255, 255]]],
+  magma: [[0, [0, 0, 4]], [0.3, [50, 10, 90]], [0.55, [160, 30, 110]], [0.75, [235, 70, 90]], [0.9, [255, 190, 200]], [1, [255, 255, 255]]],
+  grey: [[0, [0, 0, 0]], [1, [255, 255, 255]]],
+};
 function makePalette() {
-  const modern = /^(modern|andysdr|midnight|graphite|arctic)/.test(document.body.dataset.theme || "");   // blue waterfall, no green
-  const stops = modern
-    ? [[0, [0, 0, 10]], [0.25, [10, 30, 120]], [0.5, [20, 120, 220]], [0.72, [60, 200, 235]], [0.88, [170, 235, 250]], [1, [255, 255, 255]]]
-    : [[0, [0, 0, 8]], [0.25, [10, 30, 110]], [0.45, [0, 140, 200]], [0.62, [60, 210, 90]], [0.78, [250, 220, 40]], [0.9, [250, 110, 20]], [1, [255, 255, 255]]];
+  let pick = "auto";
+  try { pick = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* private window */ }
+  if (!WF_PALETTES[pick]) pick = /^(modern|andysdr|midnight|graphite|arctic)/.test(document.body.dataset.theme || "") ? "blue"
+    : /^emerald|^pro2045/.test(document.body.dataset.theme || "") ? "emerald" : "rainbow";
+  const stops = WF_PALETTES[pick];
   palette = [];
   for (let i = 0; i < 256; i++) {
     const p = i / 255; let k = 0;
@@ -751,6 +761,10 @@ function makePalette() {
     const [p0, c0] = stops[k], [p1, c1] = stops[k + 1], t = (p - p0) / (p1 - p0);
     palette.push(c0.map((v, j) => Math.round(v + (c1[j] - v) * t)));
   }
+}
+if ($("wfPal")) {
+  try { $("wfPal").value = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* */ }
+  $("wfPal").onchange = () => { try { localStorage.setItem("andysdr_wfpal", $("wfPal").value); } catch (e) { /* */ } makePalette(); };
 }
 makePalette();
 function sizeCanvases() {
@@ -847,6 +861,8 @@ function onSpectrum(center, fs, freq, data) {
   if (!smooth || smooth.length !== n) smooth = Float32Array.from(data);
   else for (let i = 0; i < n; i++) smooth[i] += (data[i] - smooth[i]) * 0.55;
   spec = { center, fs, freq, data: smooth };
+  wfQueue.push({ center, fs, data: Uint8Array.from(smooth) });
+  if (wfQueue.length > WF_QMAX) wfQueue.splice(0, wfQueue.length - WF_QMAX);
   if (!scopeLoop) scopeLoop = requestAnimationFrame(scopeTick);   // drawing runs on the display clock, not when data happens to arrive
 }
 let scopeLoop = 0, scopeLastDraw = 0;
@@ -856,6 +872,54 @@ function scopeTick(ts) {
   scopeLastDraw = ts; drawScope(ts);
 }
 function queueDraw() { if (!drawQueued && spec) { drawQueued = true; requestAnimationFrame(drawScope); } }
+// spectrum columns: interpolate between bins when zoomed in, take the peak when several bins share a pixel
+function scopeCols(data, center, fs, W, f0, span) {
+  const n = data.length, binHz = fs / n, fLo = center - fs / 2;
+  const col = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const fa = f0 + x / W * span, fb = f0 + (x + 1) / W * span;
+    const ba = (fa - fLo) / binHz, bb = (fb - fLo) / binHz;
+    let m;
+    if (bb - ba > 1) { m = 0; for (let i = Math.max(0, Math.floor(ba)); i <= Math.min(n - 1, Math.floor(bb)); i++) if (data[i] > m) m = data[i]; }
+    else { const bc = (ba + bb) / 2 - 0.5, i0 = Math.min(n - 1, Math.max(0, Math.floor(bc))), i1 = Math.min(n - 1, i0 + 1), t = Math.min(1, Math.max(0, bc - i0)); m = data[i0] * (1 - t) + data[i1] * t; }
+    col[x] = -130 + m / 255 * 120;
+  }
+  return col;
+}
+// waterfall: every spectrum that arrives becomes a row, kept in a queue until it is drawn - so the waterfall never
+// has a gap when the window is moved, covered, minimised or another tab is open (the queue is drawn when it can be)
+const wfQueue = [], WF_QMAX = 3000;
+let wfDrainT = 0;
+function wfDrain() {
+  wfDrainT = performance.now();
+  if (!wfQueue.length || !spec) return;
+  const W = wfC.width, WH = wfC.height; if (!W || !WH) return;
+  const dpr = window.devicePixelRatio || 1, per = Math.max(1, Math.round(dpr));
+  const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
+  const V = viewOf(spec), f0 = V.f0, span = V.span;
+  if (wfView && (Math.abs(wfView.f0 - f0) > 1 || Math.abs(wfView.span - span) > 1) && wfView.W === W) {
+    const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = WH; tmp.getContext("2d").drawImage(wfC, 0, 0);
+    wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);
+    wctx.drawImage(tmp, (f0 - wfView.f0) / wfView.span * W, 0, span / wfView.span * W, WH, 0, 0, W, WH);   // keep the old picture, re-scaled to the new view
+  }
+  wfView = { f0, span, W };
+  const fit = Math.max(1, Math.floor(WH / per));
+  if (wfQueue.length > fit) wfQueue.splice(0, wfQueue.length - fit);   // more than a screenful behind: the oldest would scroll off anyway
+  const rows = wfQueue.splice(0, wfQueue.length);
+  const k = rows.length * per;
+  wctx.drawImage(wfC, 0, 0, W, WH - k, 0, k, W, WH - k);
+  const img = wctx.createImageData(W, 1);
+  rows.forEach((r, j) => {
+    const col = scopeCols(r.data, r.center, r.fs, W, f0, span);
+    for (let x = 0; x < W; x++) {
+      const c = palette[Math.max(0, Math.min(255, Math.round((col[x] - lo) / (hi - lo) * 255)))];
+      img.data[x * 4] = c[0]; img.data[x * 4 + 1] = c[1]; img.data[x * 4 + 2] = c[2]; img.data[x * 4 + 3] = 255;
+    }
+    const y0 = (rows.length - 1 - j) * per;          // newest row at the top
+    for (let q = 0; q < per; q++) wctx.putImageData(img, 0, y0 + q);
+  });
+}
+setInterval(() => { if (performance.now() - wfDrainT > 150) wfDrain(); }, 200);   // keeps going when the display is not drawing
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
@@ -870,17 +934,7 @@ function drawScope(ts) {
   }
   const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
   const V = viewOf(spec), f0 = V.f0, span = V.span;
-  // spectrum columns: interpolate between bins when zoomed in, take the peak when several bins share a pixel
-  const binHz = fs / n, fLo = center - fs / 2;
-  const col = new Float32Array(W);
-  for (let x = 0; x < W; x++) {
-    const fa = f0 + x / W * span, fb = f0 + (x + 1) / W * span;
-    const ba = (fa - fLo) / binHz, bb = (fb - fLo) / binHz;
-    let m;
-    if (bb - ba > 1) { m = 0; for (let i = Math.max(0, Math.floor(ba)); i <= Math.min(n - 1, Math.floor(bb)); i++) if (data[i] > m) m = data[i]; }
-    else { const bc = (ba + bb) / 2 - 0.5, i0 = Math.min(n - 1, Math.max(0, Math.floor(bc))), i1 = Math.min(n - 1, i0 + 1), t = Math.min(1, Math.max(0, bc - i0)); m = data[i0] * (1 - t) + data[i1] * t; }
-    col[x] = -130 + m / 255 * 120;
-  }
+  const col = scopeCols(data, center, fs, W, f0, span);
   const css = getComputedStyle(document.body);
   sctx.fillStyle = "#07090b"; sctx.fillRect(0, 0, W, H);
   sctx.strokeStyle = "rgba(255,255,255,0.07)"; sctx.fillStyle = "rgba(255,255,255,0.45)";
@@ -912,27 +966,7 @@ function drawScope(ts) {
     sctx.strokeStyle = "#ff4040"; sctx.lineWidth = 1.5 * dpr; sctx.beginPath(); sctx.moveTo(xf, stripH); sctx.lineTo(xf, H); sctx.stroke();
     drawVfoFlag(sctx, xf, stripH, W, freq, dpr);
   }
-  // waterfall: rows scroll at the measured frame rate, timed by the display, so the motion is even
-  const WH = wfC.height;
-  if (wfView && (Math.abs(wfView.f0 - f0) > 1 || Math.abs(wfView.span - span) > 1) && wfView.W === W) {
-    const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = WH; tmp.getContext("2d").drawImage(wfC, 0, 0);
-    wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);
-    wctx.drawImage(tmp, (f0 - wfView.f0) / wfView.span * W, 0, span / wfView.span * W, WH, 0, 0, W, WH);   // keep the old picture, re-scaled to the new view
-  }
-  wfView = { f0, span, W };
-  const dt = wfLast ? Math.min(100, ts - wfLast) : 16; wfLast = ts;
-  wfAcc += dt / 1000 * frameEma * dpr;
-  const k = Math.min(Math.floor(wfAcc), 8); wfAcc -= Math.floor(wfAcc);
-  if (k > 0) {
-    wctx.drawImage(wfC, 0, 0, W, WH - k, 0, k, W, WH - k);
-    const row = wctx.createImageData(W, 1);
-    for (let x = 0; x < W; x++) {
-      const p = Math.max(0, Math.min(255, Math.round((col[x] - lo) / (hi - lo) * 255)));
-      const c = palette[p];
-      row.data[x * 4] = c[0]; row.data[x * 4 + 1] = c[1]; row.data[x * 4 + 2] = c[2]; row.data[x * 4 + 3] = 255;
-    }
-    for (let j = 0; j < k; j++) wctx.putImageData(row, 0, j);
-  }
+  wfDrain();
   if (xf >= 0 && xf <= W) { wctx.fillStyle = "rgba(255,64,64,0.8)"; wctx.fillRect(xf - dpr / 2, 0, dpr, 3); }
   $("scopeInfo").textContent = `centre ${fmtMHz(V.c, 4)} MHz · view ${(span / 1e6).toFixed(span < 1e6 ? 3 : 2)} MHz of ${(fs / 1e6).toFixed(2)} · tuned ${fmtMHz(freq, 5)}`;
   drawBandMap();
@@ -2717,6 +2751,16 @@ function setTheme(t, save = true) {
   if (save) { localStorage.setItem("andysdr_theme", t); send({ cmd: "settings", values: { theme: t }, quiet: true }); }
 }
 $("themeSel").onchange = () => setTheme($("themeSel").value);
+/* ----- screen layout (AndySDR 2): Wide = one side panel + big waterfall, Classic = as before ----- */
+function setLayout2(v, save = true) {
+  if (v !== "classic") v = "wide";
+  document.body.classList.toggle("lay-wide", v === "wide");
+  $("lay2Sel").value = v;
+  if (save) { try { localStorage.setItem("andysdr_layout2", v); } catch (e) { /* private window */ } }
+  setTimeout(() => { sizeCanvases(); window.dispatchEvent(new Event("resize")); }, 50);
+}
+$("lay2Sel").onchange = () => setLayout2($("lay2Sel").value);
+try { setLayout2(localStorage.getItem("andysdr_layout2") || "wide", false); } catch (e) { setLayout2("wide", false); }
 // 1.36.0: show the new look once after the update; the old styles stay in Settings > Display > Style
 try { if (!localStorage.getItem("andysdr_gui136")) { localStorage.setItem("andysdr_gui136", "1"); localStorage.setItem("andysdr_theme", "andysdr"); } } catch (e) { /* private window */ }
 setTheme(localStorage.getItem("andysdr_theme") || "andysdr", false);
@@ -4821,6 +4865,8 @@ const HELP = {
   satauto: ["Satellite auto-capture", "Tick Record on a satellite and AndySDR predicts every pass over your position for the next 4 days (listed day by day) (set it with My position or 📍), tunes at acquisition of signal, follows the Doppler shift if Follow Doppler is ticked (open a satellite's Options button for that, minimum elevation, days, dates and RF gain), runs the right decoder and stops when the satellite sets – then puts the radio back as it was. ISS SSTV listens on 145.800 MHz FM (limit it to the ARISS event dates with the date boxes); Meteor-M N2-3 and N2-4 are LRPT on 137.900 MHz (switch to 137.100 if the satellite moves); GOES-19/18 are 1694.1 MHz HRIT from geostationary orbit – AndySDR says honestly when the satellite is below your horizon. Tick the days of the week you want (none ticked = every day) – you never type a time, AndySDR starts each capture only when the satellite is actually above your horizon. Minimum elevation hides low, weak passes. Orbit data (TLEs) is downloaded from CelesTrak and refreshed automatically. A capture you add by hand always takes priority. Only satellites you can actually receive from your position are listed (the GOES satellites over the Americas are hidden in the UK). NOAA 15, 18 and 19 (classic 137 MHz APT) were retired in 2025. From the UK the weather pictures you can receive are Meteor-M N2-3 / N2-4 (137 MHz LRPT – a simple turnstile or V-dipole antenna and an LNA are enough) and Metop-B / Metop-C (1701.3 MHz AHRPT – needs a dish, an L-band LNA and the 6 or 10 MS/s sample rate). Meteor-M rows have a Both receivers tick box (when the second receiver is switched on): ticked, the RSP2 and the Nooelec both record every pass of that satellite and the frames are merged afterwards; unticked, the Nooelec records it alone. Until you tick or untick it, a satellite follows the setting on the Receiver 2 screen."],
   sched: ["Scheduler", "Captures that run by themselves at set times – ideal for weather fax charts, ISS SSTV events and Meteor-M satellite passes. Pick a station from Quick pick (or type a frequency), choose what to do (WEFAX, SSTV, LRPT, record…), the start time on this PC's clock and how long, and either tick days of the week or pick a single date. At the start time AndySDR stops scanning, tunes, runs the decoder; at the end it saves the pictures and puts the radio back exactly as it was. Only one capture can run at a time: if two overlap, the one with the higher Priority takes over the radio (satellite passes count as High) and an interrupted capture carries on afterwards if time is left; overlaps are flagged with ⚠ and listed above the table. ▶ Now runs one straight away. AndySDR must be running (it can run as a server in the background). If a timed capture is set to the same frequency and job as a satellite AndySDR already tracks, it says so and offers to switch it off. That is not an ordinary clash: the timer cannot follow the satellite, it holds the radio whether or not anything is overhead, and because it usually starts first it takes the pass away from the tracking that would have done it properly - a daily capture on 137.900 once left four minutes of a ten-minute Meteor pass. Switching it off loses nothing."],
   bppick: ["Plan › Band › Section", "Drill down through the UK band plan: pick a Plan (amateur, aviation, marine, PMR…), then a Band in it, then a Section (sub-band or key frequency). Tune goes there in the right mode and step; Search section loads it into the Live Activity search; 'Add key frequencies to bank' stores every key frequency in that band (e.g. marine Ch 16/70/AIS, airband 121.5/123.1) into the memory bank you choose. Clicking a coloured strip on the spectrum or a band name in the list also selects it here. Tap the coloured plan buttons underneath to show or hide each plan on the spectrum."],
+  lay2: ["Screen layout", "Wide puts every control - frequency display, signal meter, knobs, keys and quick buttons - in one panel down the left that stays put, and gives the rest of the screen to the spectrum and a tall waterfall; the knobs and keys are bigger. Classic is the earlier arrangement with the radio across the top. On a narrow window or a phone the Classic arrangement is used automatically. Each computer remembers its own choice."],
+  wfpal: ["Waterfall colour", "The colours the waterfall is painted in, weakest to strongest signal. 'Match the style' follows the colour style you picked; or choose Blue, Ice, Emerald, Purple, Magma, Rainbow or Grey. Each computer remembers its own choice. The waterfall keeps recording while the window is moved, covered or minimised and fills in what you missed when you come back."],
   bandplan: ["Band plan size", "Shows the UK band plan as coloured strips across the top of the spectrum and in the band map above it. Off hides it; Small shows main allocations only; Medium adds sub-bands (e.g. 2 m FM simplex) and markers for key frequencies (Ch 16, 121.5, APRS…); Large makes the strips bigger and names the key frequencies. Each computer remembers its own choice."],
   vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency."],
   bandmap: ["Band map", "The whole radio spectrum the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz) on one strip, split into named zones (FM broadcast, Airband, 70 cm …) so you can read where you are – each zone is stretched to the same kind of width, so it is not one even scale. Coloured by who uses it (see the legend in the UK BAND PLAN tab). The red needle is your VFO and the white box is the part the spectrum display is showing. Hover to see a band's name; click a band to jump there in the right mode and step."],

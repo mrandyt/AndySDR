@@ -36,7 +36,7 @@
     <div class="top-status" data-help="topstatus">
       <span class="tchip clock"><small>LOCAL</small><b id="tLocal">--:--:--</b></span>
       <span class="tchip clock"><small>UTC</small><b id="tUtc">--:--:--</b></span>
-      <span class="tchip"><small>RX</small><select id="tRxSel" title="Which receiver the frequency display, waterfall, gain and sound show. The others keep doing their jobs."></select><span id="tRxLeds" class="rxleds"></span></span>
+      <span class="tchip rxchip"><small>RX</small><select id="tRxSel" title="Which receiver the frequency display, waterfall, gain and sound show. The others keep doing their jobs."></select><span id="tRxLeds" class="rxleds"></span></span>
       <span class="tchip minor"><small>SPAN</small><b id="tSpan">–</b></span>
       <span class="tchip minor"><small>FILTER</small><b id="tBw">–</b></span>
       <span class="tchip"><small>STATE</small><b id="tState">MANUAL</b></span>
@@ -1172,6 +1172,12 @@
         <option value="pro2045">PRO-2045 Classic</option>
       </select>
     </label>
+          <label class="set-pick" data-help="lay2">Screen layout
+      <select id="lay2Sel">
+        <option value="wide">Wide – controls in a side panel, big waterfall (new)</option>
+        <option value="classic">Classic – radio on top</option>
+      </select>
+    </label>
           <label class="theme-pick" data-help="layout" hidden>Layout
       <select id="layoutSel">
         <option value="auto">Auto</option>
@@ -1183,7 +1189,11 @@
         <div class="card" data-find="spectrum waterfall band plan repeaters size height display zoom">
           <h3>Spectrum & waterfall</h3>
           <p class="small muted">What is drawn on the spectrum and how big the two displays are. You can also drag the bar between them.</p>
-          <div class="set-form"><label class="set-pick" data-help="bandplan">Band plan <select id="bpSize">
+          <div class="set-form"><label class="set-pick" data-help="wfpal">Waterfall colour <select id="wfPal">
+      <option value="auto">Match the style</option><option value="blue">Blue</option><option value="ice">Ice (cyan)</option>
+      <option value="emerald">Emerald (green)</option><option value="purple">Purple</option><option value="magma">Magma (red-pink)</option>
+      <option value="rainbow">Rainbow (classic)</option><option value="grey">Grey</option></select></label>
+          <label class="set-pick" data-help="bandplan">Band plan <select id="bpSize">
       <option value="0">Off</option><option value="1">Small</option><option value="2" selected>Medium</option><option value="3">Large</option><option value="4">Extra large</option>
     </select></label>
           <label class="set-pick" data-help="repmarks"><input type="checkbox" id="repMarks" checked> Repeaters <select id="repMarksKm" title="Only show repeaters this close to your position (set it in Settings › Location &amp; GPS or the REPEATERS tab)">

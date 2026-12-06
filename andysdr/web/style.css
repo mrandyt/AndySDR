@@ -1824,8 +1824,10 @@ body.phone .snd-mapbox{height:300px}
 .tchip #tRxSel { background: var(--panel, #1a1d22); color: inherit; border: 1px solid var(--line, #333); border-radius: 5px; font-size: 12px; font-weight: 700; padding: 1px 4px; max-width: 15em; }
 
 /* remaster stage 2: one light per receiver next to the RX chip */
-.rxleds { display: inline-flex; gap: 6px; margin-left: 6px; align-items: center; }
-.rxled { display: inline-flex; gap: 3px; align-items: center; font-size: 10px; opacity: .65; cursor: pointer; }
+.rxleds { display: inline-flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.rxled { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; opacity: .7; cursor: pointer; white-space: nowrap; }
+[data-theme] .tchip.rxchip { flex: 1 1 100%; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; }
+.rxchip select { font-size: 14px; padding: 6px 8px; border-radius: 8px; background: var(--key); color: var(--key-ink); border: 1px solid var(--line); max-width: 100%; }
 .rxled.cur { opacity: 1; font-weight: 700; }
 .rxled .led { width: 8px; height: 8px; }
 
@@ -1879,4 +1881,33 @@ body.phone .snd-mapbox{height:300px}
   --lcd: #a9c48a; --lcd-on: #142010; --lcd-off: rgba(20,32,16,.10);
   --knob: #232427; --knob-ring: #55575d; --grille: #26272a;
   --scope-line: #9fd36a; --scope-fill: rgba(159,211,106,.18);
+}
+
+/* ---- AndySDR 2 "Wide" layout (remaster stage 3b): every control in one side panel, the waterfall fills the rest ---- */
+@media (min-width: 1150px) {
+  body.lay-wide:not(.phone):not(.cr) main.wrap { display: flex; flex-direction: column; gap: 14px; padding: 14px 14px 30px 434px; max-width: none; margin: 0; }
+  body.lay-wide:not(.phone):not(.cr) .radio { position: fixed; left: 14px; top: calc(var(--topbar-h, 56px) + 10px); bottom: 10px; width: 406px;
+    overflow-y: auto; overflow-x: hidden; z-index: 10; box-sizing: border-box; scrollbar-width: thin; }
+  body.lay-wide:not(.phone):not(.cr) .radio-top { flex-wrap: wrap; padding: 8px 12px; gap: 6px; }
+  body.lay-wide:not(.phone):not(.cr) .top-status { justify-content: flex-start; gap: 5px; }
+  body.lay-wide:not(.phone):not(.cr) .radio-body { display: flex; flex-direction: column; gap: 16px; padding: 14px; }
+  body.lay-wide:not(.phone):not(.cr) .radio-center { display: contents; }
+  body.lay-wide:not(.phone):not(.cr) .lcd { order: 1; }
+  body.lay-wide:not(.phone):not(.cr) .radio-left { order: 2; }
+  body.lay-wide:not(.phone):not(.cr) .radio-right { order: 3; }
+  body.lay-wide:not(.phone):not(.cr) .quick { order: 4; max-width: none; }
+  body.lay-wide:not(.phone):not(.cr) .q-jump { order: 4; }
+  body.lay-wide:not(.phone):not(.cr) .radio-left .grille, body.lay-wide:not(.phone):not(.cr) .model-sub { display: none; }
+  /* bigger, clearer controls - easier on a touch screen or a remote PC */
+  body.lay-wide:not(.phone):not(.cr) .knobs { justify-content: space-around; }
+  body.lay-wide:not(.phone):not(.cr) .knob-wrap { width: 104px; gap: 6px; }
+  body.lay-wide:not(.phone):not(.cr) .knob { width: 86px; height: 86px; }
+  body.lay-wide:not(.phone):not(.cr) .knob-wrap label { font-size: 12px; }
+  body.lay-wide:not(.phone):not(.cr) .knob-wrap output { font-size: 14px; }
+  body.lay-wide:not(.phone):not(.cr) .radio .key { padding: 13px 6px; font-size: 14px; min-height: 46px; border-radius: 8px; }
+  body.lay-wide:not(.phone):not(.cr) .fkeys { gap: 9px; }
+  /* the waterfall takes all the height that is left */
+  body.lay-wide:not(.phone):not(.cr) .scope { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-h, 56px) - 30px); box-sizing: border-box; }
+  body.lay-wide:not(.phone):not(.cr) #spec { height: calc(210px + var(--bp-strip, 30px)); flex: none; }
+  body.lay-wide:not(.phone):not(.cr) #wf { flex: 1 1 auto; height: auto; min-height: 300px; }
 }
