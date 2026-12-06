@@ -55,10 +55,12 @@ while time.time() - t0 < 25 and not (acars and any(x.get("lock") for x in status
     time.sleep(0.3)
 st = r.state()
 check("decoder is active", st["decoder"] == "aero", st["decoder"])
-check("tuned into the Inmarsat band (1546.100 MHz default)", abs(r.freq - 1546100000) < 1, r.freq)
+from andysdr import aero as _aero
+_def = int(round(_aero.CHANNELS[0]["mhz"] * 1e6))
+check("tuned into the Inmarsat band (default AERO channel)", abs(r.freq - _def) < 1, r.freq)
 check("mode is a 25 kHz digital channel", r.mode == "DIG25", r.mode)
 check("message reached the AIRCRAFT TEXT store", bool(acars) and acars[0]["reg"] == "G-EUUU" and acars[0]["via"] == "AERO"
-      and acars[0]["icao"] == "4CA123" and acars[0]["freq"] == 1546100000, acars[:1])
+      and acars[0]["icao"] == "4CA123" and acars[0]["freq"] == _def, acars[:1])
 check("status says locked on 600 bit/s", any(x.get("lock") and x.get("mode") == "p600" and x.get("bps") == 600 for x in status), status[-2:])
 check("SatDump is receiving IQ from the radio", any(isinstance(l, str) and l.startswith("bytes=") and int(l[6:]) > 100000 for l in logs), logs[-4:])
 

@@ -159,6 +159,10 @@ def survey_audit(rows, step, sweeps, hop=0):
     return out, summary
 
 
+AUTO_CENTRE_MIN = 150.0        # Hz - below this the VFO is close enough, leave it
+AUTO_CENTRE_MAX = 2500.0       # Hz - above this a measured offset is a neighbouring carrier, not cold-start drift: do not auto-jump
+
+
 class Radio:
     def __init__(self, settings):
         self.s = settings
@@ -602,17 +606,22 @@ class Radio:
             self.warmup.record(key, self.freq, off if not locked else 0.0)
         if locked or snr is None or snr < 6:
             return
-        if abs(off) > 150 and now - getattr(self, "_recentre_t", 0) > 18:
+        # Auto-centre only for genuine cold-start drift: a small-to-moderate offset.  A large offset is almost always a
+        # stronger neighbouring carrier the estimator latched onto when STD-C is weak - never auto-jump to it (the
+        # manual Centre button can still make a bigger correction when the user asks for one).
+        if AUTO_CENTRE_MIN < abs(off) <= AUTO_CENTRE_MAX and now - getattr(self, "_recentre_t", 0) > 18:
             self._recentre_t = now
             log.info("warm-up auto-centre: %+.0f Hz (snr %.0f)", off, snr)
-            self.call(self._do_aero_centre)
+            self.call(lambda: self._do_aero_centre(AUTO_CENTRE_MAX))
 
-    def _do_aero_centre(self):
+    def _do_aero_centre(self, limit=None):
         a = self.decoders.aero
         if not a or self.decoders.active != "aero":
             return
         m = a.measurement()
         if not m or abs(m[0]) < 5:
+            return
+        if limit is not None and abs(m[0]) > limit:    # the carrier moved out of the drift window since we scheduled this
             return
         self._stop_scan()
         self.channel = None

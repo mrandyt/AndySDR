@@ -218,7 +218,8 @@ class SatRx:
         """A working dongle gets louder (at least its own noise) when the gain goes up; a frozen tuner does not
         (3-4 Dec: the Nooelec sat at the same level from 0 to 49.6 dB and heard nothing for a night of passes).
         Takes about a second at the start of a pass.  True when it responds, or when it cannot be measured."""
-        try:
+        want = dev.gain                                      # set_gain overwrites dev.gain, so remember the pass gain and
+        try:                                                 # always put it back - otherwise the probe leaves it at max
             lo, hi = dev.gain_range()
             if not hi > lo:
                 return True
@@ -227,7 +228,7 @@ class SatRx:
                 a = self._level_db(dev)
                 dev.set_gain(hi)
                 b = self._level_db(dev)
-                dev.set_gain(dev.gain)
+                dev.set_gain(want)
                 if a is None or b is None:
                     return True
                 if b - a >= GAIN_ALIVE_DB:
@@ -240,10 +241,14 @@ class SatRx:
                     dev.open()
                     dev.set_sample_rate(SAMPLE_RATE)
                     dev.set_center(dev.center)
-                    dev.set_gain(dev.gain)
+                    dev.set_gain(want)
             return False
         except Exception:                                    # noqa: BLE001
             log.exception("second receiver gain check")
+            try:
+                dev.set_gain(want)
+            except Exception:                                # noqa: BLE001
+                pass
             return True
 
     def _event(self, level, text):

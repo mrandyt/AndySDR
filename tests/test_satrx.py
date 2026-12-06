@@ -37,7 +37,8 @@ class FakeDongle(devices.BaseDevice):
         k = np.arange(self.t, self.t + n); self.t += n
         off = 137900000 - self.center                         # the satellite sits here relative to the centre
         rng = np.random.default_rng(self.t)
-        x = 0.05 * (rng.standard_normal(n) + 1j * rng.standard_normal(n)) + 0.3 * np.exp(2j * np.pi * off * k / self.sample_rate)
+        amp = 0.02 + (self.gain / 49.6) * 0.5                  # the dongle's gain changes the level (so the tuner-alive check passes)
+        x = 0.05 * (rng.standard_normal(n) + 1j * rng.standard_normal(n)) + amp * np.exp(2j * np.pi * off * k / self.sample_rate)
         return x.astype(np.complex64)
 
 class FakeSched:
