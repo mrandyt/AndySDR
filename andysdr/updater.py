@@ -74,6 +74,7 @@ def update_script(args, exe, logf, relaunch=""):
         # Explorer did not start it (no desktop session to hand it to?): start it directly rather than leave the radio off
         f'tasklist /FI "IMAGENAME eq AndySDR.exe" | find /I "AndySDR.exe" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
         f"echo %date% %time% INFO update task: AndySDR started again >> {q(logf)}",
+        "exit",          # close the helper console so no ping/find window is left on screen
         ""])
 
 

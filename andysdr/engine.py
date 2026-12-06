@@ -1082,9 +1082,9 @@ class Radio:
         if h is None or not self.job or not self.dev or now - self._hunt_t < 1.0 or self.discard:
             return
         self._hunt_t = now
-        if now - getattr(self, "_sh_t", 0) > 60 and not getattr(self, "_sh_busy", False):
+        if now - getattr(self, "_sh_t", 0) > 600 and not getattr(self, "_sh_busy", False):
             lat, lon = self.s.get("adsb_lat"), self.s.get("adsb_lon")
-            if lat is not None and lon is not None and self.s.get("sondehub", True):
+            if lat is not None and lon is not None and self.s.get("sondehub_auto", False):   # off by default: do not poll the SondeHub API in the background (issue #3). Use the manual lookup instead.
                 self._sh_t, self._sh_busy = now, True
 
                 def get(lat=float(lat), lon=float(lon), hunt=h):
