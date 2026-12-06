@@ -2558,12 +2558,9 @@ function topRxName(d) {
 }
 function renderTopRx() {
   const sel = $("tRxSel"); if (!sel) return;
-  const list = (window.DEVLIST || []).filter((d) => !(d.kind === "rtlsdr" && String(d.key).startsWith("rtlsdr:")));  // show the USB-position entries, not the serial twins
-  let opts = list.map((d) => `<option value="${esc(d.key)}">${esc(topRxName(d))}</option>`);
-  const cur = DEV && DEV.key;
-  if (cur && !list.some((d) => d.key === cur)) opts.unshift(`<option value="${esc(cur)}">${esc((S && S.device) ? S.device.replace(/^SDRplay\s*/i, "") : cur)}</option>`);
-  sel.innerHTML = opts.join("");
-  if (cur) sel.value = cur;
+  const opts = [["view:main", "RSP2 \u00b7 L-band"], ["view:rx2", "Dipole \u00b7 137 MHz"], ["view:rx3", "Discone \u00b7 scan / digital"]];
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+  sel.value = window.RXVIEW || "view:main";
 }
 function applyDeviceBandplan() {
   if (!DEV || !DEV.freq_max) return;
@@ -2629,7 +2626,12 @@ function renderBias(b) {
 }
 $("biasTest").onclick = () => send({ cmd: "bias_test" });
 $("devOpen").onclick = () => send({ cmd: "device", key: $("devSel").value });
-$("tRxSel").onchange = () => send({ cmd: "device", key: $("tRxSel").value });
+$("tRxSel").onchange = () => {
+  window.RXVIEW = $("tRxSel").value;
+  if (window.RXVIEW === "view:rx2") showTab("rx2");
+  else if (window.RXVIEW === "view:rx3") showTab("rx3r");
+  else window.scrollTo(0, 0);   // the RSP2 VFO + waterfall is the always-on panel at the top
+};
 $("devRefresh").onclick = () => send({ cmd: "refresh_devices" });
 $("tcpAdd").onclick = () => { if ($("tcpAddr").value.includes(":")) send({ cmd: "add_rtltcp", addr: $("tcpAddr").value.trim() }); else toast("Use host:port, e.g. 192.168.1.20:1234", "warn"); };
 $("rateSel").onchange = () => send({ cmd: "device_setting", key: "sample_rate", value: +$("rateSel").value });
