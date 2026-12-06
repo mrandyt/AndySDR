@@ -23,9 +23,23 @@
       if (v < floorDb + 10) continue;                     // at least 10 dB over the noise
       if (v < db(i - 1) || v < db(i + 1)) continue;       // a local peak
       if (v - db(i - 3) < 6 && v - db(i + 3) < 6) continue; // and reasonably narrow
-      out.push({ freq: Math.round(f), snr: Math.round(v - floorDb) });
+      // estimate the carrier's width (bins within 6 dB of the peak) -> kHz, to classify the signal type
+      const binHz = fs / n; let lo = i, hi = i;
+      while (lo > 1 && db(lo - 1) > v - 6) lo--;
+      while (hi < n - 2 && db(hi + 1) > v - 6) hi++;
+      const widthHz = (hi - lo + 1) * binHz;
+      out.push({ freq: Math.round(f), snr: Math.round(v - floorDb), width: Math.round(widthHz) });
     }
     return out;
+  }
+
+  function classify(p) {
+    const mhz = p.freq / 1e6, w = p.width || 0;
+    if (mhz < 1544) return w <= 3000 ? { t: "Ship data (STD-C / EGC)", sub: "stdc", data: true } : { t: "Inmarsat-C channel", sub: "stdc", data: true };
+    // AERO region 1544-1547
+    if (w >= 7000) return { t: "AERO-H data (10.5 kbit/s)", sub: "p10500", data: true };
+    if (w >= 5000) return { t: "Voice / call channel (AERO-C) — not decoded", sub: "auto", data: false };
+    return { t: "Aircraft data (AERO 600/1200)", sub: "auto", data: true };
   }
 
   window.lbandScan = async function () {
@@ -52,9 +66,11 @@
         }
       }
       found.sort((a, b) => a.freq - b.freq);
-      const startOn = (f) => {
+      // classify by frequency region and width (like OnAir): what kind of signal each carrier is
+      for (const p of found) p.cls = classify(p);
+      const startOn = (f, sub) => {
         send({ cmd: "tune", freq: f, mode: "DIG25" });
-        const sub = f < 1544e6 ? "stdc" : "auto";          // below ~1544 is STD-C territory; the AERO channels are 1545–1546
+        sub = sub || (f < 1544e6 ? "stdc" : "auto");
         $("aeroMode") && ($("aeroMode").value = sub);
         setTimeout(() => { send({ cmd: "decoder", id: "aero", sub }); setTimeout(() => send({ cmd: "aero_centre" }), 2500); }, 200);
       };
@@ -63,11 +79,12 @@
         send({ cmd: "tune", freq: prevFreq, mode: "DIG25" });
         if (prevDec === "aero") setTimeout(() => send({ cmd: "decoder", id: "aero", sub: prevSub }), 200);
       } else {
-        const best = found.slice().sort((a, b) => b.snr - a.snr)[0];   // auto-start the strongest and let AERO lock it
-        box.innerHTML = `<b>Carriers found</b> – auto-tuning the strongest (${(best.freq / 1e6).toFixed(4)} MHz, +${best.snr} dB) and starting AERO. Click another to switch:<br>` +
-          found.map((p) => `<button class="btn sm lbandHit${p === best ? " running" : ""}" data-f="${p.freq}">${(p.freq / 1e6).toFixed(4)} MHz · +${p.snr} dB</button>`).join(" ");
-        box.querySelectorAll(".lbandHit").forEach((b) => b.onclick = () => startOn(+b.dataset.f));
-        startOn(best.freq);
+        const dataHits = found.filter((p) => p.cls.data);
+        const best = (dataHits.length ? dataHits : found).slice().sort((a, b) => b.snr - a.snr)[0];
+        box.innerHTML = `<b>${found.length} carriers found</b> – auto-tuning the strongest data channel. Click any to switch:<table class="tbl" style="margin-top:4px"><tr><th>Freq</th><th>Signal</th><th>Width</th><th>Type</th></tr>` +
+          found.map((p) => `<tr class="lbandHit${p === best ? " running" : ""}" data-f="${p.freq}" data-sub="${p.cls.sub}" style="cursor:pointer"><td>${(p.freq / 1e6).toFixed(4)}</td><td>+${p.snr} dB</td><td>${(p.width / 1000).toFixed(1)} kHz</td><td>${p.cls.t}</td></tr>`).join("") + "</table>";
+        box.querySelectorAll(".lbandHit").forEach((b) => b.onclick = () => startOn(+b.dataset.f, b.dataset.sub));
+        startOn(best.freq, best.cls.sub);
       }
     } catch (e) {
       box.textContent = "Scan stopped: " + e;

@@ -2545,7 +2545,25 @@ $("recRefresh").onclick = () => send({ cmd: "recordings" });
 
 /* ----- receiver ----- */
 function renderDevices(list) {
+  window.DEVLIST = list || window.DEVLIST || [];
   $("devSel").innerHTML = (list || []).map((d) => `<option value="${esc(d.key)}" ${d.key === DEV.key ? "selected" : ""}>${esc(d.label)} (${d.kind})</option>`).join("");
+  renderTopRx();
+}
+function topRxName(d) {
+  if (d.kind === "sim") return "Simulator";
+  if (d.kind === "sdrplay" || /sdrplay|rsp/i.test(d.label)) return "RSP2 \u00b7 L-band";
+  if (d.key === "rtlpos:0" || /00000001/.test(d.label)) return "Dipole \u00b7 137 MHz";
+  if (d.key === "rtlpos:1" || /discone|21509821/i.test(d.label)) return "Discone \u00b7 scan / digital";
+  return d.label;
+}
+function renderTopRx() {
+  const sel = $("tRxSel"); if (!sel) return;
+  const list = (window.DEVLIST || []).filter((d) => !(d.kind === "rtlsdr" && String(d.key).startsWith("rtlsdr:")));  // show the USB-position entries, not the serial twins
+  let opts = list.map((d) => `<option value="${esc(d.key)}">${esc(topRxName(d))}</option>`);
+  const cur = DEV && DEV.key;
+  if (cur && !list.some((d) => d.key === cur)) opts.unshift(`<option value="${esc(cur)}">${esc((S && S.device) ? S.device.replace(/^SDRplay\s*/i, "") : cur)}</option>`);
+  sel.innerHTML = opts.join("");
+  if (cur) sel.value = cur;
 }
 function applyDeviceBandplan() {
   if (!DEV || !DEV.freq_max) return;
@@ -2611,6 +2629,7 @@ function renderBias(b) {
 }
 $("biasTest").onclick = () => send({ cmd: "bias_test" });
 $("devOpen").onclick = () => send({ cmd: "device", key: $("devSel").value });
+$("tRxSel").onchange = () => send({ cmd: "device", key: $("tRxSel").value });
 $("devRefresh").onclick = () => send({ cmd: "refresh_devices" });
 $("tcpAdd").onclick = () => { if ($("tcpAddr").value.includes(":")) send({ cmd: "add_rtltcp", addr: $("tcpAddr").value.trim() }); else toast("Use host:port, e.g. 192.168.1.20:1234", "warn"); };
 $("rateSel").onchange = () => send({ cmd: "device_setting", key: "sample_rate", value: +$("rateSel").value });
@@ -3069,7 +3088,7 @@ function bwInit() {
 
 function renderTop() {
   const set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
-  set("tRx", S.device ? S.device.replace(/^SDRplay\s*/i, "").slice(0, 26) : "–");
+  if (window.renderTopRx) renderTopRx();
   set("tSpan", S.fs ? (S.fs / 1e6).toFixed(2) + " MS/s" : "–");
   set("tBw", S.bw ? fmtBw(S.bw) + " " + S.mode : "–");
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
