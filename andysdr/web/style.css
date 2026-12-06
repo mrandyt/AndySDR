@@ -541,7 +541,7 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
 .leds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 7px 6px 5px; border-radius: 6px; background: rgba(0,0,0,.28);
   box-shadow: inset 0 2px 5px rgba(0,0,0,.55); }
 .ledbox { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 8.5px; letter-spacing: 1px; color: var(--muted); font-weight: 700; }
-.led.amber.on { background: #ffb000; box-shadow: 0 0 8px #ffb000; }
+.led.amber.on { background: #f7e41f; box-shadow: 0 0 8px #f7e41f; }
 .led.blue.on { background: #3aa3ff; box-shadow: 0 0 8px #3aa3ff; }
 .led.red.on { background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b; }
 .led.amber { background: #3a2a05; } .led.blue { background: #0a2236; } .led.red { background: #3b0d0d; }
@@ -864,7 +864,7 @@ html, body { touch-action: pan-x pan-y; }   /* a two-finger pinch zooms the spec
 .rope { position: relative; height: 22px; background: #101319; clip-path: polygon(0 42%, 100% 0, 100% 100%, 0 58%); }
 .rope s { position: absolute; left: 0; top: 0; bottom: 0; min-width: 0; text-decoration: none; transition: width .09s linear; display: block;
   filter: drop-shadow(0 0 7px var(--glow, rgba(23,224,107,.8))); }
-.rope s i { position: absolute; inset: 0; background-image: linear-gradient(90deg, #17e06b 0%, #8fe82f 28%, #f7e41f 48%, #ff9a1a 72%, #ff3b30 100%); background-repeat: no-repeat; }
+.rope s i { position: absolute; inset: 0; background-image: linear-gradient(90deg, #17e06b 0%, #1fd6c0 30%, #4aa8ff 55%, #b48cff 78%, #ff3b5c 100%); background-repeat: no-repeat; }
 .rope s i::after { content: ""; position: absolute; left: 3px; right: 3px; top: 43%; height: 14%; background: rgba(255,255,255,.7); filter: blur(.5px); }
 .rope-wrap:has(> .rope:not(.sql)) { filter: none; }
 .rope.sql { height: 8px; clip-path: none; border-radius: 999px; background: #101319; box-shadow: inset 0 0 0 1px #1d2128; }
@@ -1403,7 +1403,7 @@ body.phone #tab-set .card { padding: 14px; }
 /* =====================================================================
    Colour code for buttons that mean the same thing
      red    = recording / stop          (REC, decoder OFF)
-     orange = lock out / ignore         (L/O, SKIP 10 MIN, LOCK OUT, UNSKIP)
+     purple = lock out / ignore         (L/O, SKIP 10 MIN, LOCK OUT, UNSKIP)
      green  = scanning / searching      (SCAN, SRCH)
    Tinted = ready, solid = switched on. Add k-rec / k-lock / k-go to any button to use it.
    ===================================================================== */
@@ -1678,7 +1678,7 @@ body.cr .rx2p { display: none; }           /* the control-room layout docks the 
 [data-theme="andysdr"] .help-btn, [data-theme="andysdr"] .btn { border-radius: 3px; }
 [data-theme="andysdr"] { --c-go: #4aa8ff; --c-go-bg: rgba(74,168,255,.15); --c-go-ink: #04111f; }
 [data-theme="andysdr"] .rope.sql s { background: #4aa8ff; box-shadow: 0 0 8px 1px rgba(74,168,255,.7); }
-[data-theme="andysdr"] .rope s i { background-image: linear-gradient(90deg, #2f6fc0 0%, #4aa8ff 35%, #9ad4ff 55%, #f7e41f 75%, #ff3b30 100%); }
+[data-theme="andysdr"] .rope s i { background-image: linear-gradient(90deg, #2f6fc0 0%, #4aa8ff 35%, #9ad4ff 55%, #b48cff 78%, #ff3b5c 100%); }
 [data-theme="andysdr"] .lcd-flags span#fScan.on, [data-theme="andysdr"] .lcd-flags span#fSrch.on { color: #4aa8ff; border-color: #4aa8ff; }
 [data-theme="andysdr"] .mled.on { background: #4aa8ff; box-shadow: 0 0 10px #4aa8ff; }
 
@@ -1898,6 +1898,7 @@ body.phone .snd-mapbox{height:300px}
   body.lay-wide:not(.phone):not(.cr) .quick { order: 4; max-width: none; }
   body.lay-wide:not(.phone):not(.cr) .q-jump { order: 4; }
   body.lay-wide:not(.phone):not(.cr) .radio-left .grille, body.lay-wide:not(.phone):not(.cr) .model-sub { display: none; }
+  body.lay-wide:not(.phone):not(.cr) .top-status .tchip:nth-child(6), body.lay-wide:not(.phone):not(.cr) .top-status .tchip:nth-child(8) { display: inline-flex; }
   /* bigger, clearer controls - easier on a touch screen or a remote PC */
   body.lay-wide:not(.phone):not(.cr) .knobs { justify-content: space-around; }
   body.lay-wide:not(.phone):not(.cr) .knob-wrap { width: 104px; gap: 6px; }

@@ -29,7 +29,7 @@ ORDER = ("lband", "meteor", "discone")
 
 # Status keys every receiver reports, whatever it is underneath.
 KEYS = ("id", "name", "antenna", "use", "device", "running", "doing",
-        "freq", "mode", "gain", "gain_min", "gain_max", "squelch", "level", "locked", "error", "can_tune")
+        "freq", "mode", "gain", "gain_min", "gain_max", "squelch", "level", "locked", "error", "can_tune", "decoder")
 
 
 def _num(v, default=None):
@@ -56,7 +56,7 @@ class Receiver:
         out = {"id": self.id, "name": r.get("name", self.id), "antenna": r.get("antenna", ""),
                "use": r.get("use", ""), "device": "", "running": False, "doing": "", "freq": None,
                "mode": "", "gain": None, "gain_min": None, "gain_max": None, "squelch": None, "level": None, "locked": None,
-               "error": "", "can_tune": self.can_tune}
+               "error": "", "can_tune": self.can_tune, "decoder": ""}
         try:
             out.update({k: v for k, v in self._raw().items() if k in KEYS})
         except Exception as e:                           # noqa: BLE001 - one bad receiver must not hide the others
@@ -72,6 +72,9 @@ class Receiver:
     def set_squelch(self, db):
         raise NotImplementedError(f"{self.id} has no squelch control here")
 
+    def set_decoder(self, dec_id, sub="auto"):
+        raise NotImplementedError("The 137 MHz receiver only records Meteor passes - pick L-band or Discone for decoders")
+
 
 class MainReceiver(Receiver):
     """The RSP2 / main radio (engine.Radio)."""
@@ -86,7 +89,7 @@ class MainReceiver(Receiver):
                 "doing": dec.upper() if dec else (st.get("mode") or ""),
                 "freq": _num(st.get("freq")), "mode": st.get("mode") or "",
                 "gain": _num(st.get("gain")), "squelch": _num(st.get("squelch")),
-                "level": _num(st.get("level")), "locked": locked}
+                "level": _num(st.get("level")), "locked": locked, "decoder": dec}
         return out                                       # gain range: the screen already has it (DEV), no hardware call here
 
     def tune(self, freq, mode=None):
@@ -97,6 +100,11 @@ class MainReceiver(Receiver):
 
     def set_squelch(self, db):
         self.radio.set_squelch(float(db))
+
+    def set_decoder(self, dec_id, sub="auto"):
+        self.radio.set_decoder(dec_id or "", sub)
+        if callable(getattr(self.radio, "remember_run", None)):
+            self.radio.remember_run(dec_id or "", sub)
 
 
 class SatReceiver(Receiver):
@@ -130,7 +138,24 @@ class DisconeReceiver(Receiver):
                 "gain": _num(s.get("m_gain") if s.get("manual") else s.get("gain")), "gain_min": 0.0, "gain_max": 50.0,
                 "squelch": _num(s.get("scan_sq") if mode == "scan" else s.get("m_squelch")),
                 "level": _num(s.get("m_level") if s.get("manual") and s.get("m_level") is not None else s.get("level")),
-                "error": s.get("error") or ""}
+                "error": s.get("error") or "", "decoder": s.get("decoder") or (mode if mode in ("adsb", "vdl2") else "")}
+
+    def set_decoder(self, dec_id, sub="auto"):
+        """Decoders on the discone: ADS-B and VDL2 are its built-in jobs, the rest run on its own decoder manager."""
+        from .rx3 import DISCONE_DECODERS
+        rx = self.radio.rx3
+        if not dec_id or dec_id == "off":
+            rx.decoder_stop()
+            if rx.status().get("job") in ("adsb", "vdl2"):
+                rx.configure(job="auto")
+        elif dec_id in ("adsb", "vdl2"):
+            rx.decoder_stop()
+            rx.manual_on(False)
+            rx.configure(job=dec_id)
+        elif dec_id in DISCONE_DECODERS:
+            rx.decoder_start(dec_id, sub)
+        else:
+            raise NotImplementedError(f"{dec_id} runs on the L-band receiver - switch RX to L-band to start it")
 
     def tune(self, freq, mode=None):
         self.radio.rx3.manual_tune(freq=int(freq), mode=mode)
@@ -176,6 +201,8 @@ class ReceiverHub:
                 rx.set_gain(kw["value"])
             elif action == "squelch":
                 rx.set_squelch(kw["value"])
+            elif action == "decoder":
+                rx.set_decoder(kw.get("value") or "", kw.get("sub") or "auto")
             else:
                 return False, f"unknown action {action!r}"
             return True, ""

@@ -107,6 +107,14 @@ function connect() {
 }
 function send(o) {
   const id = window.RXID || "lband";
+  if (o && !o.main) {                                        // each decoder starts on the receiver whose antenna suits it
+    if (o.cmd === "adsb_start") o = { cmd: "decoder", id: "adsb" };
+    else if (o.cmd === "adsb_stop" && viewDecoder("discone") === "adsb") o = { cmd: "rx_cmd", id: "discone", action: "decoder", value: "" };
+    if (o.cmd === "decoder") {
+      const to = DEC_RX[o.id] || id;
+      if (to !== "lband") o = { cmd: "rx_cmd", id: to, action: "decoder", value: o.id || "", sub: o.sub || "auto" };
+    }
+  }
   if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
     const r = { cmd: "rx_cmd", id, action: RX_ACTIONS[o.cmd] };
     if (o.cmd === "tune") { r.freq = o.freq; if (o.mode) r.mode = o.mode; } else r.value = o.value;
@@ -115,6 +123,14 @@ function send(o) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
 }
 const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
+// which receiver a decoder belongs on, whatever you are viewing; every other decoder starts on the receiver you are viewing
+const DEC_RX = { adsb: "discone", vdl2: "discone", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "lband", tetrapol: "lband" };
+function viewDecoder(id) {                            // the decoder running on a receiver ("" = none)
+  id = id || window.RXID || "lband";
+  if (id === "lband") return S.decoder || "";
+  const r = (window.RXS || []).find((x) => x.id === id);
+  return r ? (r.decoder || "") : "";
+}
 const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 scan / digital" };
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
@@ -174,7 +190,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } } else if (d && d.error) toast(d.error, "warn"); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -342,7 +358,7 @@ function segText(txt, len, h) {
 }
 
 const ROPE_Y0 = 42;                                   // % of the meter height above the slim (left) end of the wedge
-const ROPE_STOPS = [[0, [23, 224, 107]], [28, [143, 232, 47]], [48, [247, 228, 31]], [72, [255, 154, 26]], [100, [255, 59, 48]]];
+const ROPE_STOPS = [[0, [23, 224, 107]], [30, [31, 214, 192]], [55, [74, 168, 255]], [78, [180, 140, 255]], [100, [255, 59, 92]]];   // green, teal, blue, violet, red - no orange
 function ropeColour(p) {                              // colour of the track at this point, for the glow
   let a = ROPE_STOPS[0], b = ROPE_STOPS[ROPE_STOPS.length - 1];
   for (let i = 1; i < ROPE_STOPS.length; i++) if (p <= ROPE_STOPS[i][0]) { a = ROPE_STOPS[i - 1]; b = ROPE_STOPS[i]; break; }
@@ -403,7 +419,7 @@ function renderLCD() {
   const pct = (v) => Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100;
   const lvl = mLvl ?? -120, sqv = mSq ?? -120;
   const sg = pct(lvl), sq = sqv <= -119 ? 0 : pct(sqv);
-  // wedge meter: slim and green on the left, widening through orange into red; the colours stay put along the track
+  // wedge meter: slim and green on the left, widening through blue and violet into red; the colours stay put along the track
   const sig = $("ropeSig"), fill = sig.firstElementChild, f = sg / 100, topY = ROPE_Y0 * (1 - f);
   sig.style.width = sg.toFixed(1) + "%";
   fill.style.backgroundSize = (10000 / Math.max(sg, 1)).toFixed(0) + "% 100%";
@@ -468,7 +484,7 @@ function renderState() {
   document.querySelectorAll("[data-k=scan]").forEach((b) => b.classList.toggle("on", S.scan === "scan"));
   document.querySelectorAll("[data-k=srch]").forEach((b) => b.classList.toggle("on", S.scan === "search"));
   document.querySelectorAll("[data-k=rec]").forEach((b) => b.classList.toggle("on", S.recording));
-  document.querySelectorAll("#decBtns .btn").forEach((b) => b.classList.toggle("on", b.dataset.id === S.decoder));
+  document.querySelectorAll("#decBtns .btn").forEach((b) => b.classList.toggle("on", b.dataset.id === viewDecoder() || (DEC_RX[b.dataset.id] === "discone" && viewDecoder("discone") === b.dataset.id)));
   highlightMemRow();
   renderAero();
 }
@@ -2063,7 +2079,7 @@ $("aeroFreqs").addEventListener("click", (e) => {
   send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" });
   setTimeout(() => send({ cmd: "decoder", id: "aero", sub: b.dataset.m }), 150);
 });
-$("aeroStart").onclick = () => (S.decoder === "aero" ? send({ cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
+$("aeroStart").onclick = () => (S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
 $("aeroMode").onchange = () => { if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }); };
 $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
 function renderAero() {
@@ -2224,7 +2240,7 @@ const adsSetLS = (k, v) => { try { localStorage.setItem("andysdr_adsb_" + k, v);
 const adsMet = () => $("adsbUnits").value === "met";
 const adsMapStyle = () => $("adsbTiles").value || "bright";
 const adsLight = () => { const m = adsMapStyle(); return m === "bright" || m === "plain"; };
-const adsRunning = () => S.decoder === "adsb";
+const adsRunning = () => S.decoder === "adsb" || (typeof viewDecoder === "function" && viewDecoder("discone") === "adsb");
 const adsTabOpen = () => $("tab-adsb").classList.contains("active");
 const adsAlt = (a) => (a == null ? null : adsMet() ? Math.round(a * 0.3048) : a);
 const adsSpd = (v) => (v == null ? null : adsMet() ? Math.round(v * 1.852) : Math.round(v));
@@ -2428,7 +2444,7 @@ function adsZoom(dz, px, py) {
 function adsAltColor(a, alpha = 1, light = false) {
   if (a.ground) return `hsla(0,0%,60%,${alpha})`;
   if (a.alt == null) return `hsla(0,0%,75%,${alpha})`;
-  const hue = 18 + Math.min(Math.max(a.alt, 0), 40000) / 40000 * 222;     // orange (low) -> green -> blue (high)
+  const hue = 70 + Math.min(Math.max(a.alt, 0), 40000) / 40000 * 170;     // yellow-green (low) -> green -> blue (high)
   return `hsla(${hue},95%,${light ? 42 : 58}%,${alpha})`;
 }
 const ADS_PLANE = [[0, -10], [1.6, -3], [9, 2], [9, 4], [1.6, 2.5], [1.2, 7], [3.5, 9], [3.5, 10.5], [0, 9.5], [-3.5, 10.5], [-3.5, 9], [-1.2, 7], [-1.6, 2.5], [-9, 4], [-9, 2], [-1.6, -3]];
@@ -3191,12 +3207,13 @@ function renderTop() {
   set("tSpan", S.fs ? (S.fs / 1e6).toFixed(2) + " MS/s" : "–");
   set("tBw", S.bw ? fmtBw(S.bw) + " " + S.mode : "–");
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
-  set("tState", S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : st);
-  const dec = S.decoder ? ((decoders.find((x) => x.id === S.decoder) || {}).name || S.decoder).replace(/\s*\(.*$/, "").slice(0, 18) : "OFF";
+  const vr = (window.RXID || "lband") !== "lband" ? rxView() : null, vd = viewDecoder();
+  set("tState", vr ? String(vr.doing || (vr.running ? "running" : "idle")).slice(0, 22).toUpperCase() : S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : st);
+  const dec = vd ? ((decoders.find((x) => x.id === vd) || {}).name || vd).replace(/\s*\(.*$/, "").slice(0, 18) : "OFF";
   set("tDec", dec.toUpperCase());
   set("tLinks", String(S.listeners || 1));
   $("tState").parentElement.classList.toggle("hot", S.scan === "scan" || S.scan === "search" || S.scan === "hold");
-  $("tDec").parentElement.classList.toggle("hot", !!S.decoder);
+  $("tDec").parentElement.classList.toggle("hot", !!vd);
   $("ledRx").classList.toggle("on", !!S.sq_open);
   $("ledScan").classList.toggle("on", S.scan === "scan" || S.scan === "search" || S.scan === "hold");
   $("ledScan").classList.toggle("blink", S.scan === "scan" || S.scan === "search");
@@ -4872,7 +4889,7 @@ const HELP = {
   bandmap: ["Band map", "The whole radio spectrum the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz) on one strip, split into named zones (FM broadcast, Airband, 70 cm …) so you can read where you are – each zone is stretched to the same kind of width, so it is not one even scale. Coloured by who uses it (see the legend in the UK BAND PLAN tab). The red needle is your VFO and the white box is the part the spectrum display is showing. Hover to see a band's name; click a band to jump there in the right mode and step."],
   bptab: ["UK band plan list", "Every UK allocation, amateur sub-band and key frequency the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz). Type a name or a frequency (e.g. 156.8) to find it, pick a category or click the coloured legend, untick sub-bands for the big picture. Tune goes straight there in the right mode; Search loads the band into the Live Activity search so you can find everything active in it. 'Where am I?' lists the bands your VFO is in."],
   mesh: ["MeshCore messaging", "Text chat over the MeshCore LoRa mesh. Your SDRs can only receive, so AndySDR sends and receives through a MeshCore companion board (Heltec V3/V4, RAK4631, T-Deck, T-Beam, Xiao…) flashed with Companion firmware from flasher.meshcore.co.uk – USB Serial firmware for a cable, Bluetooth or Wi-Fi firmware otherwise. Plug it in, pick its COM port (★ = looks like a radio board) and press Connect; AndySDR reconnects by itself next time. Channels on the left: Public and any #hashtag channel anyone can join (+ Join, e.g. #uk), or private channels with a shared key. Contacts are nodes heard advertising – click one for a private, end-to-end encrypted message (✓ = sent, ✓✓ = delivered). Send advert announces you to nearby nodes. UK users normally use the UK/EU narrow preset (869.618 MHz, 62.5 kHz, SF8, CR8) – licence-exempt, the board keeps to the power and duty-cycle limits. Watch on SDR tunes your receiver to the mesh frequency so you can see the packets on the waterfall. Messages are kept in %APPDATA%\\AndySDR\\meshcore_messages.jsonl and work from remote PCs and phones too."],
-  adsb: ["ADS-B aircraft (1090 MHz)", "Tracks aircraft that broadcast ADS-B (nearly every airliner and many smaller aircraft). Press ▶ Start ADS-B: AndySDR tunes to 1090 MHz, centres the receiver exactly on it and decodes the aircraft messages itself – no other program is needed. The table shows callsign, hex address (ICAO), airline and country (from the callsign/address), altitude, speed, heading, climb rate, squawk, distance from you and how long ago it was heard; click a heading to sort. The map shows each aircraft as a plane pointing the way it is flying, coloured by height (orange = low, green = middle, blue = high) with a trail behind it. Squawks 7500, 7600 and 7700 flash red and pop up a warning. You need a receiver running at 2 MS/s or more (any SDRplay RSP, RTL-SDR, Airspy, HackRF) and an antenna that works at 1090 MHz – a short 6.9 cm whip or a proper 1090 MHz collinear, as high and clear of buildings as you can get it. Use the RSP's Antenna A/B (50 Ω) socket, not Hi-Z. Turn RF GAIN up fairly high; if you see lots of messages but few aircraft, turn it down a little. Press Stop (or tune somewhere else) to go back to normal scanning. With the Simulator receiver you get ten practice aircraft."],
+  adsb: ["ADS-B aircraft (1090 MHz)", "Tracks aircraft that broadcast ADS-B (nearly every airliner and many smaller aircraft). Press ▶ Start ADS-B: AndySDR tunes to 1090 MHz, centres the receiver exactly on it and decodes the aircraft messages itself – no other program is needed. The table shows callsign, hex address (ICAO), airline and country (from the callsign/address), altitude, speed, heading, climb rate, squawk, distance from you and how long ago it was heard; click a heading to sort. The map shows each aircraft as a plane pointing the way it is flying, coloured by height (yellow-green = low, green = middle, blue = high) with a trail behind it. Squawks 7500, 7600 and 7700 flash red and pop up a warning. You need a receiver running at 2 MS/s or more (any SDRplay RSP, RTL-SDR, Airspy, HackRF) and an antenna that works at 1090 MHz – a short 6.9 cm whip or a proper 1090 MHz collinear, as high and clear of buildings as you can get it. Use the RSP's Antenna A/B (50 Ω) socket, not Hi-Z. Turn RF GAIN up fairly high; if you see lots of messages but few aircraft, turn it down a little. Press Stop (or tune somewhere else) to go back to normal scanning. With the Simulator receiver you get ten practice aircraft."],
   adsbopts: ["ADS-B options", "My position: type your latitude/longitude (decimal degrees, e.g. 51.5074 and -0.1278) or press 📍 Use my location. With it set the map shows range rings, the table shows each aircraft's distance, and positions come out faster and more reliably. Units: aviation (feet, knots, nautical miles) or metric. Street map downloads OpenStreetMap tiles from the internet (the radar-style map works offline). Trails and Labels switch the track lines and text on the map; 'Only with position' hides aircraft that have not sent a position yet; Find dims the others on the map."],
   adsbmap: ["ADS-B map", "Drag to move, mouse wheel or +/− to zoom, double-click to zoom in on a spot, ⌖ Fit to show everything. Click an aircraft for its details; click it again (or ✕) to let go. Rings are 'distance from you' (set My position first)."],
   topstatus: ["Status strip", "A live read-out across the top of the radio: LOCAL and UTC clocks (UTC is what weather-fax and satellite schedules use), the receiver in use (RX), what the scanner is doing (STATE – turns amber while scanning, searching or holding), the running decoder, and how many screens are connected (LINKS). NEXT PASS appears when a satellite is ticked Record in the SCHEDULER: it counts down to the next pass (name, time to go, highest point) and shows ● while one is being recorded; click it to open the scheduler."],

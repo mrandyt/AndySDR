@@ -101,6 +101,77 @@ def test_streams_routed_by_view():
     assert receivers.tagged("state", {}) is None
 
 
+def test_decoder_routing():
+    r = FakeRadio()
+    job = {"job": "auto"}
+    r.rx3.status = lambda: dict(mode="406", running=True, device="rtlpos:1", manual=False, error="", **job)
+    r.rx3.decoder_stop = lambda: r.calls.append(("rx3 dec stop",))
+    r.rx3.decoder_start = lambda d, sub="auto": r.calls.append(("rx3 dec", d, sub))
+    r.rx3.manual_on = lambda on: r.calls.append(("rx3 manual", on))
+    r.rx3.configure = lambda **kw: (job.update(kw), r.calls.append(("rx3 cfg", kw)))
+    r.set_decoder = lambda d, sub="auto": r.calls.append(("main dec", d, sub))
+    hub = receivers.ReceiverHub(r)
+    assert hub.command("discone", "decoder", value="adsb")[0] and ("rx3 cfg", {"job": "adsb"}) in r.calls
+    assert hub.command("discone", "decoder", value="")[0] and job["job"] == "auto"      # stop hands ADS-B back
+    assert hub.command("discone", "decoder", value="dsd", sub="dmr")[0] and ("rx3 dec", "dsd", "dmr") in r.calls
+    ok, err = hub.command("discone", "decoder", value="aero")
+    assert not ok and "L-band" in err
+    ok, err = hub.command("meteor", "decoder", value="dsd")
+    assert not ok and "Meteor" in err
+    assert hub.command("lband", "decoder", value="aero", sub="p600")[0] and ("main dec", "aero", "p600") in r.calls
+
+
+def test_discone_runs_its_own_decoder():
+    """A real Rx3 with a fake radio: starting a decoder parks it in manual mode and feeds its own manager."""
+    import numpy as np
+    from andysdr import rx3
+
+    class Mgr:
+        def __init__(self, *a, **k):
+            self.active, self.fed = None, 0
+
+        def start(self, d, sub="auto"):
+            self.active = d
+
+        def stop(self):
+            self.active = None
+
+        def feed(self, out):
+            self.fed += 1
+
+    class Dev:
+        def read(self, n):
+            return (np.random.randn(n) + 1j * np.random.randn(n)).astype(np.complex64) * 0.01
+
+        def set_center(self, f):
+            pass
+
+        def set_gain(self, g):
+            pass
+
+    radio = type("R", (), {"s": {}, "_emit": lambda self, k, p: None, "decoders": type("D", (), {"active": "aero"})()})()
+    x = rx3.Rx3(radio)
+    x.decoders = Mgr()
+    x.decoder_start("pager")
+    assert x.manual and x.m_mode == "NFM" and x.decoder_active() == "pager"
+    for _ in range(6):
+        x._manual_block(Dev())
+    assert x.decoders.fed >= 1, x.decoders.fed
+    try:
+        x.decoder_start("aero"); raise AssertionError("aero must be refused")
+    except ValueError:
+        pass
+    radio.decoders.active = "dsd"
+    try:
+        x.decoder_start("dsd"); raise AssertionError("second dsd must be refused")
+    except ValueError:
+        pass
+    x.manual_on(False)
+    assert x.decoder_active() is None
+
+
 if __name__ == "__main__":
+    test_decoder_routing(); test_discone_runs_its_own_decoder()
+    print("decoders OK")
     test_streams_routed_by_view()
     print("streams OK")

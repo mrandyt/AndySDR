@@ -49,14 +49,14 @@
     const prevFreq = S.freq, prevDec = S.decoder, prevSub = S.decoder_sub;
     const found = [];
     try {
-      if (S.decoder === "aero") send({ cmd: "decoder", id: "" });   // stop decoding while we sweep
-      send({ cmd: "device_setting", key: "antenna", value: "Antenna B" });
+      if (S.decoder === "aero") send({ main: true, cmd: "decoder", id: "" });   // stop decoding while we sweep
+      send({ main: true, cmd: "device_setting", key: "antenna", value: "Antenna B" });
       await sleep(300);
       const centres = [];
       for (let c = LO + STEP / 2; c < HI; c += STEP) centres.push(c);
       for (let k = 0; k < centres.length; k++) {
         box.innerHTML = `Scanning L-band… ${Math.round((k / centres.length) * 100)}%`;
-        send({ cmd: "tune", freq: Math.round(centres[k]), mode: "DIG25" });
+        send({ main: true, cmd: "tune", freq: Math.round(centres[k]), mode: "DIG25" });
         await sleep(650);                                 // let the retune settle and a fresh frame arrive
         const fr = latest();
         if (fr) for (const p of peaks(fr)) {
@@ -69,15 +69,15 @@
       // classify by frequency region and width (like OnAir): what kind of signal each carrier is
       for (const p of found) p.cls = classify(p);
       const startOn = (f, sub) => {
-        send({ cmd: "tune", freq: f, mode: "DIG25" });
+        send({ main: true, cmd: "tune", freq: f, mode: "DIG25" });
         sub = sub || (f < 1544e6 ? "stdc" : "auto");
         $("aeroMode") && ($("aeroMode").value = sub);
-        setTimeout(() => { send({ cmd: "decoder", id: "aero", sub }); setTimeout(() => send({ cmd: "aero_centre" }), 2500); }, 200);
+        setTimeout(() => { send({ main: true, cmd: "decoder", id: "aero", sub }); setTimeout(() => send({ main: true, cmd: "aero_centre" }), 2500); }, 200);
       };
       if (!found.length) {
         box.innerHTML = "No carriers found on the L-band. Check the patch is on Port B with bias-T on and pointed at the satellite, then try again.";
-        send({ cmd: "tune", freq: prevFreq, mode: "DIG25" });
-        if (prevDec === "aero") setTimeout(() => send({ cmd: "decoder", id: "aero", sub: prevSub }), 200);
+        send({ main: true, cmd: "tune", freq: prevFreq, mode: "DIG25" });
+        if (prevDec === "aero") setTimeout(() => send({ main: true, cmd: "decoder", id: "aero", sub: prevSub }), 200);
       } else {
         const dataHits = found.filter((p) => p.cls.data);
         const best = (dataHits.length ? dataHits : found).slice().sort((a, b) => b.snr - a.snr)[0];
@@ -88,8 +88,8 @@
       }
     } catch (e) {
       box.textContent = "Scan stopped: " + e;
-      send({ cmd: "tune", freq: prevFreq, mode: "DIG25" });
-      if (prevDec === "aero") setTimeout(() => send({ cmd: "decoder", id: "aero", sub: prevSub }), 200);
+      send({ main: true, cmd: "tune", freq: prevFreq, mode: "DIG25" });
+      if (prevDec === "aero") setTimeout(() => send({ main: true, cmd: "decoder", id: "aero", sub: prevSub }), 200);
     } finally {
       running = false;
     }

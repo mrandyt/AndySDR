@@ -39,6 +39,9 @@ NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+# decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
+DISCONE_DECODERS = ("dsd", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
+DEC_MODE = {"dsd": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
 JOBS = ("auto", "adsb", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
 
 
@@ -147,11 +150,63 @@ class Rx3:
     def key(self):
         return self.cfg()["device"] if self.run else None
 
+    # ---------------------------------------------------------------- its own decoders (remaster stage 4)
+    def _dec(self):
+        """This receiver's own decoder manager - made on first use, wired to the same logs and tabs as the main one."""
+        if getattr(self, "decoders", None) is None:
+            from .decoders import DecoderManager
+            r = self.radio
+            d = DecoderManager(r.s, r._emit, tag="rx3")
+            main = getattr(r, "decoders", None)
+            for a in ("proplog", "stationlog", "datalink", "rigctl", "on_ft8_heard"):
+                if main is not None and hasattr(main, a):
+                    setattr(d, a, getattr(main, a))
+            d.freq_fn = lambda: self.m_freq
+            d.job_fn = lambda: None
+            d.dial_fn = lambda: self.m_freq
+            d.rate_fn = lambda: FS
+            if getattr(r, "pager", None) is not None:
+                d.on_pager = lambda line: r.pager.add_line(line, self.m_freq, "Discone")
+            if getattr(r, "lastheard", None) is not None:
+                d.on_dsd_line = r.lastheard.feed
+            self.decoders = d
+        return self.decoders
+
+    def decoder_active(self):
+        d = getattr(self, "decoders", None)
+        return d.active if d is not None else None
+
+    def decoder_start(self, dec_id, sub="auto"):
+        if dec_id not in DISCONE_DECODERS:
+            raise ValueError(f"{dec_id} cannot run on the discone receiver")
+        main = getattr(self.radio, "decoders", None)
+        if dec_id == "dsd" and main is not None and main.active == "dsd":
+            raise ValueError("The digital voice decoder is already running on the L-band receiver - stop it there first")
+        if dec_id in DEC_MODE:
+            self.m_mode = DEC_MODE[dec_id]
+        elif dec_id in ("ft8", "wspr", "rtty", "wefax", "sstv") and self.m_mode not in ("USB", "LSB"):
+            self.m_mode = "USB"
+        self.manual = True                               # a decoder needs the receiver parked on one frequency
+        self._retune = True
+        self._dec().start(dec_id, sub)
+        self._log(f"Receiver 3: {dec_id} decoder started on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
+        self._push()
+
+    def decoder_stop(self):
+        d = getattr(self, "decoders", None)
+        if d is not None and d.active:
+            d.stop()
+            self._log("Receiver 3: decoder stopped")
+        self._push()
+
     # ---------------------------------------------------------------- manual radio controls
     def manual_on(self, on):
         self.manual = bool(on)
         if not self.manual:
             self.want_audio = False
+            d = getattr(self, "decoders", None)
+            if d is not None and d.active:
+                d.stop()
         self._push()
 
     def manual_tune(self, freq=None, mode=None):
@@ -327,7 +382,7 @@ class Rx3:
     def _manual_begin(self, dev):
         self.scan = None
         self.mrx = Receiver(FS)
-        self.mrx.set_mode(self.m_mode if self.m_mode in ("WFM", "NFM", "AM", "USB", "LSB", "CW") else "NFM")
+        self.mrx.set_mode(self.m_mode if self.m_mode in ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25") else "NFM")
         self.mrx.squelch_db = self.m_sq
         self.mspec = Spectrum(4096)
         self._man_apply_tune(dev)
@@ -377,6 +432,12 @@ class Rx3:
                                                "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
         self.m_level = round(float(out["level_db"]), 1)
+        d = getattr(self, "decoders", None)
+        if d is not None and d.active:                   # this receiver's own decoder gets every block
+            try:
+                d.feed(out)
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 decoder")
         if self.want_audio:
             pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
             self.radio._emit("audio3", pcm)
@@ -694,7 +755,7 @@ class Rx3:
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
-                    manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
+                    decoder=self.decoder_active() or "", manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],

@@ -1354,7 +1354,7 @@ class Server:
                 self._reply(c, "receivers", r.receivers.list())
             elif cmd == "rx_cmd":
                 ok, err = r.receivers.command(m.get("id", ""), m.get("action", ""),
-                                              **{k: m[k] for k in ("freq", "mode", "value") if k in m})
+                                              **{k: m[k] for k in ("freq", "mode", "value", "sub") if k in m})
                 self._reply(c, "receivers", r.receivers.list() if ok else {"error": err})
             elif cmd == "rx3_status":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.candidates(True))
