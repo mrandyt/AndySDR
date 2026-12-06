@@ -29,6 +29,8 @@ GRAVES = 143049000
 SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
 MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
+SCAN_MARGIN = 10.0     # dB above the learned noise floor before the scanner stops
+SCAN_MAXPARK = 60.0    # s - a stop longer than this is treated as a stuck carrier
 SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
 FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz)
 ADSB_FREQ = 1090000000
@@ -503,7 +505,24 @@ class Rx3:
         self._emit_wf(x, self.center, self.scan_freq)
         out = self.mrx.process(x.astype(np.complex64), self.scan_freq - self.center)
         now = time.time()
-        open_ = bool(out.get("squelch_open")) or out["level_db"] > self.cfg()["scan_sq"]
+        lv = float(out["level_db"])
+        if not self.scan_parked:                         # learn the noise floor from the channels it steps over
+            fl = getattr(self, "scan_floor", None)
+            self.scan_floor = lv if fl is None else (fl + 0.3 * (lv - fl) if lv < fl else fl + 0.02 * (lv - fl))
+        floor = getattr(self, "scan_floor", lv)
+        # a signal must clear the squelch AND stand well above the noise floor, so a high gain cannot jam it open
+        open_ = lv > self.cfg()["scan_sq"] and lv > floor + SCAN_MARGIN
+        skip = getattr(self, "scan_skip", {})
+        if self.scan_parked and now - getattr(self, "scan_since", now) > SCAN_MAXPARK:
+            skip[self.scan_freq] = now + 300             # a carrier that never goes away: skip it for 5 minutes
+            self.scan_skip = skip
+            self._log(f"Receiver 3 scan: {self.scan_freq/1e6:.4f} MHz stays on - skipping it for 5 minutes")
+            self.scan_parked = False
+            self._scan_next()
+            return
+        if not self.scan_parked and skip.get(self.scan_freq, 0) > now:
+            self._scan_next()
+            return
         if self.scan_parked:
             self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)"
             if self.want_audio:
@@ -518,6 +537,7 @@ class Rx3:
             if open_:
                 self.scan_parked = True
                 self.scan_hold = now
+                self.scan_since = now
                 self.scan_freq = int(self.scan_freq)
                 self.scan_hits = ([{"freq": self.scan_freq, "t": now, "db": round(out["level_db"], 1)}] + self.scan_hits)[:30]
                 self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
