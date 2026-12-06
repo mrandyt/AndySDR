@@ -1822,3 +1822,9 @@ body.phone .snd-mapbox{height:300px}
 .morse-box.intab { position: static; width: auto; max-width: none; z-index: auto; box-shadow: none; margin: 8px 0; }
 .morse-box.intab #mClose { display: none; }
 .tchip #tRxSel { background: var(--panel, #1a1d22); color: inherit; border: 1px solid var(--line, #333); border-radius: 5px; font-size: 12px; font-weight: 700; padding: 1px 4px; max-width: 15em; }
+
+/* remaster stage 2: one light per receiver next to the RX chip */
+.rxleds { display: inline-flex; gap: 6px; margin-left: 6px; align-items: center; }
+.rxled { display: inline-flex; gap: 3px; align-items: center; font-size: 10px; opacity: .65; cursor: pointer; }
+.rxled.cur { opacity: 1; font-weight: 700; }
+.rxled .led { width: 8px; height: 8px; }

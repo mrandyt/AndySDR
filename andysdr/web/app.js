@@ -77,6 +77,8 @@ function connect() {
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
     setConn(true);
+    if (window.RXID && window.RXID !== "lband") send({ cmd: "rx_view", id: window.RXID });   // the server forgets the view on reconnect
+    send({ cmd: "receivers" });
     // after a dropped link (server restart, update, Wi-Fi blip) the server has forgotten this screen wants sound
     if (typeof player !== "undefined" && player.live() && $("myAudio").checked) send({ cmd: "audio", on: true });
   };
@@ -90,9 +92,49 @@ function connect() {
     else if (t === 3 && typeof rx2OnSpec === "function") rx2OnSpec(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
     else if (t === 4 && window.rx3Spectrum) rx3Spectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
     else if (t === 5 && window.rx3Audio) rx3Audio(ev.data.slice(1));
+    else if (t === 6) {                             // remaster: the receiver this screen is viewing, one format
+      const i = dv.getUint8(1), a = [dv.getFloat64(2, true), dv.getFloat64(10, true), dv.getFloat64(18, true)];
+      onSpectrum(...a, new Uint8Array(ev.data, 26));
+      if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, new Uint8Array(ev.data, 26));
+      else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, new Uint8Array(ev.data, 26));
+    } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
   };
 }
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function send(o) {
+  const id = window.RXID || "lband";
+  if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
+    const r = { cmd: "rx_cmd", id, action: RX_ACTIONS[o.cmd] };
+    if (o.cmd === "tune") { r.freq = o.freq; if (o.mode) r.mode = o.mode; } else r.value = o.value;
+    o = r;
+  }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+}
+const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
+const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 scan / digital" };
+try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
+if (!RX_NAMES[window.RXID]) window.RXID = "lband";
+function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
+function vfoFreq() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0); }
+function vfoMode() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
+function setRxView(id) {
+  window.RXID = id;
+  try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
+  smooth = null;                                     // start the waterfall trace fresh for the new receiver
+  send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
+  if (id === "discone") send({ cmd: "rx3_set", audio: true });
+  renderTopRx(); if (typeof renderLCD === "function") renderLCD();
+}
+function renderRxLights() {
+  const box = $("tRxLeds"); if (!box) return;
+  box.innerHTML = (window.RXS || []).map((r) => {
+    const cls = r.error ? "red blink on" : r.locked === false ? "red on" : r.running ? "on" : "";
+    const tip = `${RX_NAMES[r.id] || r.name}: ${r.error || r.doing || (r.running ? "running" : "idle")}` +
+      (r.freq ? ` \u00b7 ${(r.freq / 1e6).toFixed(4)} MHz` : "") + (r.locked === true ? " \u00b7 LOCKED" : r.locked === false ? " \u00b7 not locked" : "");
+    return `<span class="rxled${r.id === (window.RXID || "lband") ? " cur" : ""}" data-rx="${r.id}" title="${esc(tip)}"><span class="led ${cls}"></span>${esc((RX_NAMES[r.id] || r.name).split(" ")[0])}</span>`;
+  }).join("");
+  box.querySelectorAll("[data-rx]").forEach((el) => (el.onclick = () => setRxView(el.dataset.rx)));
+}
+setInterval(() => send({ cmd: "receivers" }), 3000);
 function setConn(on) {
   if ($("ledLink")) $("ledLink").classList.toggle("on", on);
   $("conn").textContent = on ? "CONNECTED" : "OFFLINE";
@@ -119,6 +161,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") renderLCD(); } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -296,12 +339,12 @@ function ropeColour(p) {                              // colour of the track at 
 function renderLCD() {
   let ftxt;
   if (entry) ftxt = entry.length > 10 ? entry.slice(-10) : entry;
-  else ftxt = fmtMHz(S.freq || 0, 5).replace(/^0+(?=\d)/, "");
+  else ftxt = fmtMHz(vfoFreq(), 5).replace(/^0+(?=\d)/, "");
   $("lcdFreq").innerHTML = segText(ftxt, 9, 84);
-  $("lcdFreqTxt").textContent = entry ? entry + "_" : fmtMHz(S.freq || 0, 4);
+  $("lcdFreqTxt").textContent = entry ? entry + "_" : fmtMHz(vfoFreq(), 4);
   const ch = S.channel ? String(S.channel.bank * 100 + S.channel.ch).padStart(3, "0") : "---";
   $("lcdCh").innerHTML = segText(ch, 3, 30);
-  $("lcdMode").textContent = S.mode || "";
+  $("lcdMode").textContent = vfoMode();
   const st = S.step || 0;
   $("lcdStep").textContent = st >= 1000 ? (st / 1000).toString().replace(/\.0+$/, "") + "k" : st + "Hz";
   let tag = "";
@@ -2558,9 +2601,9 @@ function topRxName(d) {
 }
 function renderTopRx() {
   const sel = $("tRxSel"); if (!sel) return;
-  const opts = [["view:main", "RSP2 \u00b7 L-band"], ["view:rx2", "Dipole \u00b7 137 MHz"], ["view:rx3", "Discone \u00b7 scan / digital"]];
-  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
-  sel.value = window.RXVIEW || "view:main";
+  sel.innerHTML = Object.entries(RX_NAMES).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+  sel.value = window.RXID || "lband";
+  renderRxLights();
 }
 function applyDeviceBandplan() {
   if (!DEV || !DEV.freq_max) return;
@@ -2626,12 +2669,7 @@ function renderBias(b) {
 }
 $("biasTest").onclick = () => send({ cmd: "bias_test" });
 $("devOpen").onclick = () => send({ cmd: "device", key: $("devSel").value });
-$("tRxSel").onchange = () => {
-  window.RXVIEW = $("tRxSel").value;
-  if (window.RXVIEW === "view:rx2") showTab("rx2");
-  else if (window.RXVIEW === "view:rx3") showTab("rx3r");
-  else window.scrollTo(0, 0);   // the RSP2 VFO + waterfall is the always-on panel at the top
-};
+$("tRxSel").onchange = () => setRxView($("tRxSel").value);   // switches the VFO, waterfall, gain and audio; every receiver keeps its job
 $("devRefresh").onclick = () => send({ cmd: "refresh_devices" });
 $("tcpAdd").onclick = () => { if ($("tcpAddr").value.includes(":")) send({ cmd: "add_rtltcp", addr: $("tcpAddr").value.trim() }); else toast("Use host:port, e.g. 192.168.1.20:1234", "warn"); };
 $("rateSel").onchange = () => send({ cmd: "device_setting", key: "sample_rate", value: +$("rateSel").value });
