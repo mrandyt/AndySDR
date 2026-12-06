@@ -43,6 +43,11 @@ const THEME_TEXT = {
   softlight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   steel: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   steelgrey: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  midnight: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  graphite: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  emerald: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  arctic: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  pro2045: ["1000 CHANNEL · TRUNK TRACKER", "PRO-2045 CLASSIC"],
 };
 const UK_PRESETS = [
   ["Airband", 118, 137, 8330, "AM"], ["2m Amateur", 144, 146, 12500, "NFM"],
@@ -123,6 +128,14 @@ function setRxView(id) {
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
   renderTopRx(); if (typeof renderLCD === "function") renderLCD();
+  send({ cmd: "receivers" }); rxGainKnob();
+}
+function rxGainKnob() {                             // the gain knob's range and value follow the viewed receiver
+  const k = typeof knobs !== "undefined" && knobs.gain; if (!k) return;
+  const r = rxView(), lb = (window.RXID || "lband") === "lband";
+  if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = DEV.gain_max; } if (S.gain != null) k.set(S.gain, true); }
+  else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, true); }
+  k.render();
 }
 function renderRxLights() {
   const box = $("tRxLeds"); if (!box) return;
@@ -161,7 +174,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") renderLCD(); } else if (d && d.error) toast(d.error, "warn"); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -377,16 +390,18 @@ function renderLCD() {
       return `<span class="${cls}">${b}</span>`;
     }).join("");
   }
-  // S-meter: 24 bars from -110 to -20 dBFS
+  // S-meter: 24 bars from -110 to -20 dBFS – shows the receiver chosen in the RX dropdown
+  const mv = (window.RXID || "lband") !== "lband" ? rxView() : null;
+  const mLvl = mv ? (mv.level ?? -120) : S.level, mSq = mv ? (mv.squelch ?? -120) : S.squelch;
   const bars = 24, lo = -110, hi = -20;
-  const lit = Math.round(Math.max(0, Math.min(1, (S.level - lo) / (hi - lo))) * bars);
-  const sqi = S.squelch <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (S.squelch - lo) / (hi - lo))) * bars);
+  const lit = Math.round(Math.max(0, Math.min(1, (mLvl - lo) / (hi - lo))) * bars);
+  const sqi = mSq <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (mSq - lo) / (hi - lo))) * bars);
   $("smeter").innerHTML = Array.from({ length: bars }, (_, i) =>
     `<i class="${i < lit ? "on" : ""} ${i === sqi ? "sq" : ""}"></i>`).join("");
-  $("lcdDb").textContent = (S.level ?? -120).toFixed(0).padStart(4, " ");
+  $("lcdDb").textContent = (mLvl ?? -120).toFixed(0).padStart(4, " ");
   // OLED meters (Modern styles): wedge signal meter green to red, neon green squelch bar
   const pct = (v) => Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100;
-  const lvl = S.level ?? -120, sqv = S.squelch ?? -120;
+  const lvl = mLvl ?? -120, sqv = mSq ?? -120;
   const sg = pct(lvl), sq = sqv <= -119 ? 0 : pct(sqv);
   // wedge meter: slim and green on the left, widening through orange into red; the colours stay put along the track
   const sig = $("ropeSig"), fill = sig.firstElementChild, f = sg / 100, topY = ROPE_Y0 * (1 - f);
@@ -725,7 +740,7 @@ const sctx = specC.getContext("2d"), wctx = wfC.getContext("2d");
 let palette = [];
 let autoLo = null;
 function makePalette() {
-  const modern = /^(modern|andysdr)/.test(document.body.dataset.theme || "");   // blue waterfall, no green
+  const modern = /^(modern|andysdr|midnight|graphite|arctic)/.test(document.body.dataset.theme || "");   // blue waterfall, no green
   const stops = modern
     ? [[0, [0, 0, 10]], [0.25, [10, 30, 120]], [0.5, [20, 120, 220]], [0.72, [60, 200, 235]], [0.88, [170, 235, 250]], [1, [255, 255, 255]]]
     : [[0, [0, 0, 8]], [0.25, [10, 30, 110]], [0.45, [0, 140, 200]], [0.62, [60, 210, 90]], [0.78, [250, 220, 40]], [0.9, [250, 110, 20]], [1, [255, 255, 255]]];
@@ -4862,7 +4877,7 @@ function openHelp() {
     <li>Press <b>SRCH</b> to hunt for live transmissions across a band.</li>
   </ol>
   <h3>COLOUR CODE</h3>
-  <p>Buttons that mean the same thing share a colour: <b style="color:var(--c-rec)">red</b> = recording or stop (REC, decoder OFF), <b style="color:var(--c-lock)">orange</b> = lock out or ignore (L/O, SKIP 10 MIN, LOCK OUT, UNSKIP), <b style="color:var(--c-go)">green</b> = scanning or searching (SCAN, SRCH). A tinted button is ready; a solid one is switched on. The audio key glows slowly <b style="color:var(--c-rec)">red</b> and reads MUTED whenever there is no sound.</p>
+  <p>Buttons that mean the same thing share a colour: <b style="color:var(--c-rec)">red</b> = recording or stop (REC, decoder OFF), <b style="color:var(--c-lock)">purple</b> = lock out or ignore (L/O, SKIP 10 MIN, LOCK OUT, UNSKIP), <b style="color:var(--c-go)">green</b> = scanning or searching (SCAN, SRCH). A tinted button is ready; a solid one is switched on. The audio key glows slowly <b style="color:var(--c-rec)">red</b> and reads MUTED whenever there is no sound.</p>
   <h3>KNOBS &amp; DISPLAY</h3>${ctl(["volume", "squelch", "gain", "power", "leds", "lcd", "topstatus"])}
   <h3>QUICK BUTTONS (under the display)</h3>${ctl(["qmode", "qbw", "qband", "qhot", "qdigi", "qdec", "qnotch", "qlock", "qtog", "qfiles", "replay"])}
   <h3>FUNCTION KEYS</h3>${ctl(["k_skip", "k_scan", "k_man", "k_srch", "k_pgm", "k_lo", "k_pri", "k_mode", "k_step", "k_bank", "k_dly", "k_rec", "k_dec", "k_arrows", "k_typefreq"])}

@@ -29,7 +29,7 @@ ORDER = ("lband", "meteor", "discone")
 
 # Status keys every receiver reports, whatever it is underneath.
 KEYS = ("id", "name", "antenna", "use", "device", "running", "doing",
-        "freq", "mode", "gain", "squelch", "level", "locked", "error", "can_tune")
+        "freq", "mode", "gain", "gain_min", "gain_max", "squelch", "level", "locked", "error", "can_tune")
 
 
 def _num(v, default=None):
@@ -55,7 +55,7 @@ class Receiver:
         r = ROLES.get(self.id, {})
         out = {"id": self.id, "name": r.get("name", self.id), "antenna": r.get("antenna", ""),
                "use": r.get("use", ""), "device": "", "running": False, "doing": "", "freq": None,
-               "mode": "", "gain": None, "squelch": None, "level": None, "locked": None,
+               "mode": "", "gain": None, "gain_min": None, "gain_max": None, "squelch": None, "level": None, "locked": None,
                "error": "", "can_tune": self.can_tune}
         try:
             out.update({k: v for k, v in self._raw().items() if k in KEYS})
@@ -82,11 +82,12 @@ class MainReceiver(Receiver):
         aero = getattr(getattr(self.radio, "decoders", None), "aero", None)
         locked = bool((getattr(aero, "stats", None) or {}).get("lock")) if aero is not None else None
         dec = st.get("decoder") or ""
-        return {"device": st.get("device") or "", "running": bool(st.get("device")),
+        out = {"device": st.get("device") or "", "running": bool(st.get("device")),
                 "doing": dec.upper() if dec else (st.get("mode") or ""),
                 "freq": _num(st.get("freq")), "mode": st.get("mode") or "",
                 "gain": _num(st.get("gain")), "squelch": _num(st.get("squelch")),
                 "level": _num(st.get("level")), "locked": locked}
+        return out                                       # gain range: the screen already has it (DEV), no hardware call here
 
     def tune(self, freq, mode=None):
         self.radio.set_frequency(int(freq), mode)
@@ -108,6 +109,7 @@ class SatReceiver(Receiver):
         return {"device": s.get("using") or s.get("device") or "", "running": busy or bool(s.get("ready")),
                 "doing": "recording a pass" if busy else ("waiting for the next pass" if s.get("ready") else "not ready"),
                 "freq": _num(live.get("freq")), "gain": _num(s.get("gain")),
+                "gain_min": _num(s.get("gain_min")), "gain_max": _num(s.get("gain_max")),
                 "level": _num(s.get("snr")), "error": s.get("error") or ""}
 
     def set_gain(self, g):
@@ -125,9 +127,10 @@ class DisconeReceiver(Receiver):
         return {"device": s.get("device") or "", "running": bool(s.get("running")),
                 "doing": s.get("detail") or s.get("doing") or "", "freq": _num(freq),
                 "mode": (s.get("m_mode") if s.get("manual") else mode) or "",
-                "gain": _num(s.get("m_gain") if s.get("manual") else s.get("gain")),
+                "gain": _num(s.get("m_gain") if s.get("manual") else s.get("gain")), "gain_min": 0.0, "gain_max": 50.0,
                 "squelch": _num(s.get("scan_sq") if mode == "scan" else s.get("m_squelch")),
-                "level": _num(s.get("level")), "error": s.get("error") or ""}
+                "level": _num(s.get("m_level") if s.get("manual") and s.get("m_level") is not None else s.get("level")),
+                "error": s.get("error") or ""}
 
     def tune(self, freq, mode=None):
         self.radio.rx3.manual_tune(freq=int(freq), mode=mode)

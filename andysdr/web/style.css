@@ -1409,12 +1409,12 @@ body.phone #tab-set .card { padding: 14px; }
    ===================================================================== */
 :root {
   --c-rec: #ff5d5d;  --c-rec-bg: rgba(255,93,93,.15);  --c-rec-ink: #1c0606;
-  --c-lock: #ffa047; --c-lock-bg: rgba(255,160,71,.15); --c-lock-ink: #231200;
+  --c-lock: #b48cff; --c-lock-bg: rgba(180,140,255,.15); --c-lock-ink: #150a2a;
   --c-go: #3ddc84;   --c-go-bg: rgba(61,220,132,.15);   --c-go-ink: #04200f;
 }
-[data-theme="modernlight"], [data-theme="bluelight"], [data-theme="softlight"] {
+[data-theme="modernlight"], [data-theme="bluelight"], [data-theme="softlight"], [data-theme="arctic"] {
   --c-rec: #d32f2f;  --c-rec-bg: rgba(211,47,47,.11);  --c-rec-ink: #fff;
-  --c-lock: #c96a0a; --c-lock-bg: rgba(201,106,10,.12); --c-lock-ink: #fff;
+  --c-lock: #7a4fd6; --c-lock-bg: rgba(122,79,214,.12); --c-lock-ink: #fff;
   --c-go: #1b8a4b;   --c-go-bg: rgba(27,138,75,.11);    --c-go-ink: #fff;
 }
 .key.k-rec, .key.k-lock, .key.k-go { border-width: 1px; border-style: solid; font-weight: 700; }
@@ -1444,7 +1444,7 @@ body.phone #tab-set .card { padding: 14px; }
 @media (prefers-reduced-motion: reduce) { [data-theme] .key.key-power.is-muted, .ph-btn.is-muted { animation: none; box-shadow: 0 0 10px rgba(255,93,93,.4); } }
 /* the same hues on the display's indicator flags (the display is black in every colour style) */
 [data-theme] .lcd-flags span#fRec.on  { color: #ff5d5d; border-color: #ff5d5d; }
-[data-theme] .lcd-flags span#fLo.on   { color: #ffa047; border-color: #ffa047; }
+[data-theme] .lcd-flags span#fLo.on   { color: var(--c-lock); border-color: var(--c-lock); }
 [data-theme] .lcd-flags span#fScan.on, [data-theme] .lcd-flags span#fSrch.on { color: #3ddc84; border-color: #3ddc84; }
 
 
@@ -1828,3 +1828,55 @@ body.phone .snd-mapbox{height:300px}
 .rxled { display: inline-flex; gap: 3px; align-items: center; font-size: 10px; opacity: .65; cursor: pointer; }
 .rxled.cur { opacity: 1; font-weight: 700; }
 .rxled .led { width: 8px; height: 8px; }
+
+/* ---- AndySDR 2 themes (remaster stage 3) – same layout, new colours, no orange ---- */
+[data-theme="midnight"] {
+  --page: #070b18; --panel: #0d1428; --panel2: #131c36; --line: #1f2b4d;
+  --text: #e4ecff; --muted: #8494bd; --accent: #22d3ee; --accent-ink: #021318;
+  --top: transparent; --top-ink: #e4ecff; --top-ink2: #8494bd;
+  --body: #0d1428; --body-edge: #1f2b4d;
+  --key: #18233f; --key-ink: #e4ecff; --key-hot: #22d3ee; --key-hot-ink: #021318;
+  --lcd: #050916; --lcd-on: #bff6ff; --lcd-off: rgba(34,211,238,.07);
+  --knob: #18233f; --knob-ring: #2e4170; --grille: #0d1428;
+  --scope-line: #22d3ee; --scope-fill: rgba(34,211,238,.20);
+}
+[data-theme="graphite"] {
+  --page: #111214; --panel: #1a1b1e; --panel2: #212226; --line: #2c2e33;
+  --text: #d9dce1; --muted: #8b9098; --accent: #7fa7d9; --accent-ink: #0b1420;
+  --top: transparent; --top-ink: #d9dce1; --top-ink2: #8b9098;
+  --body: #1a1b1e; --body-edge: #2c2e33;
+  --key: #26282d; --key-ink: #d9dce1; --key-hot: #7fa7d9; --key-hot-ink: #0b1420;
+  --lcd: #0c0d0f; --lcd-on: #c9d6e6; --lcd-off: rgba(255,255,255,.05);
+  --knob: #26282d; --knob-ring: #3a3d44; --grille: #1a1b1e;
+  --scope-line: #9dbbe0; --scope-fill: rgba(127,167,217,.16);
+}
+[data-theme="emerald"] {
+  --page: #040806; --panel: #0a120d; --panel2: #0f1a13; --line: #1a2c20;
+  --text: #d8f5e2; --muted: #7fa58c; --accent: #34d399; --accent-ink: #02140b;
+  --top: transparent; --top-ink: #d8f5e2; --top-ink2: #7fa58c;
+  --body: #0a120d; --body-edge: #1a2c20;
+  --key: #12201a; --key-ink: #d8f5e2; --key-hot: #34d399; --key-hot-ink: #02140b;
+  --lcd: #020604; --lcd-on: #6dffb0; --lcd-off: rgba(109,255,176,.07);
+  --knob: #12201a; --knob-ring: #24402f; --grille: #0a120d;
+  --scope-line: #4ade80; --scope-fill: rgba(52,211,153,.20);
+}
+[data-theme="arctic"] {
+  --page: #f2f6fa; --panel: #ffffff; --panel2: #f6f9fc; --line: #d9e2ec;
+  --text: #102030; --muted: #5d6f82; --accent: #0e7490; --accent-ink: #ffffff;
+  --top: transparent; --top-ink: #102030; --top-ink2: #5d6f82;
+  --body: #ffffff; --body-edge: #d9e2ec;
+  --key: #eaf1f7; --key-ink: #102030; --key-hot: #0e7490; --key-hot-ink: #fff;
+  --lcd: #eef4f8; --lcd-on: #0b2233; --lcd-off: rgba(11,34,51,.07);
+  --knob: #e3ebf2; --knob-ring: #bfcdda; --grille: #fff;
+  --scope-line: #0e7490; --scope-fill: rgba(14,116,144,.16);
+}
+[data-theme="pro2045"] {
+  --page: #1b1c1e; --panel: #2a2b2e; --panel2: #323337; --line: #44464b;
+  --text: #e6e6e3; --muted: #a2a39f; --accent: #9fd36a; --accent-ink: #10180a;
+  --top: transparent; --top-ink: #e6e6e3; --top-ink2: #a2a39f;
+  --body: #2f3033; --body-edge: #4a4c51;
+  --key: #3b3d41; --key-ink: #ecece8; --key-hot: #9fd36a; --key-hot-ink: #10180a;
+  --lcd: #a9c48a; --lcd-on: #142010; --lcd-off: rgba(20,32,16,.10);
+  --knob: #232427; --knob-ring: #55575d; --grille: #26272a;
+  --scope-line: #9fd36a; --scope-fill: rgba(159,211,106,.18);
+}
