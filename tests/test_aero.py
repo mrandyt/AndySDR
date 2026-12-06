@@ -110,6 +110,8 @@ check("fixed 600 bit/s: status says locked", any(s.get("state") == "locked" and 
 last = [s for s in stats if s.get("lock")][-1] if any(s.get("lock") for s in stats) else {}
 check("status carries ber / snr / counts", last.get("ber") == 0.05 and last.get("snr") == 7.5 and last.get("messages") == 1, last)
 check("non-ACARS packet counted as a frame", last.get("frames", 0) >= 2, last)
+check("frames are tallied by type", (last.get("kinds") or {}).get("acars") == 1 and (last.get("kinds") or {}).get("system", 0) >= 1, last.get("kinds"))
+check("voice frame classified", aero.frame_kind({"msg_name": "C_CHANNEL_ASSIGNMENT"}) == "voice" and aero.frame_kind({"msg_name": "ACARS"}) == "acars")
 check("SatDump actually received IQ over the bridge", any(l.startswith("bytes=") and int(l[6:]) > 0 for l in logs), logs[-5:])
 check("final status says stopped", stats[-1] == {"running": False}, stats[-1])
 check("message files are deleted once read", not [f for _, _, fs_ in os.walk(r.out_dir) for f in fs_ if f.endswith(".json")], "left behind")

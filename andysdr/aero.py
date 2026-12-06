@@ -101,6 +101,24 @@ def convert_acars(js):
             "icao": ("%06X" % aes) if isinstance(aes, int) else ""}
 
 
+# SatDump's inmarsat_aero_parser msg_name values we group for the activity tally.
+VOICE_NAMES = {"C_CHANNEL_ASSIGNMENT", "VOICE", "AERO_C", "CALL_ANNOUNCEMENT"}
+def frame_kind(js):
+    """Group one AERO frame for the activity tally: 'acars', 'voice', 'logon', 'system' or 'other'."""
+    if not isinstance(js, dict):
+        return "other"
+    n = str(js.get("msg_name") or js.get("pkt_name") or "").upper()
+    if n == "ACARS":
+        return "acars"
+    if n in VOICE_NAMES or "C_CHANNEL" in n or "VOICE" in n:
+        return "voice"
+    if "LOG_ON" in n or "LOGON" in n or "LOG-ON" in n:
+        return "logon"
+    if "SYSTEM" in n or "BULLETIN" in n or "TABLE" in n:
+        return "system"
+    return "other"
+
+
 def convert_stdc(js):
     """One file from SatDump's inmarsat_stdc_parser -> {"kind", "text", "priority", "service", "area", "t"} or None."""
     if not isinstance(js, dict):
@@ -236,6 +254,8 @@ class AeroRunner:
         self.seen = set()
         self.frames = 0
         self.messages = 0
+        self.kinds = {}                 # frame counts by type: acars / voice / logon / system / other
+        self._voice_warned = False
         self.stats = {}
         self.t_start = 0.0          # when the current SatDump process was launched
         self.t_lock = 0.0           # last time the correlator was locked
@@ -394,6 +414,13 @@ class AeroRunner:
             except (OSError, ValueError):
                 continue
             self.frames += 1
+            if self.mode != "stdc":
+                k = frame_kind(js)
+                self.kinds[k] = self.kinds.get(k, 0) + 1
+                if k == "voice" and not self._voice_warned:
+                    self._voice_warned = True
+                    self.on_log("AERO: a voice (C-channel) carrier is here. AndySDR shows that it is active but does "
+                                "not decode calls - they are private. Using a voice codec to listen in may be unlawful.")
             if self.mode == "stdc":
                 m = convert_stdc(js)
                 if m:
@@ -459,7 +486,7 @@ class AeroRunner:
         else:
             state = "searching"
         s = {"running": True, "mode": self.mode, "mode_name": m["name"], "bps": m["bps"], "auto": self.auto, "state": state,
-             "lock": locked, "frames": self.frames, "messages": self.messages, "up": int(up)}
+             "lock": locked, "frames": self.frames, "messages": self.messages, "kinds": dict(self.kinds), "up": int(up)}
         for k in ("ber", "snr", "peak_snr", "corr"):
             if k in self.stats:
                 s[k] = round(self.stats[k], 3)

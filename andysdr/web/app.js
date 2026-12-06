@@ -2079,7 +2079,7 @@ $("aeroFreqs").addEventListener("click", (e) => {
   send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" });
   setTimeout(() => send({ cmd: "decoder", id: "aero", sub: b.dataset.m }), 150);
 });
-$("aeroStart").onclick = () => (S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
+$("aeroStart").onclick = () => (window._aeroVoiceWarned = false, S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
 $("aeroMode").onchange = () => { if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }); };
 $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
 function renderAero() {
@@ -2093,9 +2093,21 @@ function renderAero() {
   const rate = st.bps ? `${st.bps} bit/s` : "", off = st.off_hz != null ? `${st.off_hz > 0 ? "+" : ""}${Math.round(st.off_hz)} Hz` : "";
   const q = (v, good, lbl) => (v == null ? "" : ` · ${lbl} ${v}`);
   if (st.state === "starting") el.textContent = " Starting SatDump…";
-  else if (st.state === "locked")
-    el.textContent = ` LOCKED · ${rate}${q(st.ber, 0.22, "bit-error rate")}${st.ber != null ? (st.ber < 0.22 ? " (good)" : " (poor)") : ""}${q(st.snr, 0, "SNR")}${st.snr != null ? " dB" : ""} · ${st.messages} message${st.messages === 1 ? "" : "s"}` +
+  else if (st.state === "locked") {
+    const k = st.kinds || {}, parts = [];
+    if (k.voice && !window._aeroVoiceWarned) {         // a voice (C-channel) carrier is present - warn on screen, once
+      window._aeroVoiceWarned = true;
+      toast("A voice (C-channel) satellite call is active on this channel. AndySDR does not decode calls — they are private. " +
+            "Feeding the audio to a voice codec to listen in may be unlawful (UK Wireless Telegraphy Act 2006).", "warn");
+    }
+    if (k.acars) parts.push(`${k.acars} ACARS`);
+    if (k.logon) parts.push(`${k.logon} log-on`);
+    if (k.system) parts.push(`${k.system} system`);
+    if (k.voice) parts.push(`⚠ ${k.voice} voice (private — not decoded)`);
+    const act = parts.length ? ` · decoding: ${parts.join(", ")}` : (st.frames ? ` · ${st.frames} frames` : " · locked, waiting for traffic");
+    el.textContent = ` LOCKED · ${rate}${q(st.ber, 0.22, "bit-error rate")}${st.ber != null ? (st.ber < 0.22 ? " (good)" : " (poor)") : ""}${q(st.snr, 0, "SNR")}${st.snr != null ? " dB" : ""} · ${st.messages} message${st.messages === 1 ? "" : "s"}${act}` +
       (st.off_hz != null && Math.abs(st.off_hz) > 100 ? ` · carrier ${off} from the cursor – press ⌖` : "");
+  }
   else if (st.state === "carrier")
     el.textContent = ` Carrier found ${off} from the cursor (${st.off_snr} dB above the noise) – press ⌖ Centre on carrier · not locked yet at ${rate}${st.auto ? " (AUTO is trying the rates)" : ""}`;
   else el.textContent = ` Searching ${rate}${st.auto ? " (AUTO)" : ""} – click a narrow carrier on the waterfall near 1545–1547 MHz, then wait about a minute`;
