@@ -26,6 +26,8 @@ import socket
 import subprocess
 import threading
 import time
+
+from .config import data_dir
 import urllib.request
 
 import numpy as np
@@ -231,6 +233,47 @@ def _free_port():
     return p
 
 
+# Filenames that mean a voice codec (AMBE / vocoder) was added by hand.  AndySDR ships none of these and never calls
+# one; this only lets the screen label a voice channel, and warn + ask for an acknowledgement if a codec is present.
+CODEC_PATTERNS = ("ambe", "mbelib", "libmbe", "mbe_synth", "vocoder", "imbe", "dvsi", "md380", "aero_c", "aeroc")
+_codec_cache = {"t": 0.0, "val": None}
+
+
+def voice_codec_present(extra_dirs=()):
+    """The name of a voice codec a user has added, or None.  Cached for 30 s.  AndySDR itself contains no codec."""
+    import sys
+    now = time.time()
+    if now - _codec_cache["t"] < 30:
+        return _codec_cache["val"]
+    roots = list(extra_dirs) + [data_dir()]
+    for base in (getattr(sys, "executable", ""), sys.argv[0] if sys.argv else "", os.getcwd()):
+        if base:
+            roots.append(os.path.dirname(os.path.abspath(base)))
+    dirs = []
+    for r in roots:                                   # each root, plus a codec / codecs folder inside it (the usual place)
+        if r and r not in dirs:
+            dirs.append(r)
+        for sub in ("codec", "codecs"):
+            d = os.path.join(r, sub)
+            if d not in dirs:
+                dirs.append(d)
+    found = None
+    for d in dirs:
+        try:
+            entries = os.listdir(d)
+        except OSError:
+            continue
+        for name in entries:
+            low = name.lower()
+            if low.endswith((".dll", ".so", ".dylib", ".exe", ".bin")) and any(pp in low for pp in CODEC_PATTERNS):
+                found = name
+                break
+        if found:
+            break
+    _codec_cache.update(t=now, val=found)
+    return found
+
+
 class AeroRunner:
     """One AERO session: IQ bridge + SatDump process + the readers around them."""
 
@@ -255,7 +298,6 @@ class AeroRunner:
         self.frames = 0
         self.messages = 0
         self.kinds = {}                 # frame counts by type: acars / voice / logon / system / other
-        self._voice_warned = False
         self.stats = {}
         self.t_start = 0.0          # when the current SatDump process was launched
         self.t_lock = 0.0           # last time the correlator was locked
@@ -417,10 +459,6 @@ class AeroRunner:
             if self.mode != "stdc":
                 k = frame_kind(js)
                 self.kinds[k] = self.kinds.get(k, 0) + 1
-                if k == "voice" and not self._voice_warned:
-                    self._voice_warned = True
-                    self.on_log("AERO: a voice (C-channel) carrier is here. AndySDR shows that it is active but does "
-                                "not decode calls - they are private. Using a voice codec to listen in may be unlawful.")
             if self.mode == "stdc":
                 m = convert_stdc(js)
                 if m:
@@ -487,6 +525,9 @@ class AeroRunner:
             state = "searching"
         s = {"running": True, "mode": self.mode, "mode_name": m["name"], "bps": m["bps"], "auto": self.auto, "state": state,
              "lock": locked, "frames": self.frames, "messages": self.messages, "kinds": dict(self.kinds), "up": int(up)}
+        codec = voice_codec_present()
+        if codec:
+            s["codec"] = codec
         for k in ("ber", "snr", "peak_snr", "corr"):
             if k in self.stats:
                 s[k] = round(self.stats[k], 3)

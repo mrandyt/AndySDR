@@ -2079,7 +2079,7 @@ $("aeroFreqs").addEventListener("click", (e) => {
   send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" });
   setTimeout(() => send({ cmd: "decoder", id: "aero", sub: b.dataset.m }), 150);
 });
-$("aeroStart").onclick = () => (window._aeroVoiceWarned = false, S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
+$("aeroStart").onclick = () => ( S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
 $("aeroMode").onchange = () => { if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }); };
 $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
 function renderAero() {
@@ -2095,15 +2095,11 @@ function renderAero() {
   if (st.state === "starting") el.textContent = " Starting SatDump…";
   else if (st.state === "locked") {
     const k = st.kinds || {}, parts = [];
-    if (k.voice && !window._aeroVoiceWarned) {         // a voice (C-channel) carrier is present - warn on screen, once
-      window._aeroVoiceWarned = true;
-      toast("A voice (C-channel) satellite call is active on this channel. AndySDR does not decode calls — they are private. " +
-            "Feeding the audio to a voice codec to listen in may be unlawful (UK Wireless Telegraphy Act 2006).", "warn");
-    }
+    if (st.codec) aeroCodecGate(st.codec);             // a voice codec has been added by hand: warn + ask to acknowledge
     if (k.acars) parts.push(`${k.acars} ACARS`);
     if (k.logon) parts.push(`${k.logon} log-on`);
     if (k.system) parts.push(`${k.system} system`);
-    if (k.voice) parts.push(`⚠ ${k.voice} voice (private — not decoded)`);
+    if (k.voice) parts.push(st.codec ? `${k.voice} voice` : `${k.voice} voice (not decoded)`);
     const act = parts.length ? ` · decoding: ${parts.join(", ")}` : (st.frames ? ` · ${st.frames} frames` : " · locked, waiting for traffic");
     el.textContent = ` LOCKED · ${rate}${q(st.ber, 0.22, "bit-error rate")}${st.ber != null ? (st.ber < 0.22 ? " (good)" : " (poor)") : ""}${q(st.snr, 0, "SNR")}${st.snr != null ? " dB" : ""} · ${st.messages} message${st.messages === 1 ? "" : "s"}${act}` +
       (st.off_hz != null && Math.abs(st.off_hz) > 100 ? ` · carrier ${off} from the cursor – press ⌖` : "");
@@ -2112,6 +2108,22 @@ function renderAero() {
     el.textContent = ` Carrier found ${off} from the cursor (${st.off_snr} dB above the noise) – press ⌖ Centre on carrier · not locked yet at ${rate}${st.auto ? " (AUTO is trying the rates)" : ""}`;
   else el.textContent = ` Searching ${rate}${st.auto ? " (AUTO)" : ""} – click a narrow carrier on the waterfall near 1545–1547 MHz, then wait about a minute`;
   el.style.color = st.state === "locked" ? "var(--ok)" : "";
+}
+// A voice codec was found in AndySDR's folder (nobody ships one with it).  Warn once and require an acknowledgement
+// that the user will use it responsibly and lawfully.  AndySDR still does not decode calls itself.
+function aeroCodecGate(name) {
+  if (window._aeroCodecOk) return;
+  if (sessionStorage.getItem("andysdr_codec_ack") === "1") { window._aeroCodecOk = true; return; }
+  if (window._aeroCodecAsking) return;
+  window._aeroCodecAsking = true;
+  const ok = confirm("A voice codec (" + name + ") has been added to AndySDR.\n\n" +
+    "Satellite voice calls are private communications. In the UK the Wireless Telegraphy Act 2006 restricts obtaining " +
+    "information from messages you are not the intended recipient of, and disclosing it.\n\n" +
+    "AndySDR does not decode calls itself. If you use a codec to do so, you are responsible for using it lawfully and " +
+    "responsibly, and for not sharing what you hear.\n\nClick OK to acknowledge, or Cancel.");
+  window._aeroCodecAsking = false;
+  if (ok) { window._aeroCodecOk = true; try { sessionStorage.setItem("andysdr_codec_ack", "1"); } catch (e) { /* */ } }
+  else toast("Not acknowledged — AndySDR will keep showing voice channels as active but not decoded.", "info");
 }
 $("sondeStart").onclick = () => send({ cmd: "decoder", id: "sonde" });
 const SND = { hub: [], t: 0, tiles: new Map(), hit: [] };
