@@ -45,3 +45,26 @@ pings = [p for k, p in r.ev if k == "meteor"]
 print("pings", pings)
 assert pings, "the ping was not counted"
 print("rx3 OK")
+
+# ---- aircraft jobs: ADS-B feed and VDL2 decoder wiring
+import types as _t
+class _Adsb:
+    def __init__(self): self.started=False; self.frames=0
+    def start(self): self.started=True
+    def stop(self): self.started=False
+    def feed(self, iq, fs): self.frames+=1
+class _Decoders:
+    def __init__(self): self.acars=[]
+    def _acars_msg(self, m): self.acars.append(m)
+class Radio2(Radio):
+    def __init__(self):
+        super().__init__(); self.adsb=_Adsb(); self.decoders=_Decoders()
+
+rx3.wanted_mode = lambda s, now=None: "adsb"
+r2=Radio2(); r2.s["rx3_job"]="adsb"
+x=rx3.Rx3(r2); x.candidates=lambda force=False:[Dev()]
+x.restart(); time.sleep(3)
+assert r2.adsb.started and r2.adsb.frames>0, ("adsb", r2.adsb.started, r2.adsb.frames)
+x.stop()
+assert not r2.adsb.started, "adsb not stopped on shutdown"
+print("rx3 ADS-B OK")

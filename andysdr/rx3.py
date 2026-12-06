@@ -30,9 +30,14 @@ SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
 MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
 SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
+FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz)
+ADSB_FREQ = 1090000000
+VDL2_DEFAULT = 136975000             # the UK's busiest VDL2 / ACARS channel
 NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
-         "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)"}
+         "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
+         "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+JOBS = ("auto", "adsb", "vdl2")      # what Receiver 3 does when you are not driving it by hand
 
 
 def shower_now(now=None):
@@ -52,6 +57,9 @@ def shower_now(now=None):
 def wanted_mode(s, now=None):
     """What the third receiver should be doing at this moment (UTC)."""
     now = now or time.time()
+    job = s.get("rx3_job", "auto")
+    if job in ("adsb", "vdl2"):
+        return job
     if s.get("rx3_showers", True) and shower_now(now):
         return "meteor"
     if s.get("rx3_sondes", False):
@@ -93,13 +101,18 @@ class Rx3:
         self.mrx = None
         self.mspec = None
         self._retune = False
+        # aircraft jobs
+        self.vdec = None                 # VDL2 decoder when that job is on
+        self.adsb_on = False
+        self.msgs = 0                    # ACARS messages seen via VDL2 on this receiver
+        self.fs = FS
 
     # ---------------------------------------------------------------- settings / devices
     def cfg(self):
         s = self.s
         return {"enabled": bool(s.get("rx3_enabled", False)), "device": str(s.get("rx3_device", "") or ""),
                 "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", False)),
-                "showers": bool(s.get("rx3_showers", True))}
+                "showers": bool(s.get("rx3_showers", True)), "job": str(s.get("rx3_job", "auto"))}
 
     def configure(self, **kw):
         if "enabled" in kw:
@@ -108,6 +121,8 @@ class Rx3:
             self.s["rx3_device"] = str(kw["device"] or "")
         if "gain" in kw:
             self.s["rx3_gain"] = max(0.0, min(50.0, float(kw["gain"])))
+        if "job" in kw and kw["job"] in JOBS:
+            self.s["rx3_job"] = kw["job"]
         for k in ("sondes", "showers"):
             if k in kw:
                 self.s["rx3_" + k] = bool(kw[k])
@@ -184,6 +199,14 @@ class Rx3:
 
     def stop(self):
         self.run = False
+        if self.adsb_on:
+            try:
+                self.radio.adsb.stop()
+            except Exception:                            # noqa: BLE001
+                pass
+            self.adsb_on = False
+        self.vdec = None
+        self.fs = FS
         t = self.thread
         if t is not None and t is not threading.current_thread():
             t.join(3)
@@ -230,10 +253,13 @@ class Rx3:
                 last_mode = now
                 if want != self.mode:
                     self._begin(want)
-                    bw = 18000 if want == "406" else 8000
+                    bw = 18000 if want in ("406", "vdl2") else 8000
                     zi = np.zeros(160, np.complex64)
             if self.mode == "manual":
                 self._manual_block(dev)
+                continue
+            if self.mode == "adsb":
+                self._adsb_block(dev)
                 continue
             if self.mode == "sonde":
                 self._sonde_step(now)
@@ -333,10 +359,49 @@ class Rx3:
             pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
             self.radio._emit("audio3", pcm)
 
+    def _set_fs(self, fs):
+        if self.fs != fs:
+            self.fs = fs
+            try:
+                self.dev.set_sample_rate(fs)
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 set_sample_rate")
+
     # ---------------------------------------------------------------- the auto jobs
     def _begin(self, m):
+        old = self.mode
+        if old == "adsb" and m != "adsb":                # leaving ADS-B: hand the shared decoder back
+            try:
+                self.radio.adsb.stop()
+            except Exception:                            # noqa: BLE001
+                pass
+            self.adsb_on = False
+        if old == "vdl2" and m != "vdl2":
+            self.vdec = None
         self.mode = m
         self.scan = None
+        if m == "adsb":
+            self._set_fs(FS_WIDE)
+            self.dev.set_center(ADSB_FREQ)               # 1090 MHz direct; the demod handles the DC centre
+            self.discard = 4
+            try:
+                self.radio.adsb.start()
+                self.adsb_on = True
+            except Exception:                            # noqa: BLE001
+                self.error = "could not start the ADS-B decoder"
+            self.detail = "1090 MHz – aircraft positions on the ADS-B map"
+            self._log("Receiver 3: ADS-B aircraft watch on 1090 MHz")
+            self._push()
+            return
+        self._set_fs(FS)
+        if m == "vdl2":
+            from .vdl2 import Vdl2Decoder
+            self.vdec = Vdl2Decoder(on_message=self._acars, on_status=lambda st: None)
+            self._tune(VDL2_DEFAULT)
+            self.detail = f"{VDL2_DEFAULT / 1e6:.3f} MHz – ACARS in the Aircraft Text tab"
+            self._log(f"Receiver 3: VDL2 / ACARS on {VDL2_DEFAULT / 1e6:.3f} MHz")
+            self._push()
+            return
         if m == "manual":
             self.mrx = None                              # built on first manual block
             self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
@@ -364,8 +429,40 @@ class Rx3:
         self._log(f"Receiver 3: {NAMES[m]}")
         self._push()
 
+    def _adsb_block(self, dev):
+        try:
+            x = dev.read(BLOCK)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3 adsb read: %s", e)
+            time.sleep(0.05)
+            return
+        if not len(x):
+            time.sleep(0.02)
+            return
+        if self.discard > 0:
+            self.discard -= 1
+            return
+        self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+        try:
+            self.radio.adsb.feed(x, self.fs)
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 adsb feed")
+        if time.time() - getattr(self, "_apush", 0) > 5:
+            self._apush = time.time()
+            self._push()
+
+    def _acars(self, msg):
+        self.msgs += 1
+        try:
+            self.radio.decoders._acars_msg(msg)          # same handler the main VDL2 uses -> Aircraft Text tab
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 acars")
+
     def _feed(self, y):
-        if self.mode == "406":
+        if self.mode == "vdl2":
+            if self.vdec:
+                self.vdec.process(y)
+        elif self.mode == "406":
             self.dec.process(y)
         elif self.mode == "meteor":
             a, self.usb_zi = sps.lfilter(self.usb, 1.0, y, zi=self.usb_zi)
@@ -476,7 +573,7 @@ class Rx3:
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
-                    manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode,
+                    manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])

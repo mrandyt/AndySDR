@@ -1033,9 +1033,17 @@
           <label><input type="checkbox" id="rx3On"> On</label>
           <select id="rx3Dev"></select> Gain <input type="number" id="rx3Gain" min="0" max="50" step="1" style="width:60px"> dB
           <button class="btn sm" id="rx3Find">⟳</button><br>
+          <label>Job: <select id="rx3Job">
+            <option value="auto">Auto – 406 beacons + meteor showers</option>
+            <option value="adsb">ADS-B aircraft (1090 MHz) – positions on the map</option>
+            <option value="vdl2">VDL2 / ACARS aircraft (136.975 MHz) – text messages</option>
+          </select></label>
+          <p class="muted" id="rx3JobHelp">ADS-B and VDL2 give you lots of aircraft over the UK – the discone is ideal for both. While a job runs the discone is busy with it; switch back to Auto for the 406 watch.</p>
+          <div id="rx3AutoOpts">
           <label><input type="checkbox" id="rx3Sondes"> Weather balloons every night 22:45–01:45 UTC (Watnall / Herstmonceux launches)</label><br>
           <label><input type="checkbox" id="rx3Showers"> Meteor shower peaks: GRAVES radar pings on 143.049 MHz (Geminids, Ursids, Quadrantids …)</label>
           <p class="muted">The rest of the time it watches 406 MHz. It switches by itself; the RSP2 is not interrupted.</p>
+          </div>
           <div id="rx3Stat" class="muted"></div>
           <div id="rx3Met"></div>
           <div id="rx3MapBox"></div>
