@@ -1,0 +1,179 @@
+"""One way to talk to every receiver (remaster stage 1).
+
+AndySDR grew three different receiver objects: the main radio (engine.Radio),
+Receiver 2 (satrx.SatRx, Meteor on the dipole) and Receiver 3 (rx3.Rx3, the
+discone).  Each has its own commands and its own status shape.  This module
+puts one small, identical face on all of them so the screen, the server and
+the decoders can treat every receiver the same way:
+
+    hub = ReceiverHub(radio)
+    hub.list()                 -> [status, status, status]  (same keys for each)
+    hub.get("discone").tune(145_500_000, "NFM")
+    hub.get("lband").set_gain(40)
+
+Later stages move the real work into this layer; for now it only wraps what
+already exists, so nothing that works today changes.
+"""
+import logging
+
+log = logging.getLogger("andysdr.receivers")
+
+# Fixed default roles (Andy's setup).  Each can be changed in Settings.
+ROLES = {
+    "lband":   {"name": "L-band",  "antenna": "RSP2 Port B patch (bias-T)", "use": "Inmarsat STD-C / AERO"},
+    "meteor":  {"name": "137 MHz", "antenna": "V-dipole",                    "use": "Meteor weather pictures"},
+    "discone": {"name": "Discone", "antenna": "Discone",                     "use": "Scanning and digital modes"},
+}
+ORDER = ("lband", "meteor", "discone")
+
+# Status keys every receiver reports, whatever it is underneath.
+KEYS = ("id", "name", "antenna", "use", "device", "running", "doing",
+        "freq", "mode", "gain", "squelch", "level", "locked", "error", "can_tune")
+
+
+def _num(v, default=None):
+    try:
+        return None if v is None else float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+class Receiver:
+    """The common face.  Subclasses fill in _raw() and the actions they support."""
+    id = ""
+    can_tune = False
+
+    def __init__(self, radio, rid):
+        self.radio = radio
+        self.id = rid
+
+    def _raw(self):                                      # pragma: no cover - overridden
+        return {}
+
+    def status(self):
+        r = ROLES.get(self.id, {})
+        out = {"id": self.id, "name": r.get("name", self.id), "antenna": r.get("antenna", ""),
+               "use": r.get("use", ""), "device": "", "running": False, "doing": "", "freq": None,
+               "mode": "", "gain": None, "squelch": None, "level": None, "locked": None,
+               "error": "", "can_tune": self.can_tune}
+        try:
+            out.update({k: v for k, v in self._raw().items() if k in KEYS})
+        except Exception as e:                           # noqa: BLE001 - one bad receiver must not hide the others
+            out["error"] = f"status unavailable: {e}"
+        return out
+
+    def tune(self, freq, mode=None):
+        raise NotImplementedError(f"{self.id} cannot be tuned by hand")
+
+    def set_gain(self, g):
+        raise NotImplementedError(f"{self.id} has no gain control here")
+
+    def set_squelch(self, db):
+        raise NotImplementedError(f"{self.id} has no squelch control here")
+
+
+class MainReceiver(Receiver):
+    """The RSP2 / main radio (engine.Radio)."""
+    can_tune = True
+
+    def _raw(self):
+        st = self.radio.state() if callable(getattr(self.radio, "state", None)) else {}
+        aero = getattr(getattr(self.radio, "decoders", None), "aero", None)
+        locked = bool((getattr(aero, "stats", None) or {}).get("lock")) if aero is not None else None
+        dec = st.get("decoder") or ""
+        return {"device": st.get("device") or "", "running": bool(st.get("device")),
+                "doing": dec.upper() if dec else (st.get("mode") or ""),
+                "freq": _num(st.get("freq")), "mode": st.get("mode") or "",
+                "gain": _num(st.get("gain")), "squelch": _num(st.get("squelch")),
+                "level": _num(st.get("level")), "locked": locked}
+
+    def tune(self, freq, mode=None):
+        self.radio.set_frequency(int(freq), mode)
+
+    def set_gain(self, g):
+        self.radio.set_gain(float(g))
+
+    def set_squelch(self, db):
+        self.radio.set_squelch(float(db))
+
+
+class SatReceiver(Receiver):
+    """Receiver 2: the dipole dongle that sleeps between Meteor passes (satrx.SatRx)."""
+
+    def _raw(self):
+        s = self.radio.satrx.status()
+        live = s.get("live") or {}
+        busy = bool(s.get("busy"))
+        return {"device": s.get("using") or s.get("device") or "", "running": busy or bool(s.get("ready")),
+                "doing": "recording a pass" if busy else ("waiting for the next pass" if s.get("ready") else "not ready"),
+                "freq": _num(live.get("freq")), "gain": _num(s.get("gain")),
+                "level": _num(s.get("snr")), "error": s.get("error") or ""}
+
+    def set_gain(self, g):
+        self.radio.satrx.set_gain(float(g))
+
+
+class DisconeReceiver(Receiver):
+    """Receiver 3: the discone dongle (rx3.Rx3).  Tuning puts it in manual (listen) mode."""
+    can_tune = True
+
+    def _raw(self):
+        s = self.radio.rx3.status()
+        mode = s.get("mode") or ""
+        freq = s.get("m_freq") if s.get("manual") else (s.get("scan_freq") if mode == "scan" else None)
+        return {"device": s.get("device") or "", "running": bool(s.get("running")),
+                "doing": s.get("detail") or s.get("doing") or "", "freq": _num(freq),
+                "mode": (s.get("m_mode") if s.get("manual") else mode) or "",
+                "gain": _num(s.get("m_gain") if s.get("manual") else s.get("gain")),
+                "squelch": _num(s.get("scan_sq") if mode == "scan" else s.get("m_squelch")),
+                "level": _num(s.get("level")), "error": s.get("error") or ""}
+
+    def tune(self, freq, mode=None):
+        self.radio.rx3.manual_tune(freq=int(freq), mode=mode)
+
+    def set_gain(self, g):
+        self.radio.rx3.manual_set(gain=g)
+
+    def set_squelch(self, db):
+        rx = self.radio.rx3
+        if rx.status().get("mode") == "scan":
+            rx.configure(scan_sq=float(db))
+        else:
+            rx.manual_set(squelch=float(db))
+
+
+class ReceiverHub:
+    """Holds the three receivers in a fixed order and answers for all of them."""
+
+    def __init__(self, radio):
+        self.radio = radio
+        self._rx = {"lband": MainReceiver(radio, "lband"),
+                    "meteor": SatReceiver(radio, "meteor"),
+                    "discone": DisconeReceiver(radio, "discone")}
+
+    def ids(self):
+        return list(ORDER)
+
+    def get(self, rid):
+        if rid not in self._rx:
+            raise KeyError(f"no receiver called {rid!r}")
+        return self._rx[rid]
+
+    def list(self):
+        return [self._rx[i].status() for i in ORDER]
+
+    def command(self, rid, action, **kw):
+        """Run one action on one receiver; returns (ok, message)."""
+        try:
+            rx = self.get(rid)
+            if action == "tune":
+                rx.tune(kw["freq"], kw.get("mode"))
+            elif action == "gain":
+                rx.set_gain(kw["value"])
+            elif action == "squelch":
+                rx.set_squelch(kw["value"])
+            else:
+                return False, f"unknown action {action!r}"
+            return True, ""
+        except (KeyError, NotImplementedError, ValueError, TypeError) as e:
+            return False, str(e)

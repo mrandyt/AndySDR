@@ -1328,6 +1328,12 @@ class Server:
             elif cmd == "rx3_cfg":
                 kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode") if k in m}
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
+            elif cmd == "receivers":
+                self._reply(c, "receivers", r.receivers.list())
+            elif cmd == "rx_cmd":
+                ok, err = r.receivers.command(m.get("id", ""), m.get("action", ""),
+                                              **{k: m[k] for k in ("freq", "mode", "value") if k in m})
+                self._reply(c, "receivers", r.receivers.list() if ok else {"error": err})
             elif cmd == "rx3_status":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.candidates(True))
                 self._reply(c, "rx3", r.rx3.status())

@@ -297,6 +297,8 @@ class Radio:
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) watching 406 MHz distress beacons
+        from .receivers import ReceiverHub
+        self.receivers = ReceiverHub(self)    # one common face over all three receivers (remaster stage 1)
         threading.Timer(8.0, lambda: self.rx3.restart()).start()
         threading.Timer(20.0, lambda: self.resume_run()).start()
         self.biasmon = BiasMonitor()
