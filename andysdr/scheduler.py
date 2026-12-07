@@ -382,6 +382,12 @@ class Scheduler:
         both = self.sats.cfg().get(sid, {}).get("both")  # chosen for this satellite on the scheduler?
         if both is None:                                 # not chosen: follow the Receiver 2 screen's setting
             both = bool(self.s.get("satrx_both"))        # "use both receivers": the main radio records this pass as well
+        if both and self._main_on_lband():
+            # The main radio is working up at L-band (AERO / STD-C on its L-band aerial). Pulling it down to 137 MHz for
+            # the pass stopped that work, heard nothing on the wrong aerial and raised a false "aerial not connected"
+            # alert (7 Dec). The second receiver records the pass on its own; "use both" still applies when it is free.
+            log.info("pass %s: the main radio is busy on L-band - the second receiver takes this one alone", sid)
+            both = False
         self.done2.add(key)
         if len(self.done2) > 200:
             self.done2 = set(list(self.done2)[-100:])
@@ -402,6 +408,13 @@ class Scheduler:
         else:
             self.sats.done.discard(key)                 # it could not be started: the main radio takes this pass instead
             log.warning("second receiver could not start %s - the main radio will take it", job["name"])
+
+    def _main_on_lband(self):
+        """True while the main radio is above 1 GHz (an L-band job, on an L-band aerial)."""
+        try:
+            return float(getattr(self.radio, "freq", 0) or 0) > 1e9
+        except (TypeError, ValueError):
+            return False
 
     def stop_job2(self, why=None):
         if not self.running2:

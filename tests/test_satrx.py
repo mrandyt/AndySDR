@@ -262,6 +262,12 @@ md, schd = make(sd)
 schd.s["satrx_both"] = True
 schd.tick(when)
 check("not chosen: the Receiver 2 screen's setting applies", len(sd.started) == 1 and len(md.started) == 1, (sd.started, md.started))
+se = StubRx()
+me, sche = make(se)
+sche.s["satrx_both"] = True
+me.freq = 1537100000                                          # the main radio is on AERO at L-band (7 Dec false alert)
+sche.tick(when)
+check("both on, but the main radio is busy on L-band: the second receiver takes it alone", len(se.started) == 1 and not me.started, (se.started, me.started))
 schb.sats.set_cfg("meteor_m24", both="yes")
 check("a value that is not true/false means 'follow the global setting'", schb.sats.cfg()["meteor_m24"]["both"] is None)
 
