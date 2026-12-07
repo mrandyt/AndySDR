@@ -960,7 +960,7 @@ function wfDrain() {
     for (let q = 0; q < per; q++) wctx.putImageData(img, 0, y0 + q);
   });
 }
-setInterval(() => { if (document.hidden && performance.now() - wfDrainT > 150) wfDrain(); }, 200);   // only while the window is hidden/minimised; when visible the draw loop handles it (no double-draw tearing)
+setInterval(() => { if (performance.now() - wfDrainT > 120) wfDrain(); }, 120);   // keep the waterfall drawing whenever the rAF draw loop has stalled - not just when minimised (document.hidden) but also when the window is simply unfocused/occluded, which the embedded webview throttles rAF for. The >120ms guard means this only fires when the main loop has actually stalled, so there is no double-draw/tearing while the window is active (rAF keeps wfDrainT fresh).
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
