@@ -486,12 +486,17 @@ class RtlNativeDevice(BaseDevice):
                  self.TUNERS.get(lib.rtlsdr_get_tuner_type(h), "?"), len(self._gains))
 
     def close(self):
-        self._stream_stop()
+        stopped = self._stream_stop()
         if self.dev:
-            try:
-                rtl_lib().rtlsdr_close(self.dev)
-            except Exception:
-                swallowed(log, "devices:459")
+            if not stopped:
+                # closing a handle that a USB transfer is still using can crash the whole program (access violation):
+                # leave it - the next open() of this dongle will fail with a clear message instead
+                log.warning("RTL-SDR %s: its reader did not stop - not closing the handle", self.label)
+            else:
+                try:
+                    rtl_lib().rtlsdr_close(self.dev)
+                except Exception:
+                    swallowed(log, "devices:459")
         self.dev = None
 
     # ---- continuous reading ------------------------------------------------------------------------------------
@@ -500,6 +505,11 @@ class RtlNativeDevice(BaseDevice):
     # does not care, but a satellite picture needs an unbroken run of symbols. With async_read switched on, a
     # background thread keeps the dongle's transfers flowing the whole time and read() just takes what has arrived.
     async_read = False
+    # rtlsdr_read_sync has NO timeout (librtlsdr: BULK_TIMEOUT 0): if a USB transfer is lost it blocks for ever and freezes
+    # whatever thread called it. A receiver that must never hang (the discone) sets async_read and sync_fallback = False:
+    # read() then gives up after 0.5 s with no samples instead of blocking, and the receiver's stall watchdog reopens the
+    # dongle (rtlsdr_cancel_async always gets the async reader out within about a second).
+    sync_fallback = True
     last_sample_t = 0.0            # when read() last returned samples (time.time()); a receiver uses it to spot a stalled USB read
     _thr = None
     _rc = None
@@ -558,15 +568,19 @@ class RtlNativeDevice(BaseDevice):
         return True
 
     def _stream_stop(self):
+        """Stop the async reader. True once it has really ended (so the handle is safe to close)."""
         thr, self._thr = self._thr, None
         if thr is None:
-            return
+            return True
         if self.dev:
             try:
                 rtl_lib().rtlsdr_cancel_async(self.dev)
             except Exception:                               # noqa: BLE001
                 swallowed(log, "devices:532")
         thr.join(3.0)
+        if thr.is_alive():                                  # cancel normally ends it within ~1 s; give it a little longer
+            thr.join(3.0)
+        return not thr.is_alive()
 
     def stream_info(self):
         """How the continuous stream has done so far: seconds of samples received against seconds on the clock."""
@@ -578,12 +592,20 @@ class RtlNativeDevice(BaseDevice):
 
     def _read_stream(self, n):
         if self._thr is None or not self._thr.is_alive():
-            if self._rc is not None and self._rc != 0:      # it would not start (or died): carry on the old way rather than give no samples
-                log.warning("RTL-SDR async read ended (%s) - using the plain reader", self._rc)
+            if self._rc is not None and self._rc != 0:      # it would not start (or died)
+                if not self.sync_fallback:                  # never the blocking reader: report "no samples", try again
+                    log.warning("RTL-SDR async read ended (%s) - restarting it", self._rc)
+                    self._thr, self._rc = None, None
+                    time.sleep(0.05)
+                    return np.zeros(0, np.complex64)
+                log.warning("RTL-SDR async read ended (%s) - using the plain reader", self._rc)   # carry on the old way
                 self.async_read = False
                 self._thr = None
                 return self._read_sync(n)
             if not self._stream_start():
+                if not self.sync_fallback:
+                    time.sleep(0.05)
+                    return np.zeros(0, np.complex64)
                 self.async_read = False
                 return self._read_sync(n)
         want = max(2, min(2 * n, 1 << 21)) // 2 * 2
@@ -609,6 +631,10 @@ class RtlNativeDevice(BaseDevice):
             have += len(b)
         if not have:
             if self._thr is not None and not self._thr.is_alive() and self._rc not in (None, 0):
+                if not self.sync_fallback:
+                    log.warning("RTL-SDR async read ended (%s) - restarting it", self._rc)
+                    self._thr, self._rc = None, None
+                    return np.zeros(0, np.complex64)
                 log.warning("RTL-SDR async read ended (%s) - using the plain reader", self._rc)
                 self.async_read = False
                 self._thr = None

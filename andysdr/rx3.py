@@ -315,6 +315,12 @@ class Rx3:
 
     def _loop(self):
         dev = self.dev
+        if hasattr(dev, "_stream_start"):
+            # The plain reader (rtlsdr_read_sync) has no timeout: one lost USB transfer and it blocks for ever, freezing this
+            # whole loop - level, waterfall, tuning, mode, even the stall watchdog below. That is what kept wedging the discone.
+            # The async reader gives up after 0.5 s and can always be cancelled, so the watchdog can reopen the dongle.
+            dev.async_read = True
+            dev.sync_fallback = False
         try:
             dev.set_sample_rate(FS)
             dev.set_center(beacon406.CENTRE + SHIFT)
