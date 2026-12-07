@@ -171,10 +171,12 @@ function setRxView(id) {
   send({ cmd: "receivers" }); rxGainKnob();
 }
 function rxGainKnob() {                             // the gain knob's range and value follow the viewed receiver
+  // set(..., false): only SHOW the receiver's gain. set(..., true) sent it back to the receiver, whose reply re-ran this -
+  // a loop sending the gain ~12 times a second, and every send made the discone retune and drop samples: frozen waterfall.
   const k = typeof knobs !== "undefined" && knobs.gain; if (!k) return;
   const r = rxView(), lb = (window.RXID || "lband") === "lband";
-  if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = DEV.gain_max; } if (S.gain != null) k.set(S.gain, true); }
-  else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, true); }
+  if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = DEV.gain_max; } if (S.gain != null) k.set(S.gain, false); }
+  else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
 }
 function renderRxLights() {

@@ -342,6 +342,8 @@ class SatRx:
         """Change the RF gain by hand - also while the dongle is working (a pass or a live view); it is remembered."""
         lo, hi = self._gain_range
         g = max(lo, min(hi, float(g)))
+        if self.s.get("satrx_gain") == g:                # the same gain again: nothing to do (no settings write, no retune)
+            return
         self.s["satrx_gain"] = g
         try:
             self.s.save()
