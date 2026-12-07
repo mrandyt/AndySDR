@@ -97,9 +97,10 @@ def carrier_offset(spec_db, center, fs, want_hz, half_bw, search_hz=SEARCH_HZ):
 class Tracker:
     """Collects the offset through one pass on one receiver, and says what it means at the end."""
 
-    def __init__(self, freq_hz, rx=""):
+    def __init__(self, freq_hz, rx="", cur_ppm=0):
         self.freq = float(freq_hz or 0.0)
         self.rx = rx
+        self.cur_ppm = float(cur_ppm or 0)             # the correction already set: the offset measured is what is LEFT over
         self.rows = []                                 # (seconds into the pass, offset Hz, elevation, doppler Hz)
 
     def add(self, t, offset, el=None, doppler=None):
@@ -121,7 +122,7 @@ class Tracker:
         spread = q3 - q1
         ppm = (med / self.freq) * 1e6 if self.freq > 0 else 0.0
         out = {"n": n, "median": round(med, 1), "spread": round(spread, 1), "ppm": round(ppm, 2),
-               "freq": self.freq, "rx": self.rx}
+               "freq": self.freq, "rx": self.rx, "set_ppm": self.cur_ppm, "new_ppm": round(self.cur_ppm - ppm, 1)}
         out.update(self._verdict(med, spread, ppm))
         return out
 
@@ -144,8 +145,8 @@ class Tracker:
         return {"verdict": "oscillator",
                 "why": ("The error stays put across the pass at %+.0f Hz, which is %+.1f ppm - the receiver's own "
                         "crystal, not the orbit. The same proportion is %+.0f Hz at 1090 MHz, which is where it "
-                        "costs the most. Setting this receiver's frequency correction to %+.1f ppm would take it "
-                        "out." % (med, ppm, at1090, -ppm))}
+                        "costs the most. Changing this receiver's frequency correction from %+.0f to %+.1f ppm would take it "
+                        "out." % (med, ppm, at1090, self.cur_ppm, self.cur_ppm - ppm))}
 
     def _follows_doppler(self):
         """How closely the error tracks the Doppler shift: 1 means exactly, 0 means not at all. None if unknown."""

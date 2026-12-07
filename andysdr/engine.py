@@ -1053,7 +1053,7 @@ class Radio:
             self.passlog.open_key = None
             if job.get("sat") and not job.get("geo"):              # a satellite pass: measure it, and use the gain picked for it
                 self.pass_meter = passlog.PassMeter(self.pass_el)
-                self.freq_check = freqcheck.Tracker(self._nominal_freq(job), "rx1")
+                self.freq_check = freqcheck.Tracker(self._nominal_freq(job), "rx1", cur_ppm=self.s.get("ppm", 0))
                 self.passlog.open_key = job["id"]
                 g = job.get("gain")
                 if g is not None and self.dev and not (self.s["agc"] or getattr(self.dev, "agc", False)):

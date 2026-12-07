@@ -325,7 +325,8 @@ class SatRx:
             self.pass_images = 0
             self.job_gain = float(dev.gain)
             self.pass_meter = passlog.PassMeter(self.pass_el)
-            self.freq_check = freqcheck.Tracker(self._nominal_freq(job), "rx2")
+            # the correction already set goes with it: the advice must be "change -46 to +44", not "set +90" (7 Dec)
+            self.freq_check = freqcheck.Tracker(self._nominal_freq(job), "rx2", cur_ppm=self.cfg()["ppm"])
             self._fc_t = 0.0
             self.passlog.open_key = job.get("id")
             self.decoders.pass_key = job.get("id")

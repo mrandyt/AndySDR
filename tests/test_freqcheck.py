@@ -123,4 +123,15 @@ check("a sentence comes out of it", "frequency check" in F.sentence(r6) and "ppm
 check("nothing to say about nothing", F.sentence(None) == "")
 
 print("FAILED " + str(fails) if fails else "ALL PASSED")
+# 7 Dec: the dipole had -46 ppm set and still read -90 ppm. The advice must be "change -46 to +44", not "set +90".
+from andysdr import freqcheck as _fc
+_t = _fc.Tracker(137.9e6, "rx2", cur_ppm=-46)
+for _i in range(30):
+    _t.add(_i * 10, -12419.0)
+_r = _t.result()
+assert _r["verdict"] == "oscillator" and abs(_r["new_ppm"] - 44.1) < 0.5, _r
+assert "from -46 to +44" in _r["why"], _r["why"]
+print("PASS the advice allows for the correction already set")
+
 sys.exit(1 if fails else 0)
+
