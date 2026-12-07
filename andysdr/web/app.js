@@ -107,6 +107,11 @@ function connect() {
     } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
   };
 }
+function mhzToHz(v) {                                 // typed frequency -> Hz. 118144 (no dot) is read as kHz = 118.144 MHz
+  if (v > 1e6) return Math.round(v);                  // already Hz
+  if (v > 6000) return Math.round(v * 1e3);           // kHz (no receiver here goes above 6 GHz)
+  return Math.round(v * 1e6);
+}
 function send(o) {
   const id = window.RXID || "lband";
   if (freqLocked && o && (o.cmd === "tune" || o.cmd === "step")) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
@@ -601,7 +606,7 @@ function key(k) {
     case "e":
       if (entry) {
         const v = parseFloat(entry);
-        if (v > 0) send({ cmd: "tune", freq: Math.round(v * 1e6) });
+        if (v > 0) send({ cmd: "tune", freq: mhzToHz(v) });
         entry = "";
       }
       break;
@@ -661,7 +666,7 @@ function toggleBank(b) {
     e.preventDefault();
     const v = parseFloat(inp.value.replace(",", "."));
     if (!(v > 0)) { toast("Type a frequency in MHz, e.g. 153.025", "warn"); return; }
-    send({ cmd: "tune", freq: Math.round(v * 1e6) });
+    send({ cmd: "tune", freq: mhzToHz(v) });
     close();
   });
 })();

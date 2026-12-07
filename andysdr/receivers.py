@@ -158,7 +158,10 @@ class DisconeReceiver(Receiver):
             raise NotImplementedError(f"{dec_id} runs on the L-band receiver - switch RX to L-band to start it")
 
     def tune(self, freq, mode=None):
-        self.radio.rx3.manual_tune(freq=int(freq), mode=mode)
+        f = int(freq)
+        if not 24e6 <= f <= 1766e6:                   # say so on screen - it used to be refused with no word
+            raise ValueError(f"{f / 1e6:.4f} MHz is outside what the discone dongle can tune (24–1766 MHz)")
+        self.radio.rx3.manual_tune(freq=f, mode=mode)
 
     def set_gain(self, g):
         self.radio.rx3.set_live_gain(g)               # was manual_set only: during a job the knob changed nothing and snapped back
