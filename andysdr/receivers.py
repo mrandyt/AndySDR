@@ -161,7 +161,7 @@ class DisconeReceiver(Receiver):
         self.radio.rx3.manual_tune(freq=int(freq), mode=mode)
 
     def set_gain(self, g):
-        self.radio.rx3.manual_set(gain=g)
+        self.radio.rx3.set_live_gain(g)               # was manual_set only: during a job the knob changed nothing and snapped back
 
     def set_squelch(self, db):
         rx = self.radio.rx3

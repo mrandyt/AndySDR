@@ -235,6 +235,27 @@ class Rx3:
         self._retune = True
         self._push()
 
+    def set_live_gain(self, g):
+        """The RF GAIN knob while the discone is viewed. Manual radio: its own gain. A job (ADS-B, scan, ...): the job's
+        gain, applied straight to the dongle and remembered - without restarting the job (configure() would)."""
+        if self.manual:
+            self.manual_set(gain=g)
+            return
+        g = max(0.0, min(50.0, float(g)))
+        if self.s.get("rx3_gain") == g:
+            return
+        self.s["rx3_gain"] = g
+        try:
+            self.s.save()
+        except Exception:                                # noqa: BLE001
+            log.exception("settings not saved")
+        if self.dev is not None:
+            try:
+                self.dev.set_gain(g)
+            except Exception:                            # noqa: BLE001
+                pass
+        self._push()
+
     def manual_set(self, **kw):
         if "gain" in kw:
             g = kw["gain"]

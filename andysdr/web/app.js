@@ -175,6 +175,9 @@ function rxGainKnob() {                             // the gain knob's range and
   // a loop sending the gain ~12 times a second, and every send made the discone retune and drop samples: frozen waterfall.
   const k = typeof knobs !== "undefined" && knobs.gain; if (!k) return;
   const r = rxView(), lb = (window.RXID || "lband") === "lband";
+  // while you are turning it (and for 2 s after) the receiver's last reported gain is out of date: showing it snapped
+  // the knob back (to 40 on the discone) between your clicks, so every click started again from the old value
+  if (k.dragging || performance.now() - (k.userT || -1e9) < 2000) return;
   if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = DEV.gain_max; } if (S.gain != null) k.set(S.gain, false); }
   else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
@@ -507,7 +510,7 @@ function renderState() {
   $("listeners").textContent = others ? `· also open on ${others} other screen${others === 1 ? "" : "s"}` : "";
   $("listeners").title = others ? "Someone else has this radio open - another computer, a phone or a tablet" : "";
   if (!knobs.sq.dragging) knobs.sq.set(S.squelch, false);
-  if (!knobs.gain.dragging && (window.RXID || "lband") === "lband") knobs.gain.set(S.gain, false);   // only the main radio's gain drives the knob here; rxGainKnob() owns it for the other receivers
+  if (!knobs.gain.dragging && performance.now() - (knobs.gain.userT || -1e9) > 2000 && (window.RXID || "lband") === "lband") knobs.gain.set(S.gain, false);   // only the main radio's gain drives the knob here; rxGainKnob() owns it for the other receivers
   if ((window.RXID || "lband") !== "lband") rxGainKnob(); else knobs.gain.render();
   $("agcChk").checked = !!S.agc;
   $("autoGain").checked = !!S.auto_gain;
@@ -549,6 +552,7 @@ class Knob {
     v = Math.max(this.min, Math.min(this.max, Math.round(v / this.step) * this.step));
     if (v === this.value && !user) { this.render(); return; }
     this.value = v; this.render();
+    if (user) this.userT = performance.now();
     if (user && this.onChange) { clearTimeout(this.t); this.t = setTimeout(() => this.onChange(v), 60); }
   }
   render() {
