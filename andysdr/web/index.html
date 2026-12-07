@@ -614,7 +614,6 @@
   <!-- RADIOSONDES -->
   <div class="tabpage" id="tab-sonde">
     <div class="row wrapline" data-help="sonde">
-      <button class="btn primary" id="sondeHunt" title="Finds a balloon by itself: asks SondeHub which balloons are up near you, tries their frequencies, sweeps 400-406 MHz for others, then tracks the one it hears and sets the gain. Runs for about 2 hours.">🎈 Find a balloon</button>
       <button class="btn" id="sondeStart" data-dec="sonde" title="Switches to narrow FM (16 kHz wide) and starts reading RS41 balloons on the frequency you are tuned to now">▶ Decode this frequency</button>
       <span id="sondeHuntStat" class="sig-chip"></span>
       <span class="grow"></span>
@@ -1052,7 +1051,6 @@
           </div>
           <p class="muted" id="rx3JobHelp">ADS-B and VDL2 give you lots of aircraft over the UK – the discone is ideal for both. While a job runs the discone is busy with it; switch back to Auto for the 406 watch.</p>
           <div id="rx3AutoOpts">
-          <label><input type="checkbox" id="rx3Sondes"> Weather balloons every night 22:45–01:45 UTC (Watnall / Herstmonceux launches)</label><br>
           <label><input type="checkbox" id="rx3Showers"> Meteor shower peaks: GRAVES radar pings on 143.049 MHz (Geminids, Ursids, Quadrantids …)</label>
           <p class="muted">The rest of the time it watches 406 MHz. It switches by itself; the RSP2 is not interrupted.</p>
           </div>
@@ -1165,12 +1163,14 @@
         <option value="bluelight">Blue – light</option>
         <option value="softdark">Soft – dark</option>
         <option value="softlight">Soft – light</option>
-        <option value="steel">Brushed steel</option>
-        <option value="steelgrey">Brushed steel – grey</option>
         <option value="midnight">Midnight – navy and cyan</option>
         <option value="graphite">Graphite – low glare at night</option>
         <option value="emerald">Emerald – black and green</option>
         <option value="arctic">Arctic – light, for daytime</option>
+        <option value="nebula">Nebula – violet and magenta</option>
+        <option value="ocean">Ocean – deep teal</option>
+        <option value="crimson">Crimson – black and red</option>
+        <option value="mist">Mist – light, cool blue</option>
         <option value="pro2045">PRO-2045 Classic</option>
       </select>
     </label>

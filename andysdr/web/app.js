@@ -41,12 +41,14 @@ const THEME_TEXT = {
   modernlight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   softdark: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   softlight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  steel: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  steelgrey: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   midnight: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
   graphite: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
   emerald: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
   arctic: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  nebula: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  ocean: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  crimson: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
+  mist: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
   pro2045: ["1000 CHANNEL · TRUNK TRACKER", "PRO-2045 CLASSIC"],
 };
 const UK_PRESETS = [
@@ -107,6 +109,7 @@ function connect() {
 }
 function send(o) {
   const id = window.RXID || "lband";
+  if (freqLocked && o && (o.cmd === "tune" || o.cmd === "step")) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
   if (o && !o.main) {                                        // each decoder starts on the receiver whose antenna suits it
     if (o.cmd === "adsb_start") o = { cmd: "decoder", id: "adsb" };
     else if (o.cmd === "adsb_stop" && viewDecoder("discone") === "adsb") o = { cmd: "rx_cmd", id: "discone", action: "decoder", value: "" };
@@ -135,6 +138,22 @@ const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz",
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
 function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
+let freqLocked = false;
+try { freqLocked = localStorage.getItem("andysdr_freqlock") === "1"; } catch (e) { /* private window */ }
+function setFreqLock(on) {                            // dial lock: stop the frequency being moved by accident (scroll, click, keypad, step)
+  freqLocked = !!on;
+  try { localStorage.setItem("andysdr_freqlock", freqLocked ? "1" : "0"); } catch (e) { /* */ }
+  const btn = $("qFlock"); if (btn) { btn.classList.toggle("on", freqLocked); btn.textContent = freqLocked ? "🔒 LOCKED" : "🔓 LOCK"; }
+  if (typeof renderVfo === "function") renderVfo();
+}
+function wheelTune(dir) {                             // scroll tunes the receiver you are viewing, not always the main radio
+  if (freqLocked) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
+  const id = window.RXID || "lband";
+  if (id === "lband") { send({ cmd: "step", dir }); return; }
+  const r = rxView(); if (!r) return;
+  const step = S.step || 12500;
+  send({ cmd: "tune", freq: Math.round((r.freq || 0) + dir * step) });   // send() routes this to the viewed receiver
+}
 function vfoFreq() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0); }
 function vfoMode() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
 function setRxView(id) {
@@ -377,12 +396,15 @@ function renderLCD() {
   const st = S.step || 0;
   $("lcdStep").textContent = st >= 1000 ? (st / 1000).toString().replace(/\.0+$/, "") + "k" : st + "Hz";
   let tag = "";
+  const viewing = (window.RXID || "lband") !== "lband";
+  const bandName = (f) => { const b = f ? bandsAt(f).filter((x) => !x.point)[0] : null; return b ? b.name.toUpperCase() : "MANUAL"; };
   if (entry) tag = bankMode ? "BANK ? (0-9)" : "ENTER FREQ (E) OR CH (MAN)";
+  else if (viewing) { const r = rxView(); tag = (r && r.doing ? r.doing : bandName(vfoFreq())).toUpperCase(); }  // the band / job of the receiver you are viewing, not the main radio
   else if (S.job) tag = "SCHEDULED: " + S.job.name.toUpperCase();
   else if (bankMode) tag = "PRESS 0-9 TO TOGGLE BANK";
   else if (S.channel) tag = S.channel.name || `BANK ${S.channel.bank} CH ${S.channel.ch}`;
   else if (S.scan === "search" || S.scan_prev === "search") tag = `SEARCH ${fmtMHz(S.search.start, 3)}-${fmtMHz(S.search.stop, 3)}`;
-  else { const b = S.freq ? bandsAt(S.freq).filter((x) => !x.point)[0] : null; tag = b ? b.name.toUpperCase() : "MANUAL"; }
+  else tag = bandName(S.freq);
   if (Date.now() > ONAIR.until) { lcdText($("lcdTag"), tag); $("lcdTag").classList.remove("onair"); }   // a call in progress keeps its caller / talkgroup
   const flag = (id, on) => $(id).classList.toggle("on", !!on);
   flag("fScan", S.scan === "scan" || (S.scan === "hold" && S.scan_prev === "scan"));
@@ -432,14 +454,12 @@ function renderLCD() {
 }
 
 function renderState() {
-  if (typeof sondeHuntStat === "function") sondeHuntStat();
   if (typeof renderSvPlan === "function") renderSvPlan();
   if ($("lcdTone")) {
     const fm = ["NFM", "FM"].includes(S.mode);
     const mt = S.meteors ? `Meteors ${S.meteors.hour}/h · ${S.meteors.today} today` : S.navtex ? `NAVTEX ${S.navtex.state}` : "";
     const mpt = fm && S.mpt && S.mpt.control ? `MPT1327 control · ${S.mpt.messages} msgs` : "";
-    const hn = S.hunt ? `Balloons: ${S.hunt.note} · gain ${S.hunt.gain}` : "";
-    const tn = hn || (fm && S.ctcss ? "CT " + S.ctcss.toFixed(1) : fm && S.dcs ? "DCS " + S.dcs : mpt || mt);
+    const tn = (fm && S.ctcss ? "CT " + S.ctcss.toFixed(1) : fm && S.dcs ? "DCS " + S.dcs : mpt || mt);
     $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== tn) $("lcdTone").textContent = tn;
   }
   if ($("lcdRds")) {
@@ -468,14 +488,20 @@ function renderState() {
   // receiver's name read as though only one receiver was working.
   const rx2name = SCH && SCH.satrx && SCH.satrx.enabled && SCH.satrx.using ? SCH.satrx.using : "";
   $("devname").textContent = S.device ? `· ${S.device}${rx2name ? " + " + rx2name : ""}` : "";
-  const r1 = $("rx1Name"); if (r1) r1.textContent = S.device || "–";
+  const r1 = $("rx1Name");
+  if (r1) {
+    const vr = (window.RXID || "lband") !== "lband" ? rxView() : null;
+    r1.textContent = vr ? (vr.device || vr.name || "–") : (S.device || "–");
+    const title = r1.previousElementSibling;                 // the "RECEIVER 1" caption
+    if (title && title.classList.contains("scope-title")) title.textContent = vr ? (RX_NAMES[vr.id] ? RX_NAMES[vr.id].toUpperCase().replace(/ .*/, "") : "RECEIVER") : "RECEIVER 1";
+  }
   // Only worth saying when somebody else is looking: on its own next to the receiver's name it read as a receiver count.
   const others = Math.max(0, (S.listeners || 1) - 1);
   $("listeners").textContent = others ? `· also open on ${others} other screen${others === 1 ? "" : "s"}` : "";
   $("listeners").title = others ? "Someone else has this radio open - another computer, a phone or a tablet" : "";
   if (!knobs.sq.dragging) knobs.sq.set(S.squelch, false);
-  if (!knobs.gain.dragging) knobs.gain.set(S.gain, false);
-  knobs.gain.render();
+  if (!knobs.gain.dragging && (window.RXID || "lband") === "lband") knobs.gain.set(S.gain, false);   // only the main radio's gain drives the knob here; rxGainKnob() owns it for the other receivers
+  if ((window.RXID || "lband") !== "lband") rxGainKnob(); else knobs.gain.render();
   $("agcChk").checked = !!S.agc;
   $("autoGain").checked = !!S.auto_gain;
   $("autoGainInfo").textContent = S.auto_gain && S.gain_eff != null ? `Strong signal – gain eased to ${S.gain_eff} (your knob: ${S.gain})` : "";
@@ -767,7 +793,7 @@ const WF_PALETTES = {
 function makePalette() {
   let pick = "auto";
   try { pick = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* private window */ }
-  if (!WF_PALETTES[pick]) pick = /^(modern|andysdr|midnight|graphite|arctic)/.test(document.body.dataset.theme || "") ? "blue"
+  if (!WF_PALETTES[pick]) pick = /^(modern|andysdr|midnight|graphite|arctic|nebula|ocean|crimson|mist)/.test(document.body.dataset.theme || "") ? "blue"
     : /^emerald|^pro2045/.test(document.body.dataset.theme || "") ? "emerald" : "rainbow";
   const stops = WF_PALETTES[pick];
   palette = [];
@@ -914,9 +940,8 @@ function wfDrain() {
   const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
   const V = viewOf(spec), f0 = V.f0, span = V.span;
   if (wfView && (Math.abs(wfView.f0 - f0) > 1 || Math.abs(wfView.span - span) > 1) && wfView.W === W) {
-    const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = WH; tmp.getContext("2d").drawImage(wfC, 0, 0);
-    wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);
-    wctx.drawImage(tmp, (f0 - wfView.f0) / wfView.span * W, 0, span / wfView.span * W, WH, 0, 0, W, WH);   // keep the old picture, re-scaled to the new view
+    wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);   // the view changed (tuned or zoomed): start the waterfall fresh instead of smearing the old picture across - that smear was the "tearing"
+    wfQueue.length = 0;
   }
   wfView = { f0, span, W };
   const fit = Math.max(1, Math.floor(WH / per));
@@ -935,7 +960,7 @@ function wfDrain() {
     for (let q = 0; q < per; q++) wctx.putImageData(img, 0, y0 + q);
   });
 }
-setInterval(() => { if (performance.now() - wfDrainT > 150) wfDrain(); }, 200);   // keeps going when the display is not drawing
+setInterval(() => { if (document.hidden && performance.now() - wfDrainT > 150) wfDrain(); }, 200);   // only while the window is hidden/minimised; when visible the draw loop handles it (no double-draw tearing)
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
@@ -1004,13 +1029,13 @@ for (const c of [specC, wfC]) {
   c.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = c.getBoundingClientRect();
-    if (e.shiftKey) { send({ cmd: "step", dir: e.deltaY < 0 ? 1 : -1 }); return; }
+    if (e.shiftKey) { wheelTune(e.deltaY < 0 ? 1 : -1); return; }
     if (e.ctrlKey) {                                   // touchpad pinch arrives as Ctrl+wheel; Ctrl+wheel with a mouse zooms too
       setZoom(zoom * Math.exp(-e.deltaY * 0.01), (e.clientX - r.left) / r.width);
       return;
     }
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (zoom === 1) { send({ cmd: "step", dir: d < 0 ? 1 : -1 }); return; }     // nothing to pan when the whole span is showing
+    if (zoom === 1) { wheelTune(d < 0 ? 1 : -1); return; }     // nothing to pan when the whole span is showing
     panView(Math.max(-0.5, Math.min(0.5, d * (e.deltaMode ? 0.06 : 0.0016))));
   }, { passive: false });
   c.addEventListener("pointerdown", (e) => {
@@ -1303,10 +1328,11 @@ function setBpSize(n, save = true) {
 $("bpSize").onchange = () => setBpSize(+$("bpSize").value);
 
 function renderVfo() {
-  const f = S.freq || 0;
-  $("vfoFreq").textContent = fmtMHz(f, 5) + " MHz";
+  const viewing = (window.RXID || "lband") !== "lband";
+  const f = viewing ? ((rxView() || {}).freq || 0) : (S.freq || 0);
+  $("vfoFreq").textContent = (freqLocked ? "🔒 " : "") + fmtMHz(f, 5) + " MHz";
   const here = f ? bandsAt(f) : [];
-  const key = f + "|" + S.mode + "|" + S.step;
+  const key = f + "|" + (viewing ? "v" : S.mode) + "|" + S.step + "|" + (window.RXID || "lband");
   if (key === lastVfoKey) return;
   lastVfoKey = key;
   const main = here.filter((b) => !b.point).reverse();   // allocation › sub-band
@@ -1317,7 +1343,8 @@ function renderVfo() {
     : '<span class="muted">Outside the UK band plan</span>';
   const best = pt || here.find((b) => !b.point);
   const hint = $("vfoHint");
-  if (best && (best.mode !== S.mode || (STEPS.includes(best.step) && best.step !== S.step))) {
+  if (viewing) { hint.textContent = best && best.note ? best.note : ""; }
+  else if (best && (best.mode !== S.mode || (STEPS.includes(best.step) && best.step !== S.step))) {
     hint.innerHTML = `usually ${best.mode} · ${best.step >= 1000 ? best.step / 1000 + " kHz" : best.step + " Hz"} <button class="btn sm" id="vfoUse">Use</button>`;
     $("vfoUse").onclick = () => { send({ cmd: "mode", mode: best.mode }); if (STEPS.includes(best.step)) send({ cmd: "stepsize", hz: best.step }); };
   } else hint.textContent = best && best.note ? best.note : "";
@@ -1545,7 +1572,7 @@ var TG = { ready: false, last: {} };
 const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
-  ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, balloon hunts, NAVTEX, recordings", ["sch"]],
+  ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "morse", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
@@ -1966,7 +1993,7 @@ function renderSondes() {
   if (typeof renderSondeSide === "function" && $("tab-sonde").classList.contains("active")) { renderSondeSide(); sondeMapDraw(); }
   const rows = Object.values(DL.sondes).sort((a, b) => b.ts - a.ts);
   $("sondeTable").querySelector("tbody").innerHTML = rows.map(sondeRow).join("") ||
-    `<tr><td colspan="11" class="muted">No balloons yet. Press 🎈 Find a balloon and AndySDR finds one by itself, or click one of the balloons in the air near you (right of the map). Only Vaisala RS41 sondes are read.</td></tr>`;
+    `<tr><td colspan="11" class="muted">No balloons decoded yet. Tune to a sonde frequency (typically 400–406 MHz) and press ▶ Decode this frequency, or click one of the balloons in the air near you (right of the map). Only Vaisala RS41 sondes are read.</td></tr>`;
   sondeCount();
   $("sondeLogDir").textContent = DL.dirS && isLocal ? `Every position is also saved to ${DL.dirS} (one CSV file per day).` : "";
 }
@@ -2128,19 +2155,9 @@ function aeroCodecGate(name) {
 $("sondeStart").onclick = () => send({ cmd: "decoder", id: "sonde" });
 const SND = { hub: [], t: 0, tiles: new Map(), hit: [] };
 const compass8 = (b) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(b / 45) % 8];
-$("sondeHunt").onclick = () => {
-  if (S.hunt) { send({ cmd: "schedule_stop" }); return; }
-  send({ cmd: "sonde_hunt_now" }); toast("Balloon hunt started – it checks SondeHub first, then sweeps 400–406 MHz.", "info");
-};
 $("sondeHub").onclick = () => { SND.t = 0; sondeHubAsk(); };
 function sondeHubAsk() { if (Date.now() - SND.t > 50000) { SND.t = Date.now(); send({ cmd: "sondehub_now" }); } }
 setInterval(() => { if ($("tab-sonde").classList.contains("active")) sondeHubAsk(); }, 10000);
-function sondeHuntStat() {
-  const h = S.hunt, el = $("sondeHuntStat"); if (!el) return;
-  $("sondeHunt").textContent = h ? "■ Stop the hunt" : "🎈 Find a balloon";
-  el.hidden = !h;
-  if (h) el.textContent = `${h.state === "track" ? "📡 Tracking" : "🔎 Hunting"} · ${h.note} · gain ${h.gain}` + (h.up ? ` · ${h.up} up per SondeHub` : "");
-}
 function onSondeHub(d) {
   const el = $("sondeHubList");
   if (d.error) { SND.err = d.error; renderSondeSide(); return; }
@@ -2890,7 +2907,8 @@ function buildQuick() {
     .map((x) => { const [l, k, t] = x.split("|"); return `<button class="key q ${k === "next" ? "" : "k-lock"}" data-l="${k}" title="${t}">${l}</button>`; }).join("");
   $("qTog").innerHTML = ["AGC|agc|Automatic gain control on/off (turns RF GAIN to automatic)", "MUTE|mute|Silence the sound on this screen without changing the volume knob",
     "MONITOR|mon|Hold the squelch open to listen to the hiss/background – press again to go back to your squelch setting",
-    "STEP −|stepdn|Smaller tuning step", "STEP +|stepup|Larger tuning step"]
+    "STEP −|stepdn|Smaller tuning step", "STEP +|stepup|Larger tuning step",
+    "🔓 LOCK|flock|Lock the frequency so it cannot be moved by accident (scroll, click, keypad). Tap again to unlock."]
     .map((x) => { const [l, k, t] = x.split("|"); return `<button class="key q" data-t="${k}" title="${t}">${l}</button>`; }).join("");
   $("quick").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b || explainOn) return;
@@ -2912,6 +2930,7 @@ function buildQuick() {
     }
     else if (b.dataset.f === "replay") doReplay();
     else if (b.dataset.f) showTab(b.dataset.f === "images" ? "img" : "rec");
+    else if (b.dataset.t === "flock") setFreqLock(!freqLocked);
     else if (b.dataset.t === "agc") send({ cmd: "agc", on: !S.agc });
     else if (b.dataset.t === "mute") toggleSound();
     else if (b.dataset.t === "mon") {
@@ -2975,6 +2994,7 @@ function renderQuick() {
     if (t === "agc") b.classList.toggle("on", !!S.agc);
     else if (t === "mute") b.classList.toggle("on", !player.live());
     else if (t === "mon") b.classList.toggle("on", S.squelch <= -119);
+    else if (t === "flock") { b.classList.toggle("on", freqLocked); b.textContent = freqLocked ? "🔒 LOCKED" : "🔓 LOCK"; }
   });
 }
 /* ======================================================= bandwidth selector */
@@ -5235,7 +5255,7 @@ function renderRx3(d) {
   sel.value = d.device || "";
   $("rx3On").checked = !!d.enabled;
   if (document.activeElement !== $("rx3Gain")) $("rx3Gain").value = d.gain;
-  $("rx3Sondes").checked = d.sondes !== false; $("rx3Showers").checked = d.showers !== false;
+  $("rx3Showers").checked = d.showers !== false;
   if ($("rx3Job") && document.activeElement !== $("rx3Job")) $("rx3Job").value = d.job || "auto";
   if ($("rx3AutoOpts")) $("rx3AutoOpts").style.display = (d.job && d.job !== "auto") ? "none" : "";
   if ($("rx3ScanOpts")) $("rx3ScanOpts").style.display = (d.job === "scan") ? "" : "none";
@@ -5250,8 +5270,8 @@ function renderRx3(d) {
   $("rx3List").innerHTML = (d.beacons || []).length ? "<table class='tbl'><tr><th>Time</th><th>Kind</th><th>Type</th><th>Country</th><th>ID</th><th>Position</th><th>Check</th></tr>" +
     d.beacons.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString()}</td><td>${b.selftest ? "self-test" : "<b>DISTRESS</b>"}</td><td>${esc(b.type)}</td><td>${esc(b.country)}</td><td>${b.hex}</td><td>${b.lat != null ? b.lat.toFixed(2) + ", " + b.lon.toFixed(2) : "–"}</td><td>${b.ok1 ? "OK" : "bad"}</td></tr>`).join("") + "</table>" : "<span class='muted'>No beacons heard yet (self-tests happen now and then; real ones are rare).</span>";
 }
-const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: $("rx3Sondes").checked, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "auto" });
-["rx3On", "rx3Dev", "rx3Gain", "rx3Sondes", "rx3Showers", "rx3Job"].forEach(id => $(id).addEventListener("change", rx3Send));
+const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "auto" });
+["rx3On", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job"].forEach(id => $(id).addEventListener("change", rx3Send));
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);

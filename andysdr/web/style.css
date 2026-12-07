@@ -879,7 +879,7 @@ html, body { touch-action: pan-x pan-y; }   /* a two-finger pinch zooms the spec
 [data-theme] .knob-wrap { width: 100px; gap: 7px; }
 [data-theme] .knob-wrap label { font-size: 11px; letter-spacing: 1.3px; }
 [data-theme] .knob-wrap output { font-size: 13px; min-height: 18px; }
-[data-theme] .knob { width: 76px; height: 76px; background: conic-gradient(from 225deg, var(--accent) 0 0deg, var(--knob-ring) 0 270deg, transparent 0); border: 3px solid var(--knob-ring); box-shadow: none; }
+[data-theme] .knob { width: 76px; height: 76px; background: conic-gradient(from 225deg, var(--accent) 0 0deg, var(--knob-ring) 0 270deg, transparent 0); border: 3px solid var(--knob-ring); box-shadow: 0 7px 16px -3px rgba(74,150,255,.42), 0 2px 5px rgba(0,0,0,.4); }
 [data-theme] .knob-cap { inset: 5px; background: var(--knob); box-shadow: 0 3px 8px rgba(0,0,0,.35); }
 [data-theme] .knob-cap i { width: 5px; height: 15px; margin-left: -2.5px; top: 6px; box-shadow: none; }
 [data-theme] .leds { background: var(--panel2); border-radius: 14px; padding: 12px 10px; gap: 8px; }
@@ -1412,7 +1412,7 @@ body.phone #tab-set .card { padding: 14px; }
   --c-lock: #b48cff; --c-lock-bg: rgba(180,140,255,.15); --c-lock-ink: #150a2a;
   --c-go: #3ddc84;   --c-go-bg: rgba(61,220,132,.15);   --c-go-ink: #04200f;
 }
-[data-theme="modernlight"], [data-theme="bluelight"], [data-theme="softlight"], [data-theme="arctic"] {
+[data-theme="modernlight"], [data-theme="bluelight"], [data-theme="softlight"], [data-theme="arctic"], [data-theme="mist"] {
   --c-rec: #d32f2f;  --c-rec-bg: rgba(211,47,47,.11);  --c-rec-ink: #fff;
   --c-lock: #7a4fd6; --c-lock-bg: rgba(122,79,214,.12); --c-lock-ink: #fff;
   --c-go: #1b8a4b;   --c-go-bg: rgba(27,138,75,.11);    --c-go-ink: #fff;
@@ -1901,8 +1901,8 @@ body.phone .snd-mapbox{height:300px}
   body.lay-wide:not(.phone):not(.cr) .top-status .tchip:nth-child(6), body.lay-wide:not(.phone):not(.cr) .top-status .tchip:nth-child(8) { display: inline-flex; }
   /* bigger, clearer controls - easier on a touch screen or a remote PC */
   body.lay-wide:not(.phone):not(.cr) .knobs { justify-content: space-around; }
-  body.lay-wide:not(.phone):not(.cr) .knob-wrap { width: 104px; gap: 6px; }
-  body.lay-wide:not(.phone):not(.cr) .knob { width: 86px; height: 86px; }
+  body.lay-wide:not(.phone):not(.cr) .knob-wrap { width: 92px; gap: 6px; }
+  body.lay-wide:not(.phone):not(.cr) .knob { width: 74px; height: 74px; }
   body.lay-wide:not(.phone):not(.cr) .knob-wrap label { font-size: 12px; }
   body.lay-wide:not(.phone):not(.cr) .knob-wrap output { font-size: 14px; }
   body.lay-wide:not(.phone):not(.cr) .radio .key { padding: 13px 6px; font-size: 14px; min-height: 46px; border-radius: 8px; }
@@ -1911,4 +1911,56 @@ body.phone .snd-mapbox{height:300px}
   body.lay-wide:not(.phone):not(.cr) .scope { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-h, 56px) - 30px); box-sizing: border-box; }
   body.lay-wide:not(.phone):not(.cr) #spec { height: calc(210px + var(--bp-strip, 30px)); flex: none; }
   body.lay-wide:not(.phone):not(.cr) #wf { flex: 1 1 auto; height: auto; min-height: 300px; }
+}
+
+/* Mute button: an oblong pill under the controls (like AGC, wider), instead of a tall side panel that
+   overlapped the AGC button / RF GAIN knob in the narrow Wide-layout radio panel. */
+body:not(.phone)[data-theme] .radio-left { grid-template-columns: minmax(0, 1fr); }
+body:not(.phone)[data-theme] .radio-left .key-power {
+  grid-column: 1; grid-row: auto; flex-direction: row; width: auto; min-width: 0;
+  height: auto; min-height: 44px; align-self: stretch; padding: 10px 18px; gap: 10px;
+  border-radius: 999px; font-size: 14px; white-space: nowrap; line-height: 1;
+}
+body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px; font-size: 14px; }
+
+/* ---- AndySDR 2 extra themes (no orange): Nebula, Ocean, Crimson, Mist ---- */
+[data-theme="nebula"] {
+  --page: #0a0714; --panel: #130d24; --panel2: #1b1335; --line: #2b2050;
+  --text: #e9e4ff; --muted: #9488c4; --accent: #d16bff; --accent-ink: #15082a;
+  --top: transparent; --top-ink: #e9e4ff; --top-ink2: #9488c4;
+  --body: #130d24; --body-edge: #2b2050;
+  --key: #1e1640; --key-ink: #e9e4ff; --key-hot: #d16bff; --key-hot-ink: #15082a;
+  --lcd: #0a0618; --lcd-on: #e7c6ff; --lcd-off: rgba(209,107,255,.07);
+  --knob: #1e1640; --knob-ring: #3a2d6b; --grille: #130d24;
+  --scope-line: #c77dff; --scope-fill: rgba(199,125,255,.20);
+}
+[data-theme="ocean"] {
+  --page: #04090f; --panel: #0a1620; --panel2: #0f1f2d; --line: #1c3346;
+  --text: #dcefff; --muted: #7d9bb3; --accent: #2dd4bf; --accent-ink: #042029;
+  --top: transparent; --top-ink: #dcefff; --top-ink2: #7d9bb3;
+  --body: #0a1620; --body-edge: #1c3346;
+  --key: #11283a; --key-ink: #dcefff; --key-hot: #2dd4bf; --key-hot-ink: #042029;
+  --lcd: #03080e; --lcd-on: #8ff0e4; --lcd-off: rgba(45,212,191,.07);
+  --knob: #11283a; --knob-ring: #244a63; --grille: #0a1620;
+  --scope-line: #2dd4bf; --scope-fill: rgba(45,212,191,.18);
+}
+[data-theme="crimson"] {
+  --page: #0d0506; --panel: #180a0c; --panel2: #211012; --line: #3a1e22;
+  --text: #ffe4e6; --muted: #c08b90; --accent: #f43f5e; --accent-ink: #2a0810;
+  --top: transparent; --top-ink: #ffe4e6; --top-ink2: #c08b90;
+  --body: #180a0c; --body-edge: #3a1e22;
+  --key: #251316; --key-ink: #ffe4e6; --key-hot: #f43f5e; --key-hot-ink: #2a0810;
+  --lcd: #0b0405; --lcd-on: #ffb3bd; --lcd-off: rgba(244,63,94,.08);
+  --knob: #251316; --knob-ring: #4a2429; --grille: #180a0c;
+  --scope-line: #fb7185; --scope-fill: rgba(244,63,94,.18);
+}
+[data-theme="mist"] {
+  --page: #eef1f5; --panel: #ffffff; --panel2: #f4f7fa; --line: #dbe2ea;
+  --text: #1b2430; --muted: #5e6b7a; --accent: #4f6bed; --accent-ink: #ffffff;
+  --top: transparent; --top-ink: #1b2430; --top-ink2: #5e6b7a;
+  --body: #ffffff; --body-edge: #dbe2ea;
+  --key: #eaeef4; --key-ink: #1b2430; --key-hot: #4f6bed; --key-hot-ink: #fff;
+  --lcd: #e9eef5; --lcd-on: #15233a; --lcd-off: rgba(21,35,58,.07);
+  --knob: #e3e9f1; --knob-ring: #c2ccd9; --grille: #fff;
+  --scope-line: #4f6bed; --scope-fill: rgba(79,107,237,.15);
 }
