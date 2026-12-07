@@ -225,3 +225,31 @@ body.phone #memTable td:nth-child(9) .btn { min-height: 40px; min-width: 38px; p
 .ph-item > span b { font-weight: 600; font-size: 16px; }
 .ph-item > span small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-item { min-height: 62px; }
+
+/* ---- receiver chips: which receiver the display, waterfall, knobs and sound follow ---- */
+#phRx { display: none; }
+body.phone[data-pp="radio"] #phRx { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 8px; }
+#phRx button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 54px; padding: 6px 4px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; }
+#phRx button b { font-size: 14px; }
+#phRx button small { font-size: 11px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#phRx button .led { position: absolute; top: 6px; left: 6px; width: 8px; height: 8px; }
+#phRx button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+#phRx button.on b { color: var(--accent); }
+
+/* ---- L-band page: only the AERO / STD-C part of the aircraft page, with bigger channel buttons ---- */
+body.phone[data-pp="lband"] #tab-acars > .row:first-child { display: none; }
+body.phone[data-pp="lband"] #phTitle { font-size: 15px; }
+body.phone[data-pp="lband"] .aero-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+body.phone[data-pp="lband"] .aero-row > #aeroStart, body.phone[data-pp="lband"] .aero-row > #aeroMode { flex: 1 1 45%; min-height: 46px; }
+body.phone[data-pp="lband"] #aeroFreqs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
+body.phone[data-pp="lband"] #aeroFreqs .btn { min-height: 48px; margin: 0; width: 100%; justify-content: center; }
+body.phone[data-pp="lband"] .lockbadge { font-size: 14px; }
+/* the Satellites tabs now have three choices */
+body.phone #phSeg button { font-size: 13px; }
+body.phone:not([data-pp="radio"]) #phCtl { display: none; }
+body.phone[data-pp="radio"] #phCtl { margin: 8px 0 12px; }
+/* the L-band and Satellites pages: no Receiver 2 sky plot or receiver strip above them (they pushed the page down a screen) */
+body.phone[data-pp="lband"] #rx2Panel, body.phone[data-pp="lband"] #rxStrip,
+body.phone[data-pp="weather"] #rxStrip { display: none !important; }
+body.phone[data-pp="weather"]:not([data-seg="rx2"]) #rx2Panel { display: none !important; }

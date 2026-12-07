@@ -29,6 +29,7 @@
     radio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v10H4z M7 9l10-5 M8 14h4 M16 14h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     memory: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14 M5 12h14 M5 18h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     weather: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9l6 6 M13 5l6 6-3 3-6-6z M5 13l6 6-3 1-4-4z M16 19a4 4 0 0 0 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    lband: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a9 9 0 0 1 0-12.7L17.7 19A9 9 0 0 1 5 19z M11 13l5-5 M16 8a2 2 0 1 0 0-.01 M19 4a6 6 0 0 1 1 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
   };
 
@@ -69,7 +70,18 @@
         <button type="button" class="ph-btn" id="phAgc">AGC</button>
         <button type="button" class="ph-btn" id="phKeys" aria-expanded="false">Scanner keys</button>
       </div>`;
-    lcd.insertAdjacentElement("afterend", ctl);
+    // display and waterfall first, the big controls under them (they used to push the waterfall off the screen)
+    const scope = document.querySelector("section.scope");
+    if (scope) scope.insertAdjacentElement("afterend", ctl); else lcd.insertAdjacentElement("afterend", ctl);
+
+    // which receiver the display, waterfall, knobs and sound follow - one tap to switch
+    const rxs = document.createElement("div");
+    rxs.id = "phRx";
+    rxs.setAttribute("role", "tablist");
+    rxs.innerHTML = [["lband", "RSP2", "L-band"], ["meteor", "Dipole", "137 MHz"], ["discone", "Discone", "scan / listen"]]
+      .map(([id, n, sub]) => `<button type="button" data-rx="${id}"><span class="led"></span><b>${n}</b><small data-rxd="${id}">${sub}</small></button>`).join("");
+    lcd.insertAdjacentElement("beforebegin", rxs);
+    rxs.querySelectorAll("[data-rx]").forEach((b) => (b.onclick = () => { if (typeof window.setRxView === "function") window.setRxView(b.dataset.rx); else if (typeof setRxView === "function") setRxView(b.dataset.rx); mirror(); }));
 
     // mode / width / band / digital / tools buttons: tucked into one folding section so the spectrum is not a long scroll away
     const qj = document.querySelector(".radio .q-jump"), quick = document.querySelector(".radio .quick");
@@ -102,7 +114,7 @@
     const bar = document.createElement("div");
     bar.id = "phBar";
     bar.innerHTML = `<button type="button" id="phBack" aria-label="Back">&#8249; More</button><b id="phTitle"></b>
-      <div id="phSeg" role="tablist"><button type="button" data-seg="img">Pictures</button><button type="button" data-seg="sch">Passes and schedule</button></div>`;
+      <div id="phSeg" role="tablist"><button type="button" data-seg="img">Pictures</button><button type="button" data-seg="sch">Passes</button><button type="button" data-seg="rx2">Dipole</button></div>`;
     wrap.insertBefore(bar, tabs);
 
     // the More page
@@ -124,7 +136,7 @@
     const nav = document.createElement("nav");
     nav.id = "phNav";
     nav.setAttribute("aria-label", "AndySDR pages");
-    nav.innerHTML = [["radio", "Radio"], ["memory", "Memory"], ["weather", "Weather"], ["more", "More"]]
+    nav.innerHTML = [["radio", "Radio"], ["lband", "L-band"], ["weather", "Satellites"], ["memory", "Memory"], ["more", "More"]]
       .map(([k, t]) => `<button type="button" data-go="${k}">${ICON[k]}<span>${t}</span></button>`).join("");
     document.body.appendChild(nav);
 
@@ -143,14 +155,15 @@
     if (!list) return;
     // grouped, with a line saying what each screen is for; anything not named here still shows up (under Other)
     const GROUPS = [
-      ["Radios", [["rx2", "The dongle for weather satellites, aiming meter"], ["sch", "Satellite passes and timed recordings"]]],
+      ["Radios", [["sch", "Satellite passes and timed recordings"]]],
+      ["Aircraft", [["acars", "ACARS, VDL2 and AERO aircraft messages"]]],
       ["Find and listen", [["act", "What has been heard, search a band"], ["bp", "Who uses which frequency"], ["rep", "Nearest UK repeaters"], ["rec", "Your sound recordings"]]],
-      ["Decoders", [["dec", "DMR, P25, TETRA, NXDN and more"], ["pag", "Pager messages"], ["acars", "Aircraft text messages"], ["adsb", "Aircraft on a map"], ["sonde", "Weather balloons"], ["ism", "433 / 868 MHz sensors"], ["ft8", "FT8 / FT4 amateur radio"], ["mesh", "MeshCore chat"]]],
+      ["Decoders", [["dec", "DMR, P25, TETRA, NXDN and more"], ["pag", "Pager messages"], ["adsb", "Aircraft on a map"], ["sonde", "Weather balloons"], ["ism", "433 / 868 MHz sensors"], ["ft8", "FT8 / FT4 amateur radio"], ["mesh", "MeshCore chat"]]],
       ["Settings", [["set", "Receivers, audio, decoders, password, alerts, updates"]]],
     ];
     const btns = {};
     tabButtons().forEach((b) => { btns[b.dataset.tab] = b; });
-    const skip = new Set(["mem", "img"]);
+    const skip = new Set(["mem", "img", "rx2"]);
     const used = new Set();
     const item = (t, sub) => `<button type="button" class="ph-item" data-tab="${t}"><span><b>${labelOf(btns[t])}</b>${sub ? `<small>${sub}</small>` : ""}</span><em data-badge="${t}"></em><i>&#8250;</i></button>`;
     let html = "";
@@ -186,10 +199,12 @@
     if (!built) return;
     page = p;
     if (p === "memory") nativeShowTab("mem");
-    else if (p === "weather") { seg = tab === "sch" ? "sch" : tab === "img" ? "img" : seg; nativeShowTab(seg); }
+    else if (p === "weather") { seg = ["sch", "img", "rx2"].includes(tab) ? tab : seg; nativeShowTab(seg); }
+    else if (p === "lband") nativeShowTab("acars");     // the AERO / STD-C part of the aircraft page (CSS hides ACARS / VDL2 there)
     else if (p === "sub") { subTab = tab; subName = tabNames[tab] || tab; nativeShowTab(tab); }
     body.dataset.pp = p;
-    $("phTitle").textContent = p === "memory" ? "Memory" : p === "more" ? "More" : p === "sub" ? subName : "Weather";
+    body.dataset.seg = p === "weather" ? seg : "";
+    $("phTitle").textContent = p === "memory" ? "Memory" : p === "more" ? "More" : p === "sub" ? subName : p === "lband" ? "L-band · AERO and STD-C (RSP2)" : "Satellites";
     document.querySelectorAll("#phSeg [data-seg]").forEach((b) => b.classList.toggle("on", b.dataset.seg === seg));
     document.querySelectorAll("#phNav [data-go]").forEach((b) => {
       const cur = p === "sub" ? "more" : p;
@@ -207,7 +222,7 @@
   function route(name) {
     if (!body.classList.contains("phone") || internal || !built) return;
     if (name === "mem") go("memory");
-    else if (name === "img" || name === "sch") go("weather", name);
+    else if (name === "img" || name === "sch" || name === "rx2") go("weather", name);
     else go("sub", name);
   }
 
@@ -284,6 +299,16 @@
     if ($("phAudio")) { const live = !!($("pwrBtn") && !$("pwrBtn").classList.contains("is-muted")); $("phAudio").classList.toggle("on", live); $("phAudio").classList.toggle("is-muted", !live); $("phAudio").textContent = live ? "Audio on" : "Muted"; }
     if ($("phAgc") && $("gainAgc")) $("phAgc").textContent = $("gainAgc").textContent.trim() || "AGC";
     if (page === "more") refreshBadges();
+    const cur = window.RXID || "lband", list = window.RXS || [];
+    document.querySelectorAll("#phRx [data-rx]").forEach((b) => {
+      const id = b.dataset.rx, r = list.find((x) => x.id === id);
+      b.classList.toggle("on", id === cur);
+      b.setAttribute("aria-selected", id === cur ? "true" : "false");
+      const led = b.querySelector(".led");
+      if (led) led.className = "led" + (r ? (r.error ? " red on" : r.running ? " on" : "") : "");
+      const d = b.querySelector("small");
+      if (d && r) { const t = r.error ? "problem – tap" : (r.decoder ? r.decoder.toUpperCase() : "") || (r.freq ? (r.freq / 1e6).toFixed(3) + " MHz" : "") || r.doing || ""; if (d.textContent !== t) d.textContent = t.slice(0, 22); }
+    });
   }
 
   /* ---------- switching the layout on and off ---------- */

@@ -357,6 +357,10 @@ function onHello(h) {
   $("netAddrs").innerHTML = (h.server.addresses.length ? h.server.addresses : [location.hostname])
     .map((a) => `<span>http://${a}:${port}</span>`).join("") + `<span class="small muted">or http://${h.server.host}:${port}</span>`;
   $("netPass").textContent = h.server.password || "(shown on the main PC only)";
+  const ts = h.server.tailscale || [];
+  if ($("netTs")) $("netTs").innerHTML = ts.length
+    ? `<p>From anywhere (Tailscale on, on this PC and your phone):</p><div class="addr">${ts.map((a) => `<span>http://${a}:${port}</span>`).join("")}</div>`
+    : `<p class="small muted">Away from home: install Tailscale on this PC and on your phone and sign both in to the same Tailscale account. The Tailscale address to use then appears here. Reinstall AndySDR once with "Allow other PCs on my network" ticked if the phone cannot connect.</p>`;
   $("csvExport").href = `/api/export.csv?token=${encodeURIComponent(token)}`;
   $("chirpExport").href = `/api/chirp.csv?token=${encodeURIComponent(token)}`;
   $("sStart").value = fmtMHz(S.search.start, 4); $("sStop").value = fmtMHz(S.search.stop, 4);

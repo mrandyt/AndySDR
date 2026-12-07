@@ -59,6 +59,19 @@ def lan_addresses():
     return sorted(i for i in ips if not i.startswith("127."))
 
 
+def is_tailscale(ip):
+    """Tailscale gives every device an address in 100.64.0.0/10 (100.64.x.x - 100.127.x.x)."""
+    try:
+        a, b = (int(x) for x in str(ip).split(".")[:2])
+        return a == 100 and 64 <= b <= 127
+    except ValueError:
+        return False
+
+
+def tailscale_addresses():
+    return [i for i in lan_addresses() if is_tailscale(i)]
+
+
 class Client:
     def __init__(self, reader, writer, peer):
         self.reader, self.writer, self.peer = reader, writer, peer
@@ -601,7 +614,8 @@ class Server:
                          | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
-            "server": {"addresses": lan_addresses(), "port": self.s["server_port"],
+            "server": {"addresses": [i for i in lan_addresses() if not is_tailscale(i)], "tailscale": tailscale_addresses(),
+                       "port": self.s["server_port"],
                        "password": self.s["password"] if self._is_local(c.peer) else "",
                        "host": socket.gethostname()},
         }

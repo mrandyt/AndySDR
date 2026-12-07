@@ -132,6 +132,8 @@ class DisconeReceiver(Receiver):
         s = self.radio.rx3.status()
         mode = s.get("mode") or ""
         freq = s.get("m_freq") if s.get("manual") else (s.get("scan_freq") if mode == "scan" else None)
+        if freq is None and mode == "adsb":
+            freq = 1090000000                         # ADS-B job: show 1090 MHz, not 0.00000
         return {"device": s.get("device") or "", "running": bool(s.get("running")),
                 "doing": s.get("detail") or s.get("doing") or "", "freq": _num(freq),
                 "mode": (s.get("m_mode") if s.get("manual") else mode) or "",

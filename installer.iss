@@ -44,6 +44,9 @@ Name: "{autodesktop}\AndySDR"; Filename: "{app}\AndySDR.exe"; Tasks: desktopicon
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Visual C++ runtime for the decoders..."; Flags: waituntilterminated skipifdoesntexist
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""AndySDR"" dir=in action=allow program=""{app}\AndySDR.exe"" profile=private"; Flags: runhidden; Tasks: firewall
+; Tailscale (phone away from home): its network can count as "public", so allow AndySDR from Tailscale addresses only (100.64.0.0/10)
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR (Tailscale)"""; Flags: runhidden; Tasks: firewall
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""AndySDR (Tailscale)"" dir=in action=allow program=""{app}\AndySDR.exe"" profile=any remoteip=100.64.0.0/10"; Flags: runhidden; Tasks: firewall
 ; runasoriginaluser: the installer is elevated to write to Program Files, but AndySDR itself must start with the normal
 ; user's rights - an elevated copy ignores clicks and keys from other normal-rights programs (Windows UIPI) and runs the
 ; whole radio app as administrator for no reason.
@@ -58,6 +61,7 @@ Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{a
 [UninstallRun]
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR"""; Flags: runhidden; RunOnceId: "fw"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR (Tailscale)"""; Flags: runhidden; RunOnceId: "fwts"
 
 [Code]
 function UpdateTaskMissing: Boolean;
