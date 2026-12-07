@@ -30,6 +30,8 @@ SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
 MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
 SCAN_MARGIN = 10.0     # dB above the learned noise floor before the scanner stops
+STALL_SECS = 4.0       # no samples from the dongle for this long = a stalled USB read: close and reopen it
+RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6   # what the discone's R820T can tune (this receiver has no direct sampling)
 SCAN_MAXPARK = 60.0    # s - a stop longer than this is treated as a stuck carrier
 SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
 FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz)
@@ -39,6 +41,7 @@ NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 DISCONE_DECODERS = ("dsd", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
 DEC_MODE = {"dsd": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
@@ -210,12 +213,24 @@ class Rx3:
         self._push()
 
     def manual_tune(self, freq=None, mode=None):
-        if mode and mode in MAN_FREQS:
+        mode = (mode or "").upper()
+        if mode == "FM":
+            mode = "NFM"
+        if mode in MAN_MODES:                            # was MAN_FREQS: DIG / DIG25 / FM were silently ignored
             self.m_mode = mode
         if freq is not None:
-            self.m_freq = int(freq)
+            f = int(freq)
+            if not RTL_MIN_HZ <= f <= RTL_MAX_HZ:
+                # the R820T cannot tune it - asking it to used to wedge the receiver (e.g. stuck on 0.059 MHz CW)
+                log.warning("rx3: refused tune to %.4f MHz - outside the discone dongle's range", f / 1e6)
+                self._log(f"Receiver 3: {f / 1e6:.4f} MHz is outside what the discone dongle can tune "
+                          f"({RTL_MIN_HZ / 1e6:.0f}–{RTL_MAX_HZ / 1e6:.0f} MHz)")
+            else:
+                self.m_freq = f
         elif mode:
-            self.m_freq = MAN_FREQS.get(mode, self.m_freq)
+            f = MAN_FREQS.get(mode)
+            if f is not None and RTL_MIN_HZ <= f <= RTL_MAX_HZ:   # CW / LSB defaults are HF - keep the current frequency
+                self.m_freq = f
         self.manual = True
         self._retune = True
         self._push()
@@ -320,8 +335,25 @@ class Rx3:
         n0 = 0
         last_push = last_mode = 0.0
         quiet = time.time()
+        self._reopen_fails = 0
+        self._reopen_t = 0.0
         while self.run:
             now = time.time()
+            # Stall watchdog, for EVERY mode. Manual / ADS-B / scan used to skip the only "no samples" check, so when the
+            # dongle's USB read stalled they just spun on empty reads for ever: level frozen, no waterfall, tuning and
+            # mode changes never taking. Now: no samples for STALL_SECS -> close and reopen the dongle and carry on.
+            ls = getattr(dev, "last_sample_t", 0.0) or 0.0
+            if ls > self._reopen_t:
+                self._reopen_fails = 0                   # samples are flowing (again)
+            if ls and now - ls > STALL_SECS * (1 + min(self._reopen_fails, 8)):   # back off if reopening is not helping
+                self._reopen_fails += 1
+                ok = self._reopen(dev)
+                self._reopen_t = time.time()             # after open() stamped last_sample_t, so only a real read clears it
+                quiet = time.time()
+                self._push()
+                if not ok:
+                    break
+                continue
             want = "manual" if self.manual else wanted_mode(self.s, now)
             if want != self.mode or (now - last_mode > 30 and not self.manual):
                 last_mode = now
@@ -346,10 +378,10 @@ class Rx3:
                 log.warning("rx3 read: %s", e)
                 x = np.zeros(0, np.complex64)
             if not len(x):
-                if time.time() - quiet > 5:
+                if not ls and time.time() - quiet > 5:   # a dongle that does not report last_sample_t: the old give-up
                     self.error = "the discone dongle stopped delivering samples"
                     break
-                time.sleep(0.05)
+                time.sleep(0.05)                         # otherwise the stall watchdog above reopens it
                 continue
             quiet = time.time()
             if self.discard > 0:
@@ -380,10 +412,38 @@ class Rx3:
         self._push()
 
     # ---------------------------------------------------------------- manual radio
+    def _reopen(self, dev):
+        """The dongle has stopped delivering samples (a stalled USB read - these RTL dongles do it now and then).
+        Close it and open it again: open() puts the sample rate, centre frequency and AGC back and resets the
+        transfer buffer. Then put the gain back and carry on with the same job - the job is NOT restarted, so an
+        ADS-B decoder is not started twice and a manual frequency / mode is kept."""
+        stale = time.time() - (getattr(dev, "last_sample_t", 0.0) or 0.0)
+        log.warning("rx3: no samples from the discone dongle for %.0f s - reopening it (attempt %d)",
+                    stale, self._reopen_fails)
+        self._log("Receiver 3: the dongle stopped streaming - reopening it")
+        try:
+            dev.close()
+        except Exception:                                # noqa: BLE001
+            pass
+        time.sleep(0.5)
+        try:
+            dev.open()
+            g = getattr(dev, "gain", None)
+            if g is not None:
+                dev.set_gain(float(g))
+        except Exception as e:                           # noqa: BLE001
+            self.error = f"the discone dongle stopped and could not be reopened: {e}"
+            log.warning("rx3 reopen failed: %s", e)
+            return False
+        self.error = ""
+        self.discard = 3
+        self.reopens = getattr(self, "reopens", 0) + 1
+        return True
+
     def _manual_begin(self, dev):
         self.scan = None
         self.mrx = Receiver(FS)
-        self.mrx.set_mode(self.m_mode if self.m_mode in ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25") else "NFM")
+        self.mrx.set_mode(self.m_mode if self.m_mode in MAN_MODES else "NFM")
         self.mrx.squelch_db = self.m_sq
         self.mspec = Spectrum(4096)
         self._man_apply_tune(dev)
@@ -759,6 +819,7 @@ class Rx3:
                     decoder=self.decoder_active() or "", manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
+                    reopens=getattr(self, "reopens", 0),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])
 

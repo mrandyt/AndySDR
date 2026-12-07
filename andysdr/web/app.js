@@ -118,6 +118,11 @@ function send(o) {
       if (to !== "lband") o = { cmd: "rx_cmd", id: to, action: "decoder", value: o.id || "", sub: o.sub || "auto" };
     }
   }
+  if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
+    const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
+    if (!(f > 0)) { toast("This receiver isn't tuned to anything to change the mode of", "info"); return; }
+    o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: o.mode };
+  }
   if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
     const r = { cmd: "rx_cmd", id, action: RX_ACTIONS[o.cmd] };
     if (o.cmd === "tune") { r.freq = o.freq; if (o.mode) r.mode = o.mode; } else r.value = o.value;
@@ -2971,11 +2976,11 @@ function renderMemDrop() {
 function renderQuick() {
   if (!$("qMode").firstChild) return;
   if (!$("adMode").options.length) buildDrops();
-  $("adMode").value = S.mode;
-  { const f0 = (S.freq || 0) / 1e6, hit = [...$("qBand").querySelectorAll("button[data-b]")].find((b) => { const r = Q_BANDS[+b.dataset.b][4]; return f0 >= r[0] && f0 <= r[1]; });
+  $("adMode").value = vfoMode();                             // follow the receiver being viewed, not always the RSP2
+  { const f0 = (vfoFreq() || 0) / 1e6, hit = [...$("qBand").querySelectorAll("button[data-b]")].find((b) => { const r = Q_BANDS[+b.dataset.b][4]; return f0 >= r[0] && f0 <= r[1]; });
     $("adBand").value = hit ? hit.dataset.b : ""; }
-  const f = (S.freq || 0) / 1e6;
-  $("qMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.m === S.mode));
+  const f = (vfoFreq() || 0) / 1e6;
+  $("qMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.m === vfoMode()));
   $("qBand").querySelectorAll("button").forEach((b) => { const r = Q_BANDS[+b.dataset.b][4]; b.classList.toggle("on", f >= r[0] && f <= r[1]); });
   $("qDec").querySelectorAll("button").forEach((b) => {
     const d = b.dataset.d;

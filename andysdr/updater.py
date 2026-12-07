@@ -66,8 +66,22 @@ def update_script(args, exe, logf, relaunch=""):
     after = f"explorer.exe {q(exe)}" if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
     return "\r\n".join([
         "@echo off",
+        # AndySDR asked for this update and is closing. Give it a moment, then make sure no copy is left holding its
+        # files: on 7 Dec a stuck thread kept AndySDR.exe alive, the installer hit a file-in-use prompt, aborted
+        # (code 5) and the update rolled back without a word. A second go covers a file that was still being released.
+        "ping -n 4 127.0.0.1 > nul",
+        "taskkill /F /IM AndySDR.exe > nul 2>&1",
+        "ping -n 2 127.0.0.1 > nul",
         line,
-        f"echo %date% %time% INFO update task: installer finished with code %errorlevel% >> {q(logf)}",
+        "set rc=%errorlevel%",
+        f"echo %date% %time% INFO update task: installer finished with code %rc% >> {q(logf)}",
+        'if "%rc%"=="0" goto relaunch',
+        "taskkill /F /IM AndySDR.exe > nul 2>&1",
+        "ping -n 6 127.0.0.1 > nul",
+        line,
+        "set rc=%errorlevel%",
+        f"echo %date% %time% INFO update task: installer retry finished with code %rc% >> {q(logf)}",
+        ":relaunch",
         "ping -n 3 127.0.0.1 > nul",
         after,
         "ping -n 11 127.0.0.1 > nul",

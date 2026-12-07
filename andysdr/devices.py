@@ -481,6 +481,7 @@ class RtlNativeDevice(BaseDevice):
         self.set_agc(self.agc)
         lib.rtlsdr_reset_buffer(h)
         self._buf = (ctypes.c_uint8 * (1 << 18))()
+        self.last_sample_t = time.time()                    # a fresh open counts as "just heard from it"
         log.info("RTL-SDR open: %s, tuner %s, %d gain steps", self.label,
                  self.TUNERS.get(lib.rtlsdr_get_tuner_type(h), "?"), len(self._gains))
 
@@ -499,6 +500,7 @@ class RtlNativeDevice(BaseDevice):
     # does not care, but a satellite picture needs an unbroken run of symbols. With async_read switched on, a
     # background thread keeps the dongle's transfers flowing the whole time and read() just takes what has arrived.
     async_read = False
+    last_sample_t = 0.0            # when read() last returned samples (time.time()); a receiver uses it to spot a stalled USB read
     _thr = None
     _rc = None
     _STREAM_SECONDS = 20          # most that is kept if the processing falls behind; older samples are dropped (and counted)
@@ -617,9 +619,10 @@ class RtlNativeDevice(BaseDevice):
         return (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
 
     def read(self, n):
-        if self.async_read and self.dev:
-            return self._read_stream(n)
-        return self._read_sync(n)
+        x = self._read_stream(n) if (self.async_read and self.dev) else self._read_sync(n)
+        if len(x):
+            self.last_sample_t = time.time()
+        return x
 
     def _read_sync(self, n):
         import ctypes
