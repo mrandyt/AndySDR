@@ -1964,3 +1964,7 @@ body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px
   --knob: #e3e9f1; --knob-ring: #c2ccd9; --grille: #fff;
   --scope-line: #4f6bed; --scope-fill: rgba(79,107,237,.15);
 }
+
+/* channel buttons: the frequency with a short label under it (AERO 600, STD-C France, Europe main ...) */
+.btn.chbtn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; vertical-align: top; }
+.btn.chbtn .chl { font-size: 10px; opacity: .72; font-weight: 400; white-space: nowrap; }

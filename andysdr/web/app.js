@@ -1911,11 +1911,26 @@ $("pagStart").onclick = () => send({ cmd: "decoder", id: "pager" });
 const DL = { acars: [], sondes: {}, unA: 0, unS: 0, status: {}, dirA: "", dirS: "" };
 const ACARS_FREQS = [131525000, 131725000, 131825000, 131550000, 130025000];
 const VDL2_FREQS = [136975000, 136725000, 136775000, 136825000, 136875000, 136925000];
+// short labels shown on each channel button (under the frequency), so you can tell them apart on a phone too
+const ACARS_LBL = { 131525000: "Europe 2nd", 131725000: "Europe main", 131825000: "Europe 3rd", 131550000: "worldwide main", 130025000: "N. America" };
+const VDL2_LBL = { 136975000: "common ch.", 136725000: "Europe", 136775000: "Europe", 136825000: "Europe", 136875000: "Europe", 136925000: "Europe" };
+function chBtn(f, lbl, attrs, tip) {
+  return `<button class="btn sm chbtn" ${attrs} title="${esc(tip)}">${fmtMHz(f, 3)}${lbl ? `<span class="chl">${esc(lbl)}</span>` : ""}</button>`;
+}
 // Inmarsat AERO channels listeners have reported on Alphasat (25 deg E). Inmarsat moves channels: check the waterfall for a narrow carrier.
-const AERO_CH = [[1546100000, "p1200", "1200 bit/s"], [1546115000, "p600", "600 bit/s"], [1546130000, "p10500", "10500 bit/s"],
-  [1545218200, "p600", "600 bit/s – usually the easiest AERO data channel"], [1545223200, "p600", "600 bit/s AERO data"],
-  [1545900000, "p10500", "AERO-H/H+ 10500 bit/s (wider, ~10 kHz)"], [1546000000, "auto", "AERO, 600/1200 bit/s"],
-  [1537100000, "stdc", "STD-C ships' safety (EGC), reported - look for a ~2 kHz wide hump"], [1537700000, "stdc", "STD-C NCS common channel"], [1541450000, "stdc", "STD-C NCS common channel"],
+const AERO_CH = [[1546100000, "p1200", "1200 bit/s", "AERO 1200"], [1546115000, "p600", "600 bit/s", "AERO 600"], [1546130000, "p10500", "10500 bit/s", "AERO 10.5k"],
+  [1545218200, "p600", "600 bit/s – usually the easiest AERO data channel", "AERO 600 ★"], [1545223200, "p600", "600 bit/s AERO data", "AERO 600"],
+  [1545900000, "p10500", "AERO-H/H+ 10500 bit/s (wider, ~10 kHz)", "AERO-H 10.5k"], [1546000000, "auto", "AERO, 600/1200 bit/s", "AERO auto"],
+  [1537100000, "stdc", "STD-C ships' safety (EGC), reported - look for a ~2 kHz wide hump", "STD-C ships"], 
+  // STD-C land earth station (LES) channels on Alphasat 25E, as listed by UK / Dutch listeners: each carries that station's
+  // ship traffic and its own safety broadcasts. (1537.700 and 1541.450 were removed: they are the NCS of other satellites, not 25E.)
+  [1539415000, "stdc", "STD-C land earth station: Burum, Netherlands (312)", "STD-C Burum NL"],
+  [1539435000, "stdc", "STD-C land earth station: Puna, India (306)", "STD-C India"],
+  [1539445000, "stdc", "STD-C land earth station: Aussaguel, France (321)", "STD-C France"],
+  [1539455000, "stdc", "STD-C land earth station: Eik, Norway (304)", "STD-C Norway"],
+  [1539465000, "stdc", "STD-C land earth station: KDDI Yamaguchi, Japan (303)", "STD-C Japan"],
+  [1539485000, "stdc", "STD-C land earth station: Burum, Netherlands (302)", "STD-C Burum 2"],
+  [1539705000, "stdc", "STD-C land earth station: Eik, Norway (301)", "STD-C Norway 2"],
   [0, "scan", "Scan the whole L-band (1537-1546 MHz) for live carriers"]];
 const ACARS_MAX_ROWS = 300;
 function dlHello(d) {
@@ -1976,8 +1991,8 @@ function renderAcars() {
       "No ACARS messages yet. Click one of the frequency buttons above (UK: 131.525, 131.725 or 131.825 MHz) and press ▶ Start ACARS, or a 136 MHz button for the digital VDL2 link. A good airband antenna and a clear view help – messages arrive every few seconds near an airport or airway."}</td></tr>`;
   acarsCount(shown.length);
   $("acarsLogDir").textContent = DL.dirA && isLocal ? `Every message is also saved to ${DL.dirA} (one CSV file per day).` : "";
-  $("acarsFreqs").innerHTML = ACARS_FREQS.map((f) => `<button class="btn sm" data-f="${f}">${fmtMHz(f, 3)}</button>`).join("");
-  $("vdl2Freqs").innerHTML = VDL2_FREQS.map((f) => `<button class="btn sm" data-f="${f}">${fmtMHz(f, 3)}</button>`).join("");
+  $("acarsFreqs").innerHTML = ACARS_FREQS.map((f) => chBtn(f, ACARS_LBL[f] || "", `data-f="${f}"`, `ACARS (AM): ${ACARS_LBL[f] || ""}`)).join("");
+  $("vdl2Freqs").innerHTML = VDL2_FREQS.map((f) => chBtn(f, VDL2_LBL[f] || "", `data-f="${f}"`, `VDL mode 2: ${VDL2_LBL[f] || ""}`)).join("");
 }
 function addAcars(m) {
   DL.acars.push(m);
@@ -2114,7 +2129,7 @@ $("acarsFreqs").addEventListener("click", (e) => { const b = e.target.closest("b
 $("acarsStart").onclick = () => send({ cmd: "decoder", id: "acars" });
 $("vdl2Freqs").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" }); setTimeout(() => send({ cmd: "decoder", id: "vdl2" }), 150); } });
 $("vdl2Start").onclick = () => send({ cmd: "decoder", id: "vdl2" });
-$("aeroFreqs").innerHTML = AERO_CH.map((c) => c[1] === "scan" ? `<button class="btn sm" data-m="scan" title="${c[2]}">🔍 Scan L-band</button>` : `<button class="btn sm" data-f="${c[0]}" data-m="${c[1]}" title="Reported on Alphasat (25°E): ${c[2]}. Channels move – check the waterfall for a narrow carrier.">${fmtMHz(c[0], 3)}</button>`).join("");
+$("aeroFreqs").innerHTML = AERO_CH.map((c) => c[1] === "scan" ? `<button class="btn sm" data-m="scan" title="${c[2]}">🔍 Scan L-band</button>` : chBtn(c[0], c[3] || "", `data-f="${c[0]}" data-m="${c[1]}"`, `Reported on Alphasat (25°E): ${c[2]}. Channels move – check the waterfall for a narrow carrier.`)).join("");
 $("aeroFreqs").addEventListener("click", (e) => {
   const sb = e.target.closest('button[data-m="scan"]'); if (sb) { if (window.lbandScan) lbandScan(); return; }
   const b = e.target.closest("button[data-f]"); if (!b) return;
