@@ -224,6 +224,7 @@ class Rx3:
         if "gain" in kw:
             g = kw["gain"]
             self.m_gain = None if g in (None, "", "auto") else max(0.0, min(50.0, float(g)))
+            self._retune = True          # re-apply the new gain to the dongle next block (manual mode never did this - the knob did nothing)
         if "squelch" in kw:
             self.m_sq = max(-120.0, min(0.0, float(kw["squelch"])))
             if self.mrx:
