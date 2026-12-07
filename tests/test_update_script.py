@@ -28,3 +28,16 @@ def test_script():
 if __name__ == "__main__":
     test_script()
     print("ok")
+
+# 2.0.7: a lock file while the installer runs, removed before AndySDR is relaunched; AndySDR will not start meanwhile
+import os, tempfile as _tf
+from andysdr import updater as _u
+_s = _u.update_script(["C:\\\\x\\\\AndySDR-Setup.exe", "/SILENT"], "C:\\\\Program Files\\\\AndySDR\\\\AndySDR.exe", "C:\\\\d\\\\logs\\\\update-task.log")
+_L = _s.split("\r\n")
+_lk = [i for i, l in enumerate(_L) if "updating.lock" in l]
+assert len(_lk) == 2 and _L[_lk[0]].startswith("echo") and _L[_lk[1]].startswith("del"), _lk
+assert _lk[0] < [i for i, l in enumerate(_L) if "AndySDR-Setup.exe" in l][0] and _lk[1] > _L.index(":relaunch")
+_d = _tf.mkdtemp(); assert not _u.update_in_progress(_d)
+open(os.path.join(_d, "updating.lock"), "w").close(); assert _u.update_in_progress(_d)
+os.utime(os.path.join(_d, "updating.lock"), (0, 0)); assert not _u.update_in_progress(_d)
+print("update lock ok")

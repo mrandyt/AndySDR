@@ -58,14 +58,31 @@ def is_newer(latest, current):
     return bool(a) and bool(b) and a > b
 
 
+UPDATE_LOCK = "updating.lock"     # in the logs folder while an update installs
+UPDATE_LOCK_MAX_AGE = 15 * 60     # older than this = a crashed update: ignore it
+
+
+def update_in_progress(log_dir):
+    """True while the update task is installing (its lock file is fresh): AndySDR must not start then."""
+    try:
+        return time.time() - os.path.getmtime(os.path.join(log_dir, UPDATE_LOCK)) < UPDATE_LOCK_MAX_AGE
+    except OSError:
+        return False
+
+
 def update_script(args, exe, logf, relaunch=""):
     """The batch file the update task runs: the installer, a note of how it went, then AndySDR again through Explorer
     (so with your normal rights, not elevated)."""
     q = lambda x: '"' + x + '"'
     line = " ".join(q(a) if (" " in a or "\\" in a) else a for a in args)
     after = f"explorer.exe {q(exe)}" if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
+    import ntpath                                       # a batch file: always Windows paths
+    lock = q(ntpath.join(ntpath.dirname(logf), UPDATE_LOCK))
     return "\r\n".join([
         "@echo off",
+        # While this runs, an AndySDR started by hand (or by Windows) closes straight away: on 7 Dec one was opened
+        # mid-install, held its files and the installer hung for good. Removed again before AndySDR is relaunched.
+        f"echo %date% %time% > {lock}",
         # AndySDR asked for this update and is closing. Give it a moment, then make sure no copy is left holding its
         # files: on 7 Dec a stuck thread kept AndySDR.exe alive, the installer hit a file-in-use prompt, aborted
         # (code 5) and the update rolled back without a word. A second go covers a file that was still being released.
@@ -82,6 +99,7 @@ def update_script(args, exe, logf, relaunch=""):
         "set rc=%errorlevel%",
         f"echo %date% %time% INFO update task: installer retry finished with code %rc% >> {q(logf)}",
         ":relaunch",
+        f"del /f /q {lock} > nul 2>&1",
         "ping -n 3 127.0.0.1 > nul",
         after,
         "ping -n 11 127.0.0.1 > nul",

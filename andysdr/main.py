@@ -189,6 +189,12 @@ def main():
 
     logfile = setup_logging()
     log = logging.getLogger("andysdr")
+    if args.connect is None:
+        from .updater import update_in_progress
+        if update_in_progress(os.path.dirname(logfile)):
+            # opening AndySDR while an update installs used to hang the installer; it starts AndySDR itself when done
+            log.info("an update is being installed - not starting now (AndySDR opens by itself when it is done)")
+            sys.exit(0)
     settings = Settings()
     if args.port:
         settings["server_port"] = args.port
