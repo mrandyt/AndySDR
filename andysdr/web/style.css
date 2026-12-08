@@ -1978,3 +1978,24 @@ body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px
 /* L-band messages grouped under each frequency used */
 .stdcgrp { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 8px; padding: 4px 8px; background: var(--panel2); }
 .stdcgrp > summary { cursor: pointer; padding: 4px 0; position: sticky; top: 0; background: var(--panel2); z-index: 1; }
+
+/* ===== Button style: Neon outline (Settings › Display › Buttons). Thin outlines; the selected / running / main button
+   glows. Dark themes glow cyan; light themes use their own accent without the glow, so text stays readable. ===== */
+body[data-btn="neon"] { --neon: #4de1ff; --neon-glow: rgba(77,225,255,.42); --neon-fill: rgba(77,225,255,.09); --neon-line: #3a4658; --neon-ink: #c3ccd8; }
+body[data-btn="neon"][data-theme*="light"], body[data-btn="neon"][data-theme="softlight"], body[data-btn="neon"][data-theme="arctic"], body[data-btn="neon"][data-theme="mist"] {
+  --neon: var(--accent); --neon-glow: transparent; --neon-fill: rgba(42,111,219,.10); --neon-line: var(--line); --neon-ink: var(--text); }
+body[data-btn="neon"] .btn, body[data-btn="neon"][data-theme] .key, body[data-btn="neon"] .set-btn, body[data-btn="neon"] .pn-btn, body[data-btn="neon"] #phRx button {
+  background: transparent; background-image: none; color: var(--neon-ink); border: 1px solid var(--neon-line); border-radius: 4px;
+  box-shadow: none; letter-spacing: .6px; transition: border-color .15s, box-shadow .15s, color .15s; }
+body[data-btn="neon"] .btn:hover, body[data-btn="neon"][data-theme] .key:hover, body[data-btn="neon"] .set-btn:hover, body[data-btn="neon"] #phRx button:hover {
+  border-color: var(--neon); color: var(--neon); box-shadow: 0 0 8px var(--neon-glow); filter: none; }
+body[data-btn="neon"] .btn.primary, body[data-btn="neon"] .btn.on, body[data-btn="neon"] .bankbtn.cur,
+body[data-btn="neon"][data-theme] .key.on, body[data-btn="neon"][data-theme] .key.q.on, body[data-btn="neon"][data-theme] .key-hot,
+body[data-btn="neon"][data-theme] .key:active, body[data-btn="neon"][data-theme] .key.pressed,
+body[data-btn="neon"] .btn.chbtn.on, body[data-btn="neon"] .btn.chbtn.cur, body[data-btn="neon"] .btn.chbtn.active, body[data-btn="neon"] #phRx button.on {
+  background: var(--neon-fill); background-image: none; color: var(--neon); border-color: var(--neon);
+  box-shadow: 0 0 12px var(--neon-glow), inset 0 0 8px var(--neon-fill); outline: 0; transform: none; }
+body[data-btn="neon"] .btn.chbtn .chl { color: inherit; opacity: .75; }
+body[data-btn="neon"] .btn.running { border-color: #3ddc84 !important; color: #b8ffd6 !important; background: rgba(61,220,132,.10) !important; box-shadow: 0 0 12px rgba(61,220,132,.55) !important; }
+body[data-btn="neon"] .btn.danger:hover { border-color: #ff6b6b; color: #ff9a9a; box-shadow: 0 0 8px rgba(255,107,107,.4); }
+body[data-btn="neon"] .btn:focus-visible, body[data-btn="neon"] .key:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }

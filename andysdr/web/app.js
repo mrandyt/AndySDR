@@ -2236,6 +2236,14 @@ $("acarsStart").onclick = () => send({ cmd: "decoder", id: "acars" });
 $("vdl2Freqs").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" }); setTimeout(() => send({ cmd: "decoder", id: "vdl2" }), 150); } });
 $("vdl2Start").onclick = () => send({ cmd: "decoder", id: "vdl2" });
 $("aeroFreqs").innerHTML = AERO_CH.map((c) => c[1] === "scan" ? `<button class="btn sm" data-m="scan" title="${c[2]}">🔍 Scan L-band</button>` : chBtn(c[0], c[3] || "", `data-f="${c[0]}" data-m="${c[1]}"`, `Reported on Alphasat (25°E): ${c[2]}. Channels move – check the waterfall for a narrow carrier.`)).join("");
+// the channel button you are tuned to is lit (within 3 kHz: AERO / STD-C carriers sit a little off their nominal)
+setInterval(() => {
+  const f = S && S.freq;
+  document.querySelectorAll("#aeroFreqs button[data-f], #acarsFreqs button[data-f], #vdl2Freqs button[data-f]").forEach((b) => {
+    const on = !!f && Math.abs(+b.dataset.f - f) < 3000;
+    if (b.classList.contains("on") !== on) b.classList.toggle("on", on);
+  });
+}, 1000);
 $("aeroFreqs").addEventListener("click", (e) => {
   const sb = e.target.closest('button[data-m="scan"]'); if (sb) { if (window.lbandScan) lbandScan(); return; }
   const b = e.target.closest("button[data-f]"); if (!b) return;
@@ -2934,6 +2942,13 @@ $("reqLocal").onchange = () => send({ cmd: "settings", values: { require_passwor
 $("loginGo").onclick = () => { token = $("loginPass").value; send({ cmd: "auth", password: token }); };
 $("loginPass").addEventListener("keydown", (e) => { if (e.key === "Enter") $("loginGo").click(); });
 
+/* ----- button style: Neon outline (default) or Classic, remembered on this device ----- */
+(function btnStyle() {
+  let v = "neon"; try { v = localStorage.getItem("andysdr_btnstyle") || "neon"; } catch (e) { /* private mode */ }
+  const apply = (x) => { if (x === "neon") document.body.dataset.btn = "neon"; else delete document.body.dataset.btn; };
+  apply(v);
+  if ($("btnStyleSel")) { $("btnStyleSel").value = v; $("btnStyleSel").onchange = () => { const x = $("btnStyleSel").value; apply(x); try { localStorage.setItem("andysdr_btnstyle", x); } catch (e) { /* private */ } }; }
+})();
 /* ----- theme ----- */
 function setTheme(t, save = true) {
   if (!THEME_TEXT[t]) t = "modern";          // a style that no longer exists (e.g. PRO-2045, SDR++) falls back to Modern
