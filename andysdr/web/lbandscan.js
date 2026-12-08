@@ -5,8 +5,8 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   // ~1.6 MHz windows (RSP2 fs 2.4 MS/s, keep clear of the edges). The range follows the choice next to the Scan button:
-  // Inmarsat (1525-1559 MHz, ~15 s) or the whole L-band the patch hears (1525-1660 MHz: also satnav and Iridium, ~1 min)
-  const RANGES = { inmarsat: [1525.0e6, 1559.0e6], full: [1525.0e6, 1660.0e6], quick: [1537.0e6, 1546.2e6] };
+  // Inmarsat (1525-1559 MHz, ~15 s) or everything the patch can hear (1500-1660 MHz: also satnav and Iridium, ~1 min)
+  const RANGES = { inmarsat: [1525.0e6, 1559.0e6], full: [1500.0e6, 1660.0e6], quick: [1537.0e6, 1546.2e6] };
   let LO = 1537.0e6, HI = 1546.2e6;
   const STEP = 1.6e6;
   let running = false, lock = null, stopAsked = false;                       // lock = {freq, type, timer} while following a carrier
@@ -20,6 +20,7 @@
     if (mhz >= 1610 && mhz < 1626.5) return { t: "Iridium – shown only, not decoded", sub: "", data: false, voice: false };
     if (mhz >= 1559 && mhz < 1610) return { t: "Satellite navigation (GPS / Galileo / GLONASS) – not decoded", sub: "", data: false, voice: false };
     if (mhz >= 1626.5) return { t: "Other L-band carrier – not decoded", sub: "", data: false, voice: false };
+    if (mhz < 1525) return { t: "Below the Inmarsat band – not decoded", sub: "", data: false, voice: false };
     if (mhz < 1544) return w <= 3000 ? { t: "Ship data (STD-C / EGC)", sub: "stdc", data: true, voice: false }
                                      : { t: "Inmarsat-C channel", sub: "stdc", data: true, voice: false };
     if (w >= 7000) return { t: "AERO-H data (10.5 kbit/s)", sub: "p10500", data: true, voice: false };
