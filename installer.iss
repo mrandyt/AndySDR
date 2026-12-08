@@ -28,14 +28,11 @@ Name: "firewall"; Description: "Allow other PCs on my network to use AndySDR (Wi
 
 [Files]
 Source: "dist\AndySDR\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "codecs\README.txt"; DestDir: "{app}\codecs"; Flags: ignoreversion
 ; Microsoft Visual C++ runtime (needed by SatDump) - installed silently if it is missing
 Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Dirs]
 Name: "{app}\decoders"; Permissions: users-modify
-; an EMPTY codecs folder (with a README): AndySDR ships no codec; it only reports one that someone adds here
-Name: "{app}\codecs"; Permissions: users-modify
 
 [Icons]
 Name: "{group}\AndySDR"; Filename: "{app}\AndySDR.exe"
