@@ -1975,3 +1975,6 @@ body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px
 .lcd-rds.scroll .rdsrun { padding-left: 100%; animation: rdsScroll 14s linear infinite; }
 @keyframes rdsScroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .lcd-rds.scroll .rdsrun { animation: none; padding-left: 0; } }
+/* L-band messages grouped under each frequency used */
+.stdcgrp { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 8px; padding: 4px 8px; background: var(--panel2); }
+.stdcgrp > summary { cursor: pointer; padding: 4px 0; position: sticky; top: 0; background: var(--panel2); z-index: 1; }

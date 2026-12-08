@@ -5379,19 +5379,35 @@ function decGoHome() {
 // ---- Inmarsat-C (STD-C) messages, shown under the AERO / STD-C controls
 const STDC = [];
 function stdcAdd(d) {
-  STDC.unshift(Object.assign({ t: Date.now() / 1000 }, d)); STDC.length = Math.min(STDC.length, 200);
-  stdcRender();
+  STDC.unshift(Object.assign({ t: Date.now() / 1000 }, d)); STDC.length = Math.min(STDC.length, STDC_MAX);
+  clearTimeout(stdcRender.t); stdcRender.t = setTimeout(stdcRender, 150);    // a burst of messages draws once
+}
+const STDC_MAX = 1000;                                 // kept on screen; HISTORY keeps everything for 90 days
+const STDC_SHUT = new Set();                           // frequency groups you have folded away
+function stdcChanName(f) {
+  try { const c = AERO_CH.find((x) => x[3] && Math.abs(x[0] - f) < 5000); return c ? c[3] : ""; } catch (e) { return ""; }
 }
 function stdcRender() {
-  $("stdcCount").textContent = STDC.length ? `– ${STDC.length} this session (all are kept in HISTORY)` : "";
-  $("stdcList").innerHTML = STDC.length ? STDC.map((m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`).join("")
+  $("stdcCount").textContent = STDC.length ? `– ${STDC.length} on screen (up to ${STDC_MAX}; all are kept in HISTORY)` : "";
+  // one section per frequency used, newest activity first, its messages newest first under a header
+  const groups = new Map();
+  for (const m of STDC) { const k = Math.round((m.freq || 0) / 1000); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); }
+  const one = (m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`;
+  $("stdcList").innerHTML = STDC.length ? [...groups].map(([k, list]) => {
+    const f = k * 1000, name = stdcChanName(f);
+    return `<details class="stdcgrp" data-k="${k}"${STDC_SHUT.has(k) ? "" : " open"}><summary><b>${f ? fmtMHz(f, 3) + " MHz" : "Frequency not known"}</b>${name ? " · " + esc(name) : ""} <span class="muted small">– ${list.length} message${list.length === 1 ? "" : "s"}, last ${new Date(list[0].t * 1000).toLocaleTimeString()}</span></summary>${list.map(one).join("")}</details>`;
+  }).join("")
     : `<div class="muted small">No ship messages yet. They appear here when STD-C is LOCKED on a channel such as 1537.100. Aircraft (AERO) messages appear in the table below.</div>`;
 }
+$("stdcList").addEventListener("toggle", (e) => {
+  const g = e.target.closest && e.target.closest(".stdcgrp"); if (!g) return;
+  const k = +g.dataset.k; if (g.open) STDC_SHUT.delete(k); else STDC_SHUT.add(k);
+}, true);
 $("stdcClear").onclick = () => { if (!STDC.length || confirm("Clear the L-band messages on screen? (They stay in HISTORY.)")) { STDC.length = 0; stdcRender(); } };
 $("stdcExport").onclick = () => {
   if (!STDC.length) { toast("No L-band messages to export yet"); return; }
   const q = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const rows = [["Time", "Service", "From", "Message"]].concat(STDC.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.to, m.who, m.text]));
+  const rows = [["Time", "Frequency MHz", "Channel", "Service", "From", "Message"]].concat(STDC.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.freq ? (m.freq / 1e6).toFixed(4) : "", stdcChanName(m.freq || 0), m.to, m.who, m.text]));
   const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
   a.download = `andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`; a.click();
