@@ -590,6 +590,41 @@ class Radio:
         on = getattr(self.decoders, "active", None) == "adsb"
         self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
         self._warmup_tick(now)
+        self._lock_keeper(now)
+
+    LOCK_KEEP_RESTART_S = 150      # STD-C / AERO unlocked this long on one frequency: restart its decoder once
+    LOCK_KEEP_GAP_S = 600          # ... and not again for this long (a weak channel is not hammered)
+
+    def _lock_keeper(self, now):
+        """Keeps L-band decoding locked without ever moving you off the channel you chose. While locked it remembers the
+        frequency (offered as "back to last lock" on screen). Unlocked for 2.5 minutes on a carrier that is there: the
+        decoder is restarted once - a stalled decoder never relocks by itself. Frequency changes stay yours."""
+        try:
+            a = getattr(self.decoders, "aero", None)
+            if getattr(self.decoders, "active", None) != "aero" or a is None or self.dev is None:
+                self._lk = None
+                return
+            lk = getattr(self, "_lk", None)
+            f = int(self.freq)
+            if lk is None or abs(lk["f"] - f) > 5000:       # new channel (you tuned, or a scan moved it): start counting
+                lk = self._lk = {"f": f, "since": now, "restarted": 0.0}
+            if bool((a.stats or {}).get("lock")):
+                lk["since"] = now
+                last = self.s.get("aero_last_lock") or {}
+                if abs((last.get("freq") or 0) - f) > 500 or now - (last.get("t") or 0) > 60:
+                    self.s["aero_last_lock"] = {"freq": f, "sub": getattr(self.decoders, "sub", "") or "auto", "t": now}
+                return
+            m = a.measurement() if hasattr(a, "measurement") else None
+            snr = (m[1] if m and len(m) > 1 else None) if m else None
+            if (now - lk["since"] > self.LOCK_KEEP_RESTART_S and now - lk["restarted"] > self.LOCK_KEEP_GAP_S
+                    and snr is not None and snr >= 6):          # only when a carrier is really there to lock on to
+                lk["restarted"] = now
+                sub = getattr(self.decoders, "sub", "") or "auto"
+                log.info("lock keeper: %.4f MHz unlocked for %.0f s with a carrier %.0f dB up - restarting the %s decoder",
+                         f / 1e6, now - lk["since"], snr, sub)
+                self.call(lambda: self.decoders.start("aero", sub))
+        except Exception:                                  # noqa: BLE001
+            log.exception("lock keeper")
 
     def _warmup_tick(self, now):
         """Cold-start drift: while AERO / STD-C is locking, keep the VFO on the carrier by itself and learn the drift."""
@@ -2579,7 +2614,7 @@ class Radio:
             "gain_eff": (round(self.job_gain, 1) if self.job_gain is not None and self.job_gain != float(self.s["rf_gain"]) else round(self.ag_cur, 1) if self.ag_cur is not None and self.ag_cur != float(self.s["rf_gain"]) else None),
             "auto_gain": bool(self.s.get("auto_gain")),
             "squelch": float(self.s["squelch"]), "level": round(self.level_db, 1),
-            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "navtex": self.navtex.status() if navtex.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "hunt": self.hunt.status() if self.hunt else None, "scan": sc, "scan_prev": self.scan.get("prev"),
+            "sq_open": bool(self.sq_open), "ctcss": self.tones.tone if time.time() - self.tone_t < 8 else None, "dcs": self.tones.dcs if time.time() - self.tone_t < 8 else None, "rds": self.rds.info() if self.mode == "WFM" else None, "aero_last_lock": self.s.get("aero_last_lock"), "meteors": self.meteors.counts() if meteorscatter.active(self.freq, self.mode) else None, "navtex": self.navtex.status() if navtex.active(self.freq, self.mode) else None, "mpt": self.mpt.status() if self.mode in ("NFM", "FM") else None, "ant_now": getattr(self, "_ant_now", None), "hunt": self.hunt.status() if self.hunt else None, "scan": sc, "scan_prev": self.scan.get("prev"),
             "channel": ch, "decoder": self.decoders.active, "decoder_sub": self.decoders.sub,
             "recording": self.rec is not None,
             "center": self.dev.center if self.dev else self.freq,

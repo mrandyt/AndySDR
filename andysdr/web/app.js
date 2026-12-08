@@ -2261,6 +2261,16 @@ function renderAero() {
   const lk = on && st.state === "locked";
   led.className = "led lockled" + (lk ? " locked on" : on ? " red on" : "");
   const bd = $("aeroLock"); if (bd) { bd.hidden = !on; bd.textContent = lk ? "LOCKED" : "NOT LOCKED"; bd.className = "lockbadge" + (lk ? " ok" : ""); }
+  // "back to last lock": offered (never done for you) when this channel is not locked and another one was
+  let bk = $("aeroBack");
+  if (!bk && bd) { bk = document.createElement("button"); bk.id = "aeroBack"; bk.className = "btn sm"; bk.hidden = true; bd.insertAdjacentElement("afterend", bk);
+    bk.onclick = () => { const L = S.aero_last_lock; if (!L) return; send({ main: true, cmd: "tune", freq: L.freq, mode: "DIG25" }); setTimeout(() => send({ main: true, cmd: "decoder", id: "aero", sub: L.sub || "auto" }), 200); }; }
+  if (bk) {
+    const L = S.aero_last_lock, show = on && !lk && L && L.freq && Math.abs(L.freq - (S.freq || 0)) > 5000;
+    bk.hidden = !show;
+    if (show) { const t = `↩ Back to last lock ${fmtMHz(L.freq, 3)}`; if (bk.textContent !== t) bk.textContent = t;
+      bk.title = `Last locked ${new Date(L.t * 1000).toLocaleString()} – AndySDR never moves you there by itself`; }
+  }
   if (!on) { el.textContent = S.decoder === "aero" ? " Starting SatDump…" : ""; return; }
   const rate = st.bps ? `${st.bps} bit/s` : "", off = st.off_hz != null ? `${st.off_hz > 0 ? "+" : ""}${Math.round(st.off_hz)} Hz` : "";
   const q = (v, good, lbl) => (v == null ? "" : ` · ${lbl} ${v}`);
