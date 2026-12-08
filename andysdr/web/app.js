@@ -1091,7 +1091,9 @@ for (const c of [specC, wfC]) {
     if (!pointers.size) {
       const f = scopeFreq(e, c); if (!f) return;
       const b = bandsAt(f).filter((x) => !x.point)[0], rp = c === specC ? repNear(c, e) : null;
-      c.title = rp ? `${rp.call}${rp.where ? " · " + rp.where : ""} · ${rp.out.toFixed(4)} MHz · ${rp.modes.join(" / ") || "FM"}${rp.tone ? " · tone " + rp.tone + " Hz" : ""} – click to tune`
+      const ch = !rp && c === specC ? chanNear(c, e) : null;
+      c.title = ch ? `${ch[3]} · ${fmtMHz(ch[0], 4)} MHz · ${ch[2]} – click to tune`
+        : rp ? `${rp.call}${rp.where ? " · " + rp.where : ""} · ${rp.out.toFixed(4)} MHz · ${rp.modes.join(" / ") || "FM"}${rp.tone ? " · tone " + rp.tone + " Hz" : ""} – click to tune`
         : fmtMHz(f, 4) + " MHz" + (b ? " · " + b.name : "") + " – click to tune · scroll to move · pinch or Ctrl+scroll to zoom";
     }
   });
@@ -1170,6 +1172,7 @@ function drawBandStrip(ctx, f0, span, W, dpr) {
     }
   }
   drawRepeaterMarks(ctx, f0, span, W, H, dpr);
+  drawChanMarks(ctx, f0, span, W, H, dpr);
   ctx.textBaseline = "alphabetic";
   return H;
 }
@@ -1212,6 +1215,37 @@ function drawRepeaterMarks(ctx, f0, span, W, H, dpr) {
   }
   ctx.restore(); REPM.labels = drawn > 0;
 }
+// Known L-band channels named on the spectrum, just under the band strip: a tick and a short label over each one
+// ("AERO 600 ★", "STD-C Norway" ...). Only on 1525-1560 MHz, where there are few enough channels to read.
+function chanList(f0, f1) {
+  if (f1 < 1525e6 || f0 > 1560e6) return [];
+  try { return AERO_CH.filter((c) => c[1] !== "scan" && c[3] && c[0] >= f0 && c[0] <= f1); } catch (e) { return []; }
+}
+let CHM_ON = false;
+function drawChanMarks(ctx, f0, span, W, H, dpr) {
+  const list = chanList(f0, f0 + span); CHM_ON = list.length > 0; if (!list.length) return;
+  const X = (f) => (f - f0) / span * W;
+  const fs = 10 * dpr, y0 = H + (BP_LABEL[bpSize] ? BP_LABEL[bpSize] + 4 : 2) * dpr + (REPM.labels ? 14 * dpr : 0);
+  ctx.save(); ctx.font = `600 ${fs}px Segoe UI, Arial, sans-serif`; ctx.textBaseline = "top"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4 * dpr;
+  const rowEnd = [-1e9, -1e9];
+  for (const c of list) {
+    const x = X(c[0]), t = c[3], w = ctx.measureText(t).width, lx = Math.min(W - w - 2 * dpr, Math.max(0, x - w / 2));
+    const row = lx > rowEnd[0] + 4 * dpr ? 0 : lx > rowEnd[1] + 4 * dpr ? 1 : -1;
+    ctx.fillStyle = c[1] === "stdc" ? "rgba(120,220,160,.95)" : "rgba(160,200,255,.95)";
+    ctx.fillRect(x - dpr * 0.75, y0, dpr * 1.5, 6 * dpr);
+    if (row < 0) continue;
+    ctx.fillText(t, lx, y0 + 7 * dpr + row * (fs + 2 * dpr)); rowEnd[row] = lx + w;
+  }
+  ctx.restore();
+}
+function chanNear(c, e) {
+  if (!spec) return null;
+  const r = c.getBoundingClientRect(), V = viewOf(spec), hz = V.span / r.width * 8;
+  const x = V.f0 + ((e.clientX - r.left) / r.width) * V.span;
+  let best = null;
+  for (const m of chanList(x - hz, x + hz)) if (!best || Math.abs(m[0] - x) < Math.abs(best[0] - x)) best = m;
+  return best;
+}
 function repNear(c, e) {
   if (!REPM.on || !REPM.list.length || !spec) return null;
   const r = c.getBoundingClientRect(), V = viewOf(spec), hz = V.span / r.width * 7;       // within 7 px
@@ -1228,7 +1262,7 @@ function drawVfoFlag(ctx, xf, top, W, freq, dpr) {
   const t = "VFO " + fmtMHz(freq, 5);
   ctx.font = `bold ${10.5 * dpr}px Consolas, monospace`;
   const w = ctx.measureText(t).width + 10 * dpr, h = 16 * dpr;
-  const x = Math.min(W - w, Math.max(0, xf - w / 2)), y = top + 3 * dpr + (BP_LABEL[bpSize] ? (BP_LABEL[bpSize] + 5) * dpr : 0) + (REPM.labels ? 14 * dpr : 0);
+  const x = Math.min(W - w, Math.max(0, xf - w / 2)), y = top + 3 * dpr + (BP_LABEL[bpSize] ? (BP_LABEL[bpSize] + 5) * dpr : 0) + (REPM.labels ? 14 * dpr : 0) + (CHM_ON ? 32 * dpr : 0);
   ctx.fillStyle = "#ff4040"; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(t, x + 5 * dpr, y + h / 2); ctx.textBaseline = "alphabetic";
 }
@@ -5346,9 +5380,23 @@ function decGoHome() {
 const STDC = [];
 function stdcAdd(d) {
   STDC.unshift(Object.assign({ t: Date.now() / 1000 }, d)); STDC.length = Math.min(STDC.length, 200);
-  $("stdcBox").hidden = false; $("stdcCount").textContent = `– ${STDC.length} this session (all are kept in HISTORY)`;
-  $("stdcList").innerHTML = STDC.map((m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`).join("");
+  stdcRender();
 }
+function stdcRender() {
+  $("stdcCount").textContent = STDC.length ? `– ${STDC.length} this session (all are kept in HISTORY)` : "";
+  $("stdcList").innerHTML = STDC.length ? STDC.map((m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`).join("")
+    : `<div class="muted small">No ship messages yet. They appear here when STD-C is LOCKED on a channel such as 1537.100. Aircraft (AERO) messages appear in the table below.</div>`;
+}
+$("stdcClear").onclick = () => { if (!STDC.length || confirm("Clear the L-band messages on screen? (They stay in HISTORY.)")) { STDC.length = 0; stdcRender(); } };
+$("stdcExport").onclick = () => {
+  if (!STDC.length) { toast("No L-band messages to export yet"); return; }
+  const q = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const rows = [["Time", "Service", "From", "Message"]].concat(STDC.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.to, m.who, m.text]));
+  const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
 
 // ---- 406 MHz beacons that sent a position: a small map (one 3x3 block of map tiles round the newest one)
 function rx3Map(bs) {
