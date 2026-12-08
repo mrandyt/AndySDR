@@ -5,7 +5,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const LO = 1537.0e6, HI = 1546.2e6, STEP = 1.6e6;      // ~1.6 MHz windows (RSP2 fs 2.4 MS/s, keep clear of the edges)
-  let running = false, lock = null;                       // lock = {freq, type, timer} while following a carrier
+  let running = false, lock = null, stopAsked = false;                       // lock = {freq, type, timer} while following a carrier
 
   function latest() { return (typeof spec !== "undefined" && spec) ? spec : null; }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,9 +107,11 @@
   }
   window.lbandUnlock = () => { if (lock) { clearInterval(lock.timer); lock = null; renderLog(); } };
 
+  const scanBtn = () => document.querySelector('#aeroFreqs button[data-m="scan"]');
   window.lbandScan = async function () {
-    if (running) return;
-    running = true;
+    if (running) { stopAsked = true; return; }          // pressing the button again while it sweeps stops it
+    running = true; stopAsked = false;
+    const sb = scanBtn(); if (sb) { sb.textContent = "■ Stop scan"; sb.classList.add("on"); }
     const box = $("lbandScanBox");
     const prevFreq = S.freq, prevDec = S.decoder, prevSub = S.decoder_sub;
     const found = [];
@@ -120,6 +122,7 @@
       const centres = [];
       for (let c = LO + STEP / 2; c < HI; c += STEP) centres.push(c);
       for (let k = 0; k < centres.length; k++) {
+        if (stopAsked) throw "you stopped it – back where you were";
         box.innerHTML = `Scanning L-band… ${Math.round((k / centres.length) * 100)}%`;
         send({ main: true, cmd: "tune", freq: Math.round(centres[k]), mode: "DIG25" });
         await sleep(650);
@@ -157,7 +160,8 @@
       send({ main: true, cmd: "tune", freq: prevFreq, mode: "DIG25" });
       if (prevDec === "aero") setTimeout(() => send({ main: true, cmd: "decoder", id: "aero", sub: prevSub }), 200);
     } finally {
-      running = false;
+      running = false; stopAsked = false;
+      const sb = scanBtn(); if (sb) { sb.textContent = "🔍 Scan L-band"; sb.classList.remove("on"); }
     }
   };
   if (document.readyState !== "loading") renderLog(); else document.addEventListener("DOMContentLoaded", renderLog);
