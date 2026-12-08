@@ -116,7 +116,8 @@ class SatReceiver(Receiver):
         busy = bool(s.get("busy"))
         return {"device": s.get("using") or s.get("device") or "", "running": busy or bool(s.get("ready")),
                 "doing": "recording a pass" if busy else ("waiting for the next pass" if s.get("ready") else "not ready"),
-                "freq": _num(live.get("freq")), "gain": _num(s.get("gain")),
+                # between passes: the Meteor frequency it waits on, not 0.00000
+                "freq": _num(live.get("freq")) or (137900000 if not busy else None), "gain": _num(s.get("gain")),
                 "gain_min": _num(s.get("gain_min")), "gain_max": _num(s.get("gain_max")),
                 "level": _num(s.get("snr")), "error": s.get("error") or ""}
 

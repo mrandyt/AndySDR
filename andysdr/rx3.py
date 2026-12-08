@@ -517,7 +517,7 @@ class Rx3:
             self._man_push = now
             db = self.mspec.process(x, alpha=0.5)
             if db is not None:
-                q = np.clip((db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
+                q = self._wf_bytes(db)
                 self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
                                                "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
@@ -532,6 +532,17 @@ class Rx3:
             pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
             self.radio._emit("audio3", pcm)
 
+    def _wf_bytes(self, db):
+        """dB -> 0..255 for the waterfall. The colour scale follows the noise floor: the fixed -40..60 dB scale painted
+        the whole waterfall black when the floor sat below -40 dB (ADS-B on 2.4 MHz, or a low gain) - a flat line
+        that looked like a lock-up (8 Dec)."""
+        ok = np.isfinite(db)
+        fl = float(np.percentile(db[ok], 20)) if ok.any() else SPEC_MIN_DB
+        w = getattr(self, "_wlo", None)
+        self._wlo = fl - 6.0 if w is None else 0.9 * w + 0.1 * (fl - 6.0)
+        lo = min(self._wlo, SPEC_MIN_DB)
+        return np.clip((np.nan_to_num(db, nan=lo) - lo) / (SPEC_MAX_DB - lo) * 255, 0, 255).astype(np.uint8)
+
     def _emit_wf(self, x, center, freq):
         if getattr(self, "wspec", None) is None or time.time() - self._wf_t < 0.1:
             return
@@ -539,7 +550,7 @@ class Rx3:
         db = self.wspec.process(x, alpha=0.5)
         if db is None:
             return
-        q = np.clip((db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
+        q = self._wf_bytes(db)
         self.radio._emit("spectrum3", {"center": int(center), "fs": int(self.fs), "freq": int(freq),
                                        "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
 

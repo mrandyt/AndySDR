@@ -1827,7 +1827,9 @@ function decLine(text, t) {
   log.appendChild(document.createTextNode(line));            // add the line - not the whole log rebuilt each time (that made the box shake while decoding)
   if (decLen > 120000) { log.textContent = log.textContent.slice(-90000); decLen = log.textContent.length; }
   if (atBottom) log.scrollTop = log.scrollHeight;
-  lcdText($("lcdDecode"), text);
+  // the display's bottom line belongs to the receiver you are looking at: the RSP2's STD-C / AERO lines showed on
+  // the discone's display (8 Dec)
+  if ((window.RXID || "lband") === "lband") lcdText($("lcdDecode"), text);
 }
 
 /* ----- pager messages ----- */
