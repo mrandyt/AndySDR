@@ -20,7 +20,8 @@ def test_script():
     assert lines.count(inst) == 2, "a failed install should be retried once"
     assert lines.index(":relaunch") > len(lines) - 1 - lines[::-1].index(inst), "relaunch comes after the retry"
     assert r'explorer.exe "C:\Program Files\AndySDR\AndySDR.exe"' in lines
-    assert any(l.startswith("tasklist") and l.endswith(r'start "" "C:\Program Files\AndySDR\AndySDR.exe"') for l in lines)
+    assert any(l.startswith("findstr") and l.endswith(r'start "" "C:\Program Files\AndySDR\AndySDR.exe"') for l in lines)
+    assert not any("| find" in l for l in lines), "no pipe into find: it never ended on Andy's PC (8 Dec)"
     s2 = update_script(["x.exe"], exe, "l.log", "--server")
     assert r'start "" "C:\Program Files\AndySDR\AndySDR.exe" --server' in s2
 

@@ -104,7 +104,11 @@ def update_script(args, exe, logf, relaunch=""):
         after,
         "ping -n 11 127.0.0.1 > nul",
         # Explorer did not start it (no desktop session to hand it to?): start it directly rather than leave the radio off
-        f'tasklist /FI "IMAGENAME eq AndySDR.exe" | find /I "AndySDR.exe" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
+        # No pipe into find: on Andy's PC "tasklist | find" never ended, so every update left a "find" console open on
+        # the taskbar and never wrote "started again" (8 Dec). A file in between always ends.
+        f'tasklist /FI "IMAGENAME eq AndySDR.exe" /NH > "%TEMP%\\andysdr_tl.txt" 2>nul',
+        f'findstr /I /C:"AndySDR.exe" "%TEMP%\\andysdr_tl.txt" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
+        'del /f /q "%TEMP%\\andysdr_tl.txt" > nul 2>&1',
         f"echo %date% %time% INFO update task: AndySDR started again >> {q(logf)}",
         "exit",          # close the helper console so no ping/find window is left on screen
         ""])
