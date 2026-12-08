@@ -382,7 +382,7 @@ class Updater:
         elif self.mode == "portable":
             script = self._portable_script(relaunch)
             cmd = ["cmd", "/c", script]
-            popen = dict(creationflags=0x08000000 | 0x00000008 | 0x00000200)   # NO_WINDOW | DETACHED | NEW_GROUP
+            popen = dict(creationflags=0x08000000 | 0x00000200)   # NO_WINDOW | NEW_GROUP (DETACHED would make NO_WINDOW ignored)
         else:
             raise RuntimeError("This copy runs from source - update it with git pull or download the release")
         self._set("installing")
@@ -639,8 +639,11 @@ def apply_update():
         log.info("update task: installing %s", args)
         # the steps go in a batch file: passed on a command line, Python's \" quoting is not understood by cmd.exe and the
         # restart got a broken path (3-4 Dec: AndySDR never came back by itself after an update)
+        # CREATE_NO_WINDOW only. With DETACHED_PROCESS as well, Windows ignores NO_WINDOW and cmd has no console at
+        # all, so every ping / tasklist / find inside the batch opened its own console window - the "ping" and "find"
+        # windows left on the taskbar after each update (8 Dec). One hidden console is shared by all of them instead.
         subprocess.Popen(["cmd.exe", "/c", script], cwd=os.environ.get("TEMP", "C:\\Windows\\Temp"),
-                         creationflags=0x08000000 | 0x00000008)          # no window, detached
+                         creationflags=0x08000000 | 0x00000200)          # no window, own process group
         return 0
     except Exception:      # noqa: BLE001
         log.exception("update task failed")
