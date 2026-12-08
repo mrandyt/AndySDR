@@ -1968,3 +1968,10 @@ body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px
 /* channel buttons: the frequency with a short label under it (AERO 600, STD-C France, Europe main ...) */
 .btn.chbtn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; vertical-align: top; }
 .btn.chbtn .chl { font-size: 10px; opacity: .72; font-weight: 400; white-space: nowrap; }
+
+/* RDS radio text scrolls across the display when it is longer than the space (88-108 MHz FM) */
+.lcd-rds.scroll { text-overflow: clip; }
+.lcd-rds .rdsrun { display: inline-block; white-space: nowrap; }
+.lcd-rds.scroll .rdsrun { padding-left: 100%; animation: rdsScroll 14s linear infinite; }
+@keyframes rdsScroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .lcd-rds.scroll .rdsrun { animation: none; padding-left: 0; } }

@@ -481,6 +481,9 @@ class Rx3:
         self._log(f"Receiver 3: manual radio on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
 
     def _man_apply_tune(self, dev):
+        if getattr(self, "rds", None) is not None and int(self.m_freq) != getattr(self, "_rds_f", None):
+            self.rds.reset()                             # a new station: forget the old name and text
+        self._rds_f = int(self.m_freq)
         self.center = int(self.m_freq + MAN_OFFSET)
         dev.set_center(self.center)
         if self.mrx and self.mrx.mode != self.m_mode:
@@ -522,6 +525,16 @@ class Rx3:
                                                "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
         self.m_level = round(float(out["level_db"]), 1)
+        if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
+            try:
+                if getattr(self, "rds", None) is None:
+                    from .rds import RdsDecoder
+                    self.rds = RdsDecoder()
+                if self.rds.feed(out["mpx"]) and time.time() - getattr(self, "_rds_push", 0) > 1.0:
+                    self._rds_push = time.time()
+                    self._push()
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 rds")
         d = getattr(self, "decoders", None)
         if d is not None and d.active:                   # this receiver's own decoder gets every block
             try:
@@ -860,6 +873,7 @@ class Rx3:
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
+                    rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     beacons=self.beacons[:20])
 

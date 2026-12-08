@@ -482,10 +482,22 @@ function renderState() {
     $("lcdTone").hidden = !tn; if (tn && $("lcdTone").textContent !== tn) $("lcdTone").textContent = tn;
   }
   if ($("lcdRds")) {
-    const r = S.mode === "WFM" && S.rds ? S.rds : null;
+    // RDS of the receiver you are looking at: the RSP2, or the discone on 88-108 MHz WFM
+    const rv = (window.RXID || "lband") !== "lband" ? rxView() : null;
+    const r = rv ? ((rv.mode || "").toUpperCase() === "WFM" && rv.rds ? rv.rds : null) : (S.mode === "WFM" && S.rds ? S.rds : null);
     const t = r ? [r.ps || "RDS " + r.pi, r.pty, r.rt].filter(Boolean).join(" · ") : "";
     $("lcdRds").hidden = !t;
-    if (t && $("lcdRds").textContent !== t) $("lcdRds").textContent = t;
+    if (t && $("lcdRds").dataset.t !== t) {
+      // long radio text scrolls across the display like a car radio; short text just sits there
+      $("lcdRds").dataset.t = t;
+      $("lcdRds").innerHTML = `<span class="rdsrun">${esc(t)}</span>`;
+      requestAnimationFrame(() => {
+        const box = $("lcdRds"), run = box.firstElementChild;
+        const over = run && run.scrollWidth > box.clientWidth + 4;
+        box.classList.toggle("scroll", !!over);
+        if (over) run.style.animationDuration = Math.max(8, run.scrollWidth / 40) + "s";
+      });
+    }
     const tip = r ? (r.rt || "") + (r.pi ? `  (PI ${r.pi})` : "") : "";
     if ($("lcdRds").title !== tip) $("lcdRds").title = tip;
   }

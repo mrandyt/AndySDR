@@ -141,6 +141,7 @@ class DisconeReceiver(Receiver):
                 "gain": _num(s.get("m_gain") if s.get("manual") else s.get("gain")), "gain_min": 0.0, "gain_max": 50.0,
                 "squelch": _num(s.get("scan_sq") if mode == "scan" else s.get("m_squelch")),
                 "level": _num(s.get("m_level") if s.get("manual") and s.get("m_level") is not None else s.get("level")),
+                "rds": s.get("rds"),
                 "error": s.get("error") or "", "decoder": s.get("decoder") or (mode if mode in ("adsb", "vdl2") else "")}
 
     def set_decoder(self, dec_id, sub="auto"):
