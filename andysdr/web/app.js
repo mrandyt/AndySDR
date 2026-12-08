@@ -126,6 +126,13 @@ function send(o) {
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
     if (!(f > 0)) { toast("This receiver isn't tuned to anything to change the mode of", "info"); return; }
+    const rv = rxView(), job = rv && ["ADSB", "VDL2", "SCAN"].includes((rv.mode || "").toUpperCase());
+    if (job) {
+      // a MODE button while the discone runs ADS-B / VDL2 / scan used to switch it to manual WFM on 1090 MHz,
+      // silently stopping the ADS-B decoder (8 Dec). Tune a frequency first to listen.
+      toast(`The discone is running ${rv.mode.toUpperCase()} – type or click a frequency to listen on, then choose the mode`, "info");
+      return;
+    }
     o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: o.mode };
   }
   if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
