@@ -162,7 +162,10 @@ class Spectrum:
             c, k = n // 2, max(2, n // 1024)
             side = np.concatenate([db[c - 4 * k:c - 2 * k], db[c + 2 * k + 1:c + 4 * k + 1]])
             db[c - 2 * k:c + 2 * k + 1] = np.median(side)
-        if self.avg is None or len(self.avg) != n:
+        if not np.all(np.isfinite(db)):
+            return self.avg                            # a bad block (NaN / inf samples) is skipped, never averaged in
+        if self.avg is None or len(self.avg) != n or not np.all(np.isfinite(self.avg)):
+            # one NaN in the running average kept it NaN for good: the waterfall stayed black until a restart (8 Dec)
             self.avg = db
         else:
             self.avg = alpha * db + (1 - alpha) * self.avg
