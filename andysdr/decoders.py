@@ -397,7 +397,7 @@ class DecoderManager:
         head = " · ".join(x for x in (m.get("priority"), m.get("service"), m.get("area")) if x) or m.get("kind", "STD-C")
         self.log(f"STD-C {head}: {m['text'][:120]}".replace("\n", " "))
         self.emit("stdc", {"who": m.get("les") or "Inmarsat-C", "to": head, "text": m["text"],
-                           "freq": int(self.freq_fn() if self.freq_fn else 0)})
+                           "freq": int(self.freq_fn() if self.freq_fn else 0), "sat": m.get("sat") or ""})
 
     def _aero_status(self, st):
         self.aero_status = st
