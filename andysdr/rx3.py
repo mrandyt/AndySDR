@@ -516,13 +516,16 @@ class Rx3:
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
         now = time.time()
-        if now - self._man_push > 0.07:                  # ~14 waterfall rows a second
+        if now - self._man_push > 0.07:
+            # two waterfall rows per 0.1 s block (~20 a second): the page blends and paces them into a smooth 60 fps
             self._man_push = now
-            db = self.mspec.process(x, alpha=0.5)
-            if db is not None:
-                q = self._wf_bytes(db)
-                self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
-                                               "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+            h = len(x) // 2
+            for part in (x[:h], x[h:]):
+                db = self.mspec.process(part, alpha=0.5)
+                if db is not None:
+                    q = self._wf_bytes(db)
+                    self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
+                                                   "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
         self.m_level = round(float(out["level_db"]), 1)
         if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
@@ -557,7 +560,7 @@ class Rx3:
         return np.clip((np.nan_to_num(db, nan=lo) - lo) / (SPEC_MAX_DB - lo) * 255, 0, 255).astype(np.uint8)
 
     def _emit_wf(self, x, center, freq):
-        if getattr(self, "wspec", None) is None or time.time() - self._wf_t < 0.1:
+        if getattr(self, "wspec", None) is None or time.time() - self._wf_t < 0.045:      # up to ~20 rows a second
             return
         self._wf_t = time.time()
         db = self.wspec.process(x, alpha=0.5)

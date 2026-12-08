@@ -169,7 +169,7 @@ function vfoMode() { const r = rxView(); return (window.RXID || "lband") !== "lb
 function setRxView(id) {
   window.RXID = id;
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
-  smooth = null; wfQueue.length = 0;                 // start the trace and waterfall fresh for the new receiver
+  smooth = null; wfQueue.length = 0; wfOut.length = 0; wfPrev = null;   // start the trace and waterfall fresh for the new receiver
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
   renderTopRx(); if (typeof renderLCD === "function") renderLCD();
@@ -942,7 +942,9 @@ function onSpectrum(center, fs, freq, data) {
 let scopeLoop = 0, scopeLastDraw = 0;
 function scopeTick(ts) {
   scopeLoop = requestAnimationFrame(scopeTick);
-  if (ts - scopeLastDraw < 30) return;              // ~30 fps keeps the waterfall even and the CPU low
+  // every display frame (60 fps on most screens): the waterfall scrolls a little each frame instead of jumping when
+  // a batch of rows arrives. "Smooth waterfall" off in the scope settings goes back to ~30 fps.
+  if (!WF_SMOOTH && ts - scopeLastDraw < 30) return;
   scopeLastDraw = ts; drawScope(ts);
 }
 function queueDraw() { if (!drawQueued && spec) { drawQueued = true; requestAnimationFrame(drawScope); } }
@@ -964,16 +966,57 @@ function scopeCols(data, center, fs, W, f0, span) {
 // has a gap when the window is moved, covered, minimised or another tab is open (the queue is drawn when it can be)
 const wfQueue = [], WF_QMAX = 3000;
 let wfDrainT = 0;
-function wfDrain() {
-  wfDrainT = performance.now();
-  if (!wfQueue.length || !spec) return;
+// Smooth waterfall: the rows that arrive (10-25 a second, often in bursts) are spread evenly over the display frames,
+// with in-between rows blended from their neighbours, so the picture glides at the screen's own rate instead of
+// stepping. If it falls behind (a busy moment, a hidden window) it catches up rather than lagging.
+let WF_SMOOTH = (() => { try { return localStorage.getItem("andysdr.wfsmooth") !== "0"; } catch (e) { return true; } })();
+const WF_OUT = 60;                                   // display rows a second when smooth
+let wfPrev = null, wfOut = [], wfBudget = 0, wfLastT = 0;
+function wfPace(now) {
+  // turn the arriving rows into an even stream of display rows: each arriving row becomes k rows blended from the
+  // row before it, k = display rate / arrival rate
+  const rate = Math.max(2, Math.min(60, frameEma || 10)), k = Math.max(1, Math.min(8, Math.round(WF_OUT / rate)));
+  while (wfQueue.length) {
+    const r = wfQueue.shift();
+    if (wfPrev && wfPrev.data.length === r.data.length && wfPrev.center === r.center && wfPrev.fs === r.fs && k > 1) {
+      for (let i = 1; i <= k; i++) wfOut.push({ a: wfPrev, b: r, t: i / k });
+    } else wfOut.push({ a: r, b: r, t: 1 });
+    wfPrev = r;
+  }
+  const dt = wfLastT ? Math.min(0.25, (now - wfLastT) / 1000) : 0; wfLastT = now;
+  wfBudget += dt * k * rate;
+  let n = Math.floor(wfBudget); wfBudget -= n;
+  const behind = wfOut.length - k * rate * 0.35;       // more than ~a third of a second queued: catch up
+  if (behind > 0) n += Math.ceil(behind / 6);
+  n = Math.min(n, wfOut.length);
+  const rows = wfOut.splice(0, n).map((o) => {
+    if (o.t >= 1 || o.a === o.b) return o.b;
+    const a = o.a.data, b = o.b.data, d = new Uint8Array(b.length), t = o.t;
+    for (let i = 0; i < b.length; i++) d[i] = a[i] + (b[i] - a[i]) * t;
+    return { center: o.b.center, fs: o.b.fs, data: d };
+  });
+  return rows;
+}
+function wfDrain(fromTimer) {
+  const now = performance.now();
+  wfDrainT = now;
+  if (!spec) return;
+  if (WF_SMOOTH && !fromTimer) {
+    const rows = wfPace(now);
+    if (!rows.length) return;
+    wfQueue.push(...rows);                             // drawn below exactly as before, oldest first
+  } else if (wfOut.length) {                         // timer catch-up (window hidden / throttled): no blending
+    const pend = wfOut.splice(0).filter((o) => o.t >= 1).map((o) => o.b);
+    wfQueue.unshift(...pend); wfPrev = null;
+  }
+  if (!wfQueue.length) return;
   const W = wfC.width, WH = wfC.height; if (!W || !WH) return;
-  const dpr = window.devicePixelRatio || 1, per = Math.max(1, Math.round(dpr));
+  const dpr = window.devicePixelRatio || 1, per = WF_SMOOTH ? 1 : Math.max(1, Math.round(dpr));
   const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
   const V = viewOf(spec), f0 = V.f0, span = V.span;
   if (wfView && (Math.abs(wfView.f0 - f0) > 1 || Math.abs(wfView.span - span) > 1) && wfView.W === W) {
     wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);   // the view changed (tuned or zoomed): start the waterfall fresh instead of smearing the old picture across - that smear was the "tearing"
-    wfQueue.length = 0;
+    wfQueue.length = 0; wfOut.length = 0; wfPrev = null;
   }
   wfView = { f0, span, W };
   const fit = Math.max(1, Math.floor(WH / per));
@@ -992,7 +1035,11 @@ function wfDrain() {
     for (let q = 0; q < per; q++) wctx.putImageData(img, 0, y0 + q);
   });
 }
-setInterval(() => { if (performance.now() - wfDrainT > 120) wfDrain(); }, 120);   // keep the waterfall drawing whenever the rAF draw loop has stalled - not just when minimised (document.hidden) but also when the window is simply unfocused/occluded, which the embedded webview throttles rAF for. The >120ms guard means this only fires when the main loop has actually stalled, so there is no double-draw/tearing while the window is active (rAF keeps wfDrainT fresh).
+setInterval(() => { if (performance.now() - wfDrainT > 120) wfDrain(true); }, 120);
+if ($("wfSmooth")) {
+  $("wfSmooth").checked = WF_SMOOTH;
+  $("wfSmooth").onchange = () => { WF_SMOOTH = $("wfSmooth").checked; wfOut.length = 0; wfPrev = null; try { localStorage.setItem("andysdr.wfsmooth", WF_SMOOTH ? "1" : "0"); } catch (e) { /* private */ } };
+}   // keep the waterfall drawing whenever the rAF draw loop has stalled - not just when minimised (document.hidden) but also when the window is simply unfocused/occluded, which the embedded webview throttles rAF for. The >120ms guard means this only fires when the main loop has actually stalled, so there is no double-draw/tearing while the window is active (rAF keeps wfDrainT fresh).
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
