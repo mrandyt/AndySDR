@@ -36,17 +36,17 @@ expect = {
     "ADS-B / Mode S": "decoded",
     "UK pager channels": "decoded",
     "AIS 1": "detect",
-    "433 MHz ISM": "detect",
+    "433 MHz ISM": "decoded",
     "20 m amateur": "voice",
     "Shannon VOLMET 5505": "voice",
     "GSM-R railway (uplink)": "detect",
     "PMR446 walkie-talkies": "voice",
-    "VDL Mode 2": "detect",
-    "NAVTEX 490": "detect",
+    "VDL Mode 2": "decoded",
+    "NAVTEX 490": "decoded",
     "Met aids": "decoded",
     "GOES HRIT 1694.1": "low",
     "Elektro-L LRIT": "low",
-    "Inmarsat": "detect",
+    "Inmarsat / MSS downlink": "decoded",
 }
 r = subprocess.run([node, "-e", js, os.path.join(WEB, "bandplan.js"), "52.668,-2.472"] + list(expect), capture_output=True, text=True)
 r_none = subprocess.run([node, "-e", js, os.path.join(WEB, "bandplan.js"), "none", "GOES HRIT"], capture_output=True, text=True)

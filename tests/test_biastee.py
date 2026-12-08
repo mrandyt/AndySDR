@@ -11,7 +11,7 @@ class Dev:
     def __init__(self, hw, ant, bias): self.hw, self.antenna, self.flags, self.key = hw, ant, {"bias_t": bias}, "rsp:1"
 class Fake:
     _bias_check = Radio._bias_check
-    def __init__(self, dev): self.dev, self.ev = dev, []
+    def __init__(self, dev): self.dev, self.ev, self.freq = dev, [], 1537.1e6   # L-band: the HF exception does not apply
     def _emit(self, k, v): self.ev.append(v)
 f = Fake(Dev(2, "Antenna A", True)); f._bias_check(); check("warns: bias-T on, Antenna A", len(f.ev) == 1 and "Antenna B" in f.ev[0]["text"])
 f = Fake(Dev(2, "", True)); f._bias_check(); check("warns: default input is A", len(f.ev) == 1)

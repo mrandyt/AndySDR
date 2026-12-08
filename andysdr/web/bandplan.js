@@ -197,6 +197,7 @@ const BANDPLAN = [
   [432.150, 432.500, "70 cm SSB", "amateur", 1, "USB", 1000, "432.200 SSB calling"],
   [433.000, 433.375, "70 cm FM repeater outputs", "amateur", 1, "NFM", 12500, ""],
   [433.400, 433.600, "70 cm FM simplex", "amateur", 1, "NFM", 12500, "433.500 calling channel"],
+  [433.920, 433.920, "433 MHz ISM sensors 433.92", "licfree", 1, "NFM", 200000, "Weather stations, thermometers, tyre sensors, doorbells – decoded by the ISM sensor decoder"],
   [434.600, 434.975, "70 cm FM repeater inputs", "amateur", 1, "NFM", 12500, ""],
   [435.000, 438.000, "70 cm satellites", "amateur", 1, "NFM", 12500, ""],
   [438.000, 440.000, "70 cm DV & ATV", "amateur", 1, "DIG", 12500, ""],
@@ -331,6 +332,8 @@ const BP_RULES = [
   [(b) => /WEFAX/.test(b.name), "hardware"],
   [(b) => /GOES HRIT|Elektro-L LRIT/.test(b.name), "hardware"],
   [(b) => /Weather satellites \(HRPT\)/.test(b.name), "hardware"],
+  // AndySDR decodes these: AERO / STD-C on the Inmarsat downlink, VDL2, NAVTEX, the ISM sensors
+  [(b) => /^Inmarsat \/ MSS downlink|^VDL Mode 2|^NAVTEX|ISM sensors/.test(b.name), "decoded"],
   [(b) => /ADS-B \/ Mode S|^ACARS \d|APRS|UK pager|Paging \(POCSAG\)|^FT[48] |Meteor-M LRPT|Weather & polar satellites|Met aids|ISS/.test(b.name + " " + b.note), "decoded"],
   [(b) => /VDL|NAVTEX|AIS |DSC|GSM-R|Cospas|Inmarsat|Iridium|GNSS|Globalstar|Radio astronomy|MSF|DME|NDB|VOR|ILS|ISM|SRD|RFID|IoT|LoRa|[Mm]odel control|alarm|meters|[Rr]adar|Car keys/.test(b.name + " " + b.note), "detect"],
   [(b) => /DIG/.test(b.mode), "detect"],

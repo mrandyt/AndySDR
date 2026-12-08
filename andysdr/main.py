@@ -211,7 +211,16 @@ def main():
     if port_in_use(settings["server_port"], wait=6.0):              # a restart after an update gives the old copy a few seconds to go
         log.warning("AndySDR is already running on port %s - not starting a second copy", settings["server_port"])
         if not args.server:
-            webbrowser.open(f"http://127.0.0.1:{settings['server_port']}/")
+            # bring the running window to the front; only when there is none (server-only / browser mode) open a tab
+            shown = False
+            try:
+                import urllib.request
+                with urllib.request.urlopen(f"http://127.0.0.1:{settings['server_port']}/_focus", timeout=3) as r:
+                    shown = r.status == 200
+            except Exception:                         # noqa: BLE001
+                shown = False
+            if not shown:
+                webbrowser.open(f"http://127.0.0.1:{settings['server_port']}/")
         return
 
     autostart.sync(settings)        # keep Windows' sign-in start list agreeing with the setting
@@ -248,8 +257,19 @@ def main():
     if not args.browser:
         try:
             import webview  # pywebview -> Microsoft Edge WebView2 on Windows 10/11
-            webview.create_window(f"{APP_NAME} {VERSION}", url, width=1360, height=900,
-                                  min_size=(1000, 700), background_color="#101215")
+            win = webview.create_window(f"{APP_NAME} {VERSION}", url, width=1360, height=900,
+                                        min_size=(1000, 700), background_color="#101215")
+
+            def _focus():
+                try:
+                    win.restore()                     # out of the taskbar if minimised
+                except Exception:                     # noqa: BLE001
+                    pass
+                win.show()
+                win.on_top = True                     # to the front, then back to normal stacking
+                time.sleep(0.3)
+                win.on_top = False
+            server.on_focus = _focus
             webview.start()
             quit_all()
             return

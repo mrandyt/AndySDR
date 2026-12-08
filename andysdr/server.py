@@ -320,6 +320,18 @@ class Server:
         if path == "/ws" and headers.get("upgrade", "").lower() == "websocket":
             await self._websocket(reader, writer, headers, ip)
             return
+        if path == "/_focus" and self._is_local(ip):
+            # a second copy of AndySDR started on this PC: bring the open window to the front instead of opening a
+            # browser tab each time (8 Dec: six clicks on the icon opened six tabs). This PC only; changes nothing else.
+            ok = False
+            try:
+                fn = getattr(self, "on_focus", None)
+                if fn:
+                    fn(); ok = True
+            except Exception:                         # noqa: BLE001
+                log.exception("focus window")
+            await self._send(writer, 200 if ok else 404, b"ok" if ok else b"no window", "text/plain")
+            return
         if path == "/andysdr.json":
             # who-am-I card for the Android app's "Find my radio" scan: name, version and port only
             # (nothing secret, so it needs no password; the radio itself stays behind the password)
