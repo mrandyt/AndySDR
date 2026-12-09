@@ -271,34 +271,65 @@ class SatRx:
                 self.fail_until = time.time() + RETRY_AFTER_FAIL
                 return False
             c = self.cfg()
+            reset_tried = False
             try:
-                dev.sample_rate = SAMPLE_RATE
-                dev.center = self._hw_center_for(job["freq"], SAMPLE_RATE)
-                dev.gain = float(job.get("gain") if job.get("gain") is not None else c["gain"])
-                dev.agc = False
-                dev.bias = c["bias"]
-                dev.open()
-                if dev.sample_rate != SAMPLE_RATE:
-                    dev.set_sample_rate(SAMPLE_RATE)
-                dev.set_ppm(c["ppm"])
-                lo, hi = dev.gain_range()
-                if hi > lo:
-                    self._gain_range = (lo, hi)
-                dev.set_gain(dev.gain)
-                if not self._gain_alive(dev):
-                    raise FrozenTuner("its gain has no effect - the tuner looks frozen")
-                dev.async_read = True                # an unbroken stream: a picture needs every sample, not most of them
-            except FrozenTuner:
-                try:
-                    dev.close()
-                except Exception:                    # noqa: BLE001
-                    swallowed(log, "satrx:frozen")
-                self.last_error = "tuner frozen - unplug the Nooelec's USB for 10 s and plug it back in"
-                self.fail_until = time.time() + RETRY_AFTER_FAIL
-                log.warning("second receiver: gain makes no difference to the signal level - tuner frozen")
-                self._event("error", "Second receiver (Nooelec) looks frozen: turning its gain up changes nothing. Unplug its "
-                                     "USB for 10 seconds and plug it back in.")
-                return False
+                while True:
+                    try:
+                        dev.sample_rate = SAMPLE_RATE
+                        dev.center = self._hw_center_for(job["freq"], SAMPLE_RATE)
+                        dev.gain = float(job.get("gain") if job.get("gain") is not None else c["gain"])
+                        dev.agc = False
+                        dev.bias = c["bias"]
+                        dev.open()
+                        if dev.sample_rate != SAMPLE_RATE:
+                            dev.set_sample_rate(SAMPLE_RATE)
+                        dev.set_ppm(c["ppm"])
+                        lo, hi = dev.gain_range()
+                        if hi > lo:
+                            self._gain_range = (lo, hi)
+                        dev.set_gain(dev.gain)
+                        if not self._gain_alive(dev):
+                            raise FrozenTuner("its gain has no effect - the tuner looks frozen")
+                        dev.async_read = True        # an unbroken stream: a picture needs every sample, not most of them
+                        break
+                    except FrozenTuner:
+                        try:
+                            dev.close()
+                        except Exception:            # noqa: BLE001
+                            swallowed(log, "satrx:frozen")
+                        log.warning("second receiver: gain makes no difference to the signal level - tuner frozen")
+                        if reset_tried or not self.s.get("satrx_autoreset", True):
+                            # already tried a reset this attempt, or auto-reset is switched off: tell the user to replug
+                            self.last_error = "tuner frozen - unplug the Nooelec's USB for 10 s and plug it back in"
+                            self.fail_until = time.time() + RETRY_AFTER_FAIL
+                            self._event("error", "Second receiver (Nooelec) is still frozen after a software reset. "
+                                                 "Unplug its USB for 10 seconds and plug it back in.")
+                            return False
+                        # first freeze: try to reset the dongle's USB in software, so it recovers with nobody at home
+                        reset_tried = True
+                        self._event("warn", "Second receiver (Nooelec) looks frozen - trying a software reset of its USB…")
+                        try:
+                            from . import usbreset
+                            ok, detail = usbreset.reset_dongle(getattr(dev, "serial", "") or "")
+                        except Exception:            # noqa: BLE001
+                            ok, detail = False, "reset error"
+                        if not ok:
+                            self.last_error = "tuner frozen - unplug the Nooelec's USB for 10 s and plug it back in"
+                            self.fail_until = time.time() + RETRY_AFTER_FAIL
+                            log.warning("second receiver: software reset did not clear the freeze (%s)", detail)
+                            self._event("error", f"Second receiver (Nooelec) is frozen and a software reset didn't clear it "
+                                                 f"({detail}). Unplug its USB for 10 seconds and plug it back in.")
+                            return False
+                        log.info("second receiver: software USB reset (%s) - re-opening", detail)
+                        time.sleep(4.0)              # Windows needs a moment to re-enumerate the dongle
+                        dev = self.choose()
+                        if dev is None:
+                            self.last_error = "second receiver not found after the reset"
+                            self.fail_until = time.time() + RETRY_AFTER_FAIL
+                            self._event("warn", "Reset the dipole, but it hasn't come back yet - it may need a few seconds, "
+                                                "or a physical unplug/replug.")
+                            return False
+                        self._event("info", "Reset the dipole in software - trying it again.")
             except Exception as e:                   # noqa: BLE001
                 log.exception("second receiver open")
                 try:
