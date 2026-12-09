@@ -134,11 +134,30 @@ def convert_stdc(js):
             if js.get(k) not in (None, ""):
                 return str(js.get(k))
         return ""
+    service = g("service_code_and_address_name", "service_code_txt", "service_code", "service")
     return {"kind": g("pkt_name") or "STD-C", "text": text, "priority": g("priority_txt", "priority"),
-            "service": g("service_code_and_address_name", "service_code_txt", "service_code", "service"),
+            "service": service,
+            "net": egc_net(service, g("priority_txt", "priority"), text),   # SafetyNET / FleetNET / other, for the filter
             "area": g("address_txt", "area", "region"), "les": g("les_id_txt", "les_name", "les_id"),
             "sat": g("sat_id_txt", "sat_name", "sat_id"), "seq": g("sequence_no", "message_number"),
             "t": js.get("timestamp")}
+
+
+def egc_net(service, priority, text):
+    """Which EGC service a message belongs to: 'safety' (SafetyNET), 'fleet' (FleetNET) or 'other'. SatDump names the
+    service; where it doesn't, the content of a maritime-safety broadcast is a strong hint. Unknown stays 'other' rather
+    than being guessed as safety."""
+    s = (service or "").lower()
+    if "fleet" in s:
+        return "fleet"
+    if "safety" in s or "safetynet" in s:
+        return "safety"
+    blob = f"{priority} {text}".lower()
+    if any(w in blob for w in ("navarea", "navtex", "meteo", "météo", "gale warning", "navigational warning",
+                               "securite", "sécurité", "pan pan", "mayday", "distress", "weather bulletin",
+                               "nav warning", "search and rescue")):
+        return "safety"                                  # unmistakable maritime-safety content
+    return "other"
 
 
 LOG_LOCK = re.compile(r"(?:Viterbi BER : ([0-9.]+)%, )?Lock : (SYNCED|NOSYNC|SYNCING)")

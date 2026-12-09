@@ -5537,26 +5537,43 @@ function stdcAdd(d) {
 }
 const STDC_MAX = 1000;                                 // kept on screen; HISTORY keeps everything for 90 days
 const STDC_SHUT = new Set();                           // frequency groups you have folded away
+let STDC_FILTER = "all";                               // all | safety | fleet | other
 function stdcChanName(f) {
   try { const c = AERO_CH.find((x) => x[3] && Math.abs(x[0] - f) < 5000); return c ? c[3] : ""; } catch (e) { return ""; }
 }
+function stdcNet(m) { return m.net === "safety" || m.net === "fleet" ? m.net : "other"; }
+function stdcBadge(m) {                                 // small coloured label telling the two networks apart
+  const n = stdcNet(m);
+  const label = n === "safety" ? "SafetyNET" : n === "fleet" ? "FleetNET" : "Other";
+  const svc = m.service ? ` title="${esc(m.service)}"` : "";
+  return `<span class="stdcbadge ${n}"${svc}>${label}</span>`;
+}
 function stdcRender() {
-  $("stdcCount").textContent = STDC.length ? `– ${STDC.length} on screen (up to ${STDC_MAX}; all are kept in HISTORY)` : "";
+  // apply the filter chip first; the day/frequency/satellite grouping and counts all follow the filtered set
+  const shown = STDC_FILTER === "all" ? STDC : STDC.filter((m) => stdcNet(m) === STDC_FILTER);
+  const tag = STDC_FILTER === "all" ? "" : ` (${STDC_FILTER === "safety" ? "SafetyNET" : STDC_FILTER === "fleet" ? "FleetNET" : "Other"} only)`;
+  $("stdcCount").textContent = STDC.length ? `– ${shown.length} on screen${tag} (up to ${STDC_MAX}; all are kept in HISTORY)` : "";
   // one section per day, frequency and satellite, newest first: "Tue 8 Dec 2026 · STD-C ship messages · 1537.100 MHz
   // (STD-C ships) · Alphasat 25°E", with that section's messages newest first under it
   const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const groups = new Map();
-  for (const m of STDC) {
+  for (const m of shown) {
     const k = `${day(m.t)}|${Math.round((m.freq || 0) / 1000)}|${m.sat || ""}`;
     if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m);
   }
-  const one = (m) => `<div class="stdcmsg"><div class="stdchead"><b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`;
-  $("stdcList").innerHTML = STDC.length ? [...groups].map(([k, list]) => {
+  const one = (m) => `<div class="stdcmsg"><div class="stdchead">${stdcBadge(m)} <b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`;
+  $("stdcList").innerHTML = shown.length ? [...groups].map(([k, list]) => {
     const [d, khz, sat] = k.split("|"), f = +khz * 1000, name = stdcChanName(f);
     return `<details class="stdcgrp" data-k="${esc(k)}"${STDC_SHUT.has(k) ? "" : " open"}><summary><b>${esc(d)}</b> · STD-C ship messages · <b>${f ? fmtMHz(f, 3) + " MHz" : "frequency not known"}</b>${name ? " (" + esc(name) + ")" : ""} · ${esc(sat || "Alphasat 25°E")} <span class="muted small">– ${list.length} message${list.length === 1 ? "" : "s"}, last ${new Date(list[0].t * 1000).toLocaleTimeString()}</span></summary>${list.map(one).join("")}</details>`;
   }).join("")
+    : STDC.length ? `<div class="muted small">No ${STDC_FILTER === "safety" ? "SafetyNET" : STDC_FILTER === "fleet" ? "FleetNET" : "Other"} messages on screen. Tap All to see every message.</div>`
     : `<div class="muted small">No ship messages yet. They appear here when STD-C is LOCKED on a channel such as 1537.100. Aircraft (AERO) messages appear in the table below.</div>`;
 }
+document.querySelectorAll(".stdcf").forEach((b) => b.onclick = () => {
+  STDC_FILTER = b.dataset.net || "all";
+  document.querySelectorAll(".stdcf").forEach((x) => x.classList.toggle("on", x === b));
+  stdcRender();
+});
 $("stdcList").addEventListener("toggle", (e) => {
   const g = e.target.closest && e.target.closest(".stdcgrp"); if (!g) return;
   const k = g.dataset.k; if (g.open) STDC_SHUT.delete(k); else STDC_SHUT.add(k);
@@ -5565,7 +5582,10 @@ $("stdcClear").onclick = () => { if (!STDC.length || confirm("Clear the L-band m
 $("stdcExport").onclick = () => {
   if (!STDC.length) { toast("No L-band messages to export yet"); return; }
   const q = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-  const rows = [["Time", "Frequency MHz", "Channel", "Satellite", "Service", "From", "Message"]].concat(STDC.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.freq ? (m.freq / 1e6).toFixed(4) : "", stdcChanName(m.freq || 0), m.sat || "", m.to, m.who, m.text]));
+  const out = STDC_FILTER === "all" ? STDC : STDC.filter((m) => stdcNet(m) === STDC_FILTER);
+  if (!out.length) { toast("No messages match the current filter"); return; }
+  const netName = (m) => stdcNet(m) === "safety" ? "SafetyNET" : stdcNet(m) === "fleet" ? "FleetNET" : "Other";
+  const rows = [["Time", "Frequency MHz", "Channel", "Satellite", "Network", "Service", "From", "Message"]].concat(out.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.freq ? (m.freq / 1e6).toFixed(4) : "", stdcChanName(m.freq || 0), m.sat || "", netName(m), m.service || "", m.to, m.who, m.text]));
   const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
   a.download = `andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`; a.click();
