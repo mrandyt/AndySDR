@@ -301,9 +301,12 @@ class Radio:
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) watching 406 MHz distress beacons
+        from .lbandrx import LbandRx
+        self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF
         from .receivers import ReceiverHub
         self.receivers = ReceiverHub(self)    # one common face over all three receivers (remaster stage 1)
         threading.Timer(8.0, lambda: self.rx3.restart()).start()
+        threading.Timer(12.0, lambda: self.rx4.restart()).start()
         threading.Timer(20.0, lambda: self.resume_run()).start()
         self.biasmon = BiasMonitor()
         self._bias_emit = 0.0
@@ -379,6 +382,10 @@ class Radio:
         except Exception:
             swallowed(log, "engine:rx3")
         try:
+            self.rx4.shutdown()
+        except Exception:
+            swallowed(log, "engine:rx4")
+        try:
             self.mesh.stop()
         except Exception:
             swallowed(log, "engine:238")
@@ -420,7 +427,7 @@ class Radio:
         if dev is None:
             # saved receiver not found.  Never take a dongle the 2nd / 3rd receiver is set to use; an SDRplay that has
             # gone (another program holds it, its service hung) is waited for on the simulator, not swapped for a dongle
-            spare = {self.s.get("satrx_device"), self.s.get("rx3_device")}
+            spare = {self.s.get("satrx_device"), self.s.get("rx3_device"), self.s.get("rx4_device")}
             real = [d for d in self.dev_list if d.kind != "sim" and d.key not in spare]
             if str(key).startswith("sdrplay") or not real or key == "sim":
                 dev = self.dev_list[-1]
@@ -584,6 +591,13 @@ class Radio:
             if r3.error and now - getattr(self, "_rx3_alert", 0) > 3600:
                 self._rx3_alert = now
                 self._health_alert("Receiver 3 not running", r3.error + " – AndySDR tries again every minute.")
+        r4 = getattr(self, "rx4", None)
+        if r4 is not None and r4.cfg()["enabled"] and not r4.run and now - getattr(self, "_rx4_t", now - 50) > 60:
+            self._rx4_t = now                             # Receiver 4 stopped or its dongle went: try again each minute
+            threading.Thread(target=r4.restart, name="rx4-retry", daemon=True).start()
+            if r4.error and now - getattr(self, "_rx4_alert", 0) > 3600:
+                self._rx4_alert = now
+                self._health_alert("Receiver 4 (L-band dongle) not running", r4.error + " – AndySDR tries again every minute.")
         dev = self.dev
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))

@@ -1073,6 +1073,17 @@
           <div id="rx3MapBox"></div>
           <div id="rx3List"></div>
         </details>
+        <details class="small" id="rx4Card" style="margin-top:8px"><summary><b>Fourth receiver – L-band dongle</b> (STD-C all the time, RSP2 free for HF)</summary>
+          <p class="muted">Put the L-band patch on a spare RTL-SDR of its own and STD-C runs all the time, while the RSP2 does shortwave and WEFAX. The patch needs power: tick <b>Bias-T</b> if the dongle has its own (RTL-SDR Blog V3 / V4), or leave it off and use an inline injector (a Nooelec SMArt has none). Messages go into the same L-band list as before.</p>
+          <p class="muted"><b>Before you move the patch off the RSP2:</b> stop STD-C on the RSP2, and switch the RSP2's bias-T off before anything else goes on its Port B – a passive aerial such as a discone can short it.</p>
+          <label><input type="checkbox" id="rx4On"> On</label>
+          <select id="rx4Dev"></select>
+          <button class="btn sm" id="rx4Find" title="Look for dongles again">⟳</button><br>
+          <label>Frequency <input type="number" id="rx4Freq" step="0.0001" style="width:110px"> MHz</label>
+          <label>Gain <input type="number" id="rx4Gain" min="0" max="50" step="1" style="width:60px"> dB</label>
+          <label title="Feeds about 4.5 V up the coax to power the patch. Only for a dongle with its own bias-T; leave off with an injector."><input type="checkbox" id="rx4Bias"> Bias-T (powers the patch)</label>
+          <div id="rx4Stat" class="muted" style="margin-top:4px">Off</div>
+        </details>
       </div>
       </div>
     </section>

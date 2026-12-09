@@ -62,6 +62,16 @@ function rx3Chip() {
   return `<div class="rxs-chip ${on ? "on" : "off"}" role="button" tabindex="0" data-go3 title="Third receiver (discone): 406 MHz beacons, balloons at night, meteor shower peaks"><i class="rxs-dot ${on ? "ok" : ""}"></i><div><small>RECEIVER 3</small><b>${esc(name)}</b><span>${esc(line)}</span></div></div>`;
 }
 
+function rx4Chip() {
+  // Receiver 4: STD-C on the L-band patch's own dongle (Settings > Receivers > Fourth receiver)
+  const d = window.RX4S;
+  if (!d || !d.enabled) return `<div class="rxs-chip off" title="A spare RTL-SDR can run STD-C on the L-band patch all the time (Settings > Receivers > Fourth receiver)"><i class="rxs-dot"></i><div><small>RECEIVER 4</small><b>spare</b><span>not in use</span></div></div>`;
+  const on = !!d.running, lk = on && d.locked;
+  const snr = d.snr != null ? d.snr : d.off_snr;
+  const line = on ? `${d.doing || "starting"}${snr != null ? " · " + (+snr).toFixed(1) + " dB" : ""}` : (d.error || "off");
+  return `<div class="rxs-chip ${on ? "on" : "off"}" title="Fourth receiver: STD-C on its own dongle (${esc(d.device || "")})"><i class="rxs-dot ${lk ? "ok" : ""}"></i><div><small>RECEIVER 4</small><b>STD-C dongle</b><span>${esc(line)}</span></div></div>`;
+}
+
 function rxStripRender() {
   const el = rx2$("rxStrip"); if (!el || !S) return;
   if (document.activeElement && document.activeElement.id === "rxsAnt") return;   // don't close the antenna list while it is open
@@ -77,7 +87,7 @@ function rxStripRender() {
     <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (loop), B (L-band patch, bias-T), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
     <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>
     ${rx3Chip()}
-    <div class="rxs-chip off" title="Plug in another RTL-SDR, give it its own serial (Settings > Receivers) and tell Claude what it is for"><i class="rxs-dot"></i><div><small>RECEIVER 4</small><b>spare</b><span>not fitted</span></div></div>`;
+    ${rx4Chip()}`;
   const ant = rx2$("rxsAnt");
   if (ant) { ant.onclick = (e) => e.stopPropagation(); ant.onchange = () => send({ cmd: "device_setting", key: "antenna", value: ant.value }); }
   const g3 = el.querySelector("[data-go3]");

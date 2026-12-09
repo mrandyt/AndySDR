@@ -1,0 +1,367 @@
+"""Receiver 4: Inmarsat STD-C on a spare RTL-SDR dongle.
+
+The L-band patch moves off the RSP2 onto a dongle of its own (powered by the dongle's own bias-T, or by an inline
+injector for a dongle that has none), so STD-C runs all the time while the RSP2 is free for HF and WEFAX.
+
+It feeds the same SatDump STD-C decoder the main receiver uses (aero.AeroRunner), and its messages go into the same
+L-band list every screen shows.  It looks after itself the way the main receiver does on L-band:
+
+  * warm-up auto-centre: a cold dongle drifts by a few hundred Hz at 1.5 GHz; the carrier the decoder measures is
+    followed in software (no retune, no gap in the samples)
+  * lock keeper: unlocked for LOCK_KEEP_RESTART_S with a carrier clearly there -> restart the decoder once
+  * stall watchdog: no samples for STALL_SECS -> close and reopen the dongle
+
+Settings: rx4_enabled, rx4_device, rx4_gain (dB), rx4_freq (Hz), rx4_bias (bias-T on/off), rx4_ppm.
+"""
+import logging
+import os
+import threading
+import time
+
+import numpy as np
+
+from . import aero as aero_mod
+from . import devices
+from .dsp import Spectrum
+
+log = logging.getLogger("andysdr.lbandrx")
+
+FS = 960000
+SHIFT = 150000                       # tune 150 kHz above the carrier so the dongle's DC spike is clear of it
+BLOCK = FS // 10
+STALL_SECS = 4.0
+RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6
+DEFAULT_FREQ = 1537100000            # Alphasat STD-C NCS common channel, the one that locks at Andy's
+DEFAULT_GAIN = 40.0
+AUTO_CENTRE_MIN, AUTO_CENTRE_MAX = 150.0, 2500.0     # Hz: the same window the main receiver uses
+AUTO_CENTRE_EVERY = 18.0
+LOCK_KEEP_RESTART_S = 150.0          # unlocked this long with a carrier there -> restart the decoder
+LOCK_KEEP_GAP_S = 600.0              # ... but not more often than this
+SPEC_EVERY = 0.05                    # s between spectrum frames for the screen (~20 waterfall rows a second)
+SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale), as Receiver 3
+
+
+def _f(v, d):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return d
+
+
+class LbandRx:
+    def __init__(self, radio):
+        self.radio = radio
+        self.s = radio.s
+        self.dev = None
+        self.run = False
+        self.thread = None
+        self.runner = None
+        self.error = ""
+        self.status_aero = {}
+        self.trim = 0.0              # Hz: software correction that keeps the carrier centred (cold-start drift)
+        self.level = None
+        self.reopens = 0
+        self.restarts = 0
+        self.last_lock = 0.0
+        self._found = ([], 0.0)
+        self._unlocked_since = None
+        self._restarted_t = 0.0
+        self._centre_t = 0.0
+        self._spec_t = 0.0
+        self.spec = Spectrum(2048)
+
+    # ---------------------------------------------------------------- settings
+    def cfg(self):
+        s = self.s
+        return {"enabled": bool(s.get("rx4_enabled", False)), "device": str(s.get("rx4_device", "") or ""),
+                "gain": _f(s.get("rx4_gain"), DEFAULT_GAIN), "freq": int(_f(s.get("rx4_freq"), DEFAULT_FREQ)),
+                "bias": bool(s.get("rx4_bias", False)), "ppm": _f(s.get("rx4_ppm"), 0.0)}
+
+    def configure(self, **kw):
+        """Change any of enabled / device / gain / freq / bias / ppm.  Device, bias and enable restart the receiver;
+        gain and frequency are changed live."""
+        c = self.cfg()
+        if "freq" in kw:
+            f = int(_f(kw["freq"], c["freq"]))
+            if not RTL_MIN_HZ <= f <= RTL_MAX_HZ:
+                raise ValueError(f"{f / 1e6:.4f} MHz is outside what the dongle can tune (24-1766 MHz)")
+            self.s["rx4_freq"] = f
+        if "gain" in kw:
+            self.s["rx4_gain"] = max(0.0, min(50.0, _f(kw["gain"], c["gain"])))
+        if "ppm" in kw:
+            self.s["rx4_ppm"] = _f(kw["ppm"], c["ppm"])
+        restart = False
+        for k in ("enabled", "device", "bias"):
+            if k in kw:
+                v = str(kw[k] or "") if k == "device" else bool(kw[k])
+                if v != c[k]:
+                    self.s[f"rx4_{k}"] = v
+                    restart = True
+        self._save()
+        if restart:
+            self.restart()
+            return
+        if self.dev is not None and self.run:
+            if "gain" in kw:
+                self.dev.set_gain(self.cfg()["gain"])
+            if "freq" in kw:
+                self.trim = 0.0
+                self._retune()
+            if "ppm" in kw:
+                self.dev.set_ppm(self.cfg()["ppm"])
+        self._push()
+
+    def _save(self):
+        try:
+            self.s.save()
+        except Exception:                                # noqa: BLE001 - a settings write must not stop the receiver
+            log.exception("rx4: saving settings")
+
+    # ---------------------------------------------------------------- devices
+    def taken(self):
+        """Dongles the other receivers are set to use (and the main receiver's own device)."""
+        t = {getattr(getattr(self.radio, "dev", None), "key", None)}
+        for name, attr in (("satrx", "device"), ("rx3", "device")):
+            rx = getattr(self.radio, name, None)
+            if rx is not None:
+                try:
+                    t.add(rx.cfg()[attr])
+                except Exception:                        # noqa: BLE001
+                    pass
+        return {x for x in t if x}
+
+    def candidates(self, force=False):
+        found, when = self._found
+        if self.dev is None and (force or time.time() - when > 30):
+            try:
+                found = list(devices.list_rtl_native())
+            except Exception as e:                       # noqa: BLE001
+                log.warning("rx4: looking for dongles: %s", e)
+                found = []
+            self._found = (found, time.time())
+        taken = self.taken()
+        tidx = {getattr(d, "index", None) for d in found if d.key in taken} - {None}
+        return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
+
+    # ---------------------------------------------------------------- running
+    def restart(self):
+        self.stop()
+        c = self.cfg()
+        if not c["enabled"] or not c["device"]:
+            self._push()
+            return
+        if c["device"] in self.taken():
+            self.error = "that dongle is already used by another receiver - pick the spare one"
+            self._push()
+            return
+        d = next((x for x in self.candidates(True) if x.key == c["device"]), None) or devices.open_rtl(c["device"])
+        if d is None:
+            self.error = "the L-band dongle was not found (plugged in?)"
+            self._push()
+            return
+        self.dev = d
+        self.error = ""
+        self.run = True
+        self.thread = threading.Thread(target=self._loop, name="rx4", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.run = False
+        t = self.thread
+        if t is not None and t is not threading.current_thread():
+            t.join(3)
+        self.thread = None
+        self._stop_decoder()
+        if self.dev is not None:
+            try:
+                if self.dev.bias:
+                    self.dev.write_setting("biastee", False)      # never leave the dongle feeding DC into the coax
+            except Exception:                            # noqa: BLE001
+                pass
+            try:
+                self.dev.close()
+            except Exception:                            # noqa: BLE001
+                pass
+        self.dev = None
+        self.level = None
+
+    shutdown = stop
+
+    def _retune(self):
+        self.center = int(self.cfg()["freq"] + SHIFT)
+        self.dev.set_center(self.center)
+
+    def _start_decoder(self):
+        from .decoders import _popen, find_exe
+        dm = self.radio.decoders
+        exe = find_exe("satdump", self.s.get("decoder_paths", {}))
+        if not exe:
+            self.error = "satdump.exe not found - see Help > Decoders"
+            return
+        out = os.path.join(dm.images_dir, "aero_rx4_" + time.strftime("%Y%m%d_%H%M%S"))
+        self.runner = aero_mod.AeroRunner(exe, out, "stdc", on_message=dm._acars_msg, on_status=self._status,
+                                          on_log=self._log, popen=_popen, on_stdc=self._stdc)
+        self.runner.start()
+        self._unlocked_since = time.time()
+
+    def _stop_decoder(self):
+        r, self.runner = self.runner, None
+        if r is not None:
+            try:
+                r.stop()
+            except Exception:                            # noqa: BLE001
+                log.exception("rx4: stopping the decoder")
+        self.status_aero = {}
+
+    def _loop(self):
+        dev, c = self.dev, self.cfg()
+        if hasattr(dev, "_stream_start"):
+            dev.async_read = True                        # the async reader can be cancelled; the sync one can hang
+            dev.sync_fallback = False
+        try:
+            dev.bias = c["bias"]                         # open() switches the bias-T on before streaming
+            dev.set_sample_rate(FS)
+            self.center = int(c["freq"] + SHIFT)
+            dev.set_center(self.center)
+            dev.open()
+            dev.set_gain(c["gain"])
+            dev.set_ppm(c["ppm"])
+        except Exception as e:                           # noqa: BLE001
+            self.error = f"could not open the dongle: {e}"
+            self.run = False
+            self._push()
+            return
+        self._start_decoder()
+        self._push()
+        last_push = 0.0
+        reopen_fails, reopen_t = 0, 0.0
+        while self.run:
+            now = time.time()
+            ls = getattr(dev, "last_sample_t", 0.0) or 0.0
+            if ls > reopen_t:
+                reopen_fails = 0
+            if ls and now - ls > STALL_SECS * (1 + min(reopen_fails, 8)):
+                reopen_fails += 1
+                self._reopen(dev)
+                reopen_t = time.time()
+            iq = dev.read(BLOCK)
+            if not len(iq):
+                continue
+            offset = (self.cfg()["freq"] + self.trim) - self.center      # where the carrier sits, from DC
+            r = self.runner
+            if r is not None:
+                try:
+                    r.feed(iq, FS, offset)
+                except Exception:                        # noqa: BLE001
+                    log.exception("rx4: feeding the decoder")
+            if now - self._spec_t >= SPEC_EVERY:
+                self._spec_t = now
+                self._spectrum(iq)
+            self._keep(now)
+            if now - last_push > 1.0:
+                last_push = now
+                self._push()
+
+    def _reopen(self, dev):
+        log.warning("rx4: no samples from the L-band dongle - reopening it")
+        try:
+            dev.close()
+        except Exception:                                # noqa: BLE001
+            pass
+        time.sleep(0.5)
+        try:
+            dev.open()
+            dev.set_gain(self.cfg()["gain"])
+            self.error = ""
+            self.reopens += 1
+        except Exception as e:                           # noqa: BLE001
+            self.error = f"the L-band dongle stopped and could not be reopened: {e}"
+
+    def _spectrum(self, iq):
+        try:
+            db = self.spec.process(iq, alpha=0.5)
+        except Exception:                                # noqa: BLE001
+            return
+        if db is None:
+            return
+        ok = np.isfinite(db)
+        if ok.any():
+            self.level = round(float(np.max(db[ok])), 1)
+        self.radio._emit("spectrum4", {"center": int(self.center), "fs": FS, "freq": int(self.cfg()["freq"] + self.trim),
+                                       "data": self._wf_bytes(db).tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+
+    def _wf_bytes(self, db):
+        """dB -> 0..255, the colour scale following the noise floor (as Receiver 3 does)."""
+        ok = np.isfinite(db)
+        fl = float(np.percentile(db[ok], 20)) if ok.any() else SPEC_MIN_DB
+        w = getattr(self, "_wlo", None)
+        self._wlo = fl - 6.0 if w is None else 0.9 * w + 0.1 * (fl - 6.0)
+        lo = min(self._wlo, SPEC_MIN_DB)
+        return np.clip((np.nan_to_num(db, nan=lo) - lo) / (SPEC_MAX_DB - lo) * 255, 0, 255).astype(np.uint8)
+
+    # ---------------------------------------------------------------- keeping it locked
+    def _keep(self, now):
+        r = self.runner
+        if r is None:
+            return
+        locked = bool((r.stats or {}).get("lock"))
+        m = r.measurement()
+        snr = m[1] if m and len(m) > 1 else None
+        if locked:
+            self.last_lock = now
+            self._unlocked_since = None
+            return
+        if self._unlocked_since is None:
+            self._unlocked_since = now
+        # warm-up auto-centre: follow a small drift in software
+        if m and snr is not None and snr > 6 and AUTO_CENTRE_MIN < abs(m[0]) <= AUTO_CENTRE_MAX \
+                and now - self._centre_t > AUTO_CENTRE_EVERY:
+            self._centre_t = now
+            self.trim += m[0]
+            log.info("rx4: auto-centre %+.0f Hz (snr %.0f), trim now %+.0f Hz", m[0], snr, self.trim)
+        # lock keeper: a carrier is plainly there but the decoder has not locked for a long time
+        if (now - self._unlocked_since > LOCK_KEEP_RESTART_S and now - self._restarted_t > LOCK_KEEP_GAP_S
+                and snr is not None and snr >= 6):
+            self._restarted_t = now
+            self.restarts += 1
+            log.info("rx4: unlocked %.0f s with a carrier %.0f dB up - restarting the STD-C decoder",
+                     now - self._unlocked_since, snr)
+            self._stop_decoder()
+            self._start_decoder()
+
+    # ---------------------------------------------------------------- decoder callbacks
+    def _status(self, st):
+        self.status_aero = st
+
+    def _stdc(self, m):
+        f = int(self.cfg()["freq"] + self.trim)
+        try:
+            self.radio.decoders._stdc_msg(m, freq=f)
+        except Exception:                                # noqa: BLE001
+            log.exception("rx4: passing on a STD-C message")
+
+    def _log(self, text, kind="decoder"):
+        try:
+            self.radio.decoders.log("Receiver 4: " + str(text))
+        except Exception:                                # noqa: BLE001
+            log.info(text)
+
+    # ---------------------------------------------------------------- status
+    def status(self):
+        c = self.cfg()
+        a = self.status_aero or {}
+        st = a.get("state") or ""
+        doing = ""
+        if self.run:
+            doing = {"locked": "STD-C locked", "carrier": "carrier found, locking", "searching": "searching for the carrier",
+                     "starting": "starting the decoder"}.get(st, "starting")
+        return dict(c, running=self.run, error=self.error, doing=doing, locked=bool(a.get("lock")) if self.run else None,
+                    snr=a.get("snr"), off_snr=a.get("off_snr"), messages=a.get("messages", 0), trim=round(self.trim),
+                    level=self.level, reopens=self.reopens, restarts=self.restarts, last_lock=self.last_lock,
+                    devices=[{"key": d.key, "label": d.label} for d in self.candidates()])
+
+    def _push(self):
+        try:
+            self.radio._emit("rx4", self.status())
+        except Exception:                                # noqa: BLE001
+            pass

@@ -391,13 +391,21 @@ class DecoderManager:
         self.vdl2_status = st
         self.emit("datalink_status", {"vdl2": st})
 
-    def _stdc_msg(self, m):
-        """An Inmarsat-C safety broadcast (EGC): into HISTORY, the decoder log and the event list."""
+    def _stdc_msg(self, m, freq=None):
+        """An Inmarsat-C safety broadcast (EGC): into HISTORY, the decoder log and the event list.  `freq` comes from
+        Receiver 4 (the L-band dongle); messages from the main receiver use its own frequency."""
+        now = time.time()
+        key = (m.get("text") or "")[:200]
+        seen = getattr(self, "_stdc_seen", {})
+        self._stdc_seen = {k: t for k, t in seen.items() if now - t < 600}
+        if key and key in self._stdc_seen:
+            return                                       # the same message heard on both receivers: show it once
+        self._stdc_seen[key] = now
         self.stdc_history = (getattr(self, "stdc_history", []) + [m])[-200:]
         head = " · ".join(x for x in (m.get("priority"), m.get("service"), m.get("area")) if x) or m.get("kind", "STD-C")
         self.log(f"STD-C {head}: {m['text'][:120]}".replace("\n", " "))
         rec = {"who": m.get("les") or "Inmarsat-C", "to": head, "text": m["text"], "t": time.time(),
-               "freq": int(self.freq_fn() if self.freq_fn else 0), "sat": m.get("sat") or "",
+               "freq": int(freq if freq is not None else (self.freq_fn() if self.freq_fn else 0)), "sat": m.get("sat") or "",
                "net": m.get("net") or "other", "service": m.get("service") or ""}
         # kept so a screen that connects later (a phone, another PC, a reloaded page) shows the same list as the
         # one that was open all along - until now each screen only had what arrived while it was connected

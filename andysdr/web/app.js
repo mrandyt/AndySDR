@@ -111,7 +111,7 @@ function connect() {
     else if (t === 5 && window.rx3Audio) rx3Audio(ev.data.slice(1));
     else if (t === 6) {                             // remaster: the receiver this screen is viewing, one format
       const i = dv.getUint8(1), a = [dv.getFloat64(2, true), dv.getFloat64(10, true), dv.getFloat64(18, true)];
-      if (!lbv && i === ({ meteor: 1, discone: 2 })[window.RXID]) onSpectrum(...a, new Uint8Array(ev.data, 26));
+      if (!lbv && i === ({ meteor: 1, discone: 2, stdc: 3 })[window.RXID]) onSpectrum(...a, new Uint8Array(ev.data, 26));
       if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, new Uint8Array(ev.data, 26));
       else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, new Uint8Array(ev.data, 26));
     } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
@@ -161,7 +161,7 @@ function viewDecoder(id) {                            // the decoder running on 
   const r = (window.RXS || []).find((x) => x.id === id);
   return r ? (r.decoder || "") : "";
 }
-const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 scan / digital" };
+const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 scan / digital", stdc: "Dongle \u00b7 STD-C" };
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
 function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
@@ -297,6 +297,7 @@ function onJSON(m) {
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx4": window.RX4S = d; renderRx4(d); if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
@@ -5577,6 +5578,35 @@ const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);
+
+// ---- fourth receiver: STD-C on a spare dongle (the L-band patch on its own RTL-SDR)
+function renderRx4(d) {
+  const sel = $("rx4Dev"); if (!sel) return;
+  const opts = (d.devices || []).map((x) => [x.key, x.label]);
+  if (d.device && !opts.some((o) => o[0] === d.device)) opts.unshift([d.device, d.device + " (not found)"]);
+  if (document.activeElement !== sel)
+    sel.innerHTML = '<option value="">– choose the L-band dongle –</option>' + opts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join(""), sel.value = d.device || "";
+  $("rx4On").checked = !!d.enabled;
+  $("rx4Bias").checked = !!d.bias;
+  if (document.activeElement !== $("rx4Gain")) $("rx4Gain").value = d.gain;
+  if (document.activeElement !== $("rx4Freq")) $("rx4Freq").value = ((d.freq || 1537100000) / 1e6).toFixed(4);
+  const snr = d.snr != null ? d.snr : d.off_snr;
+  $("rx4Stat").textContent = d.running
+    ? `Now: ${d.doing || "starting"}${snr != null ? ` · ${(+snr).toFixed(1)} dB` : ""}${d.trim ? ` · drift corrected ${d.trim > 0 ? "+" : ""}${d.trim} Hz` : ""} · messages ${d.messages || 0}`
+    : (d.error ? "Not running: " + d.error : (d.enabled ? "Starting…" : "Off"));
+}
+const rx4Send = (extra) => send(Object.assign({ cmd: "rx4_cfg", enabled: $("rx4On").checked, device: $("rx4Dev").value,
+  gain: +$("rx4Gain").value || 40, freq: Math.round(mhzToHz(+$("rx4Freq").value || 1537.1)), bias: $("rx4Bias").checked }, extra || {}));
+["rx4On", "rx4Dev", "rx4Gain", "rx4Freq"].forEach((id) => $(id).addEventListener("change", () => rx4Send()));
+$("rx4Bias").addEventListener("change", () => {
+  if ($("rx4Bias").checked && !confirm("Switch on the dongle's bias-T? It puts about 4.5 V up the coax. Only do this if the dongle has its own bias-T and the L-band patch (not an injector) is on it.")) {
+    $("rx4Bias").checked = false; return;
+  }
+  rx4Send();
+});
+$("rx4Find").onclick = () => send({ cmd: "rx4_status" });
+$("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cmd: "rx4_status" }); });
+setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
 
 // ---- starting a decoder yourself opens the window where its output appears
 const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",

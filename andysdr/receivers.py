@@ -24,8 +24,9 @@ ROLES = {
     "lband":   {"name": "L-band",  "antenna": "RSP2 Port B patch (bias-T)", "use": "Inmarsat STD-C / AERO"},
     "meteor":  {"name": "137 MHz", "antenna": "V-dipole",                    "use": "Meteor weather pictures"},
     "discone": {"name": "Discone", "antenna": "Discone",                     "use": "Scanning and digital modes"},
+    "stdc":    {"name": "STD-C",   "antenna": "L-band patch (own dongle)",   "use": "Inmarsat STD-C ship messages"},
 }
-ORDER = ("lband", "meteor", "discone")
+ORDER = ("lband", "meteor", "discone", "stdc")
 
 # Status keys every receiver reports, whatever it is underneath.
 KEYS = ("id", "name", "antenna", "use", "device", "running", "doing",
@@ -178,6 +179,27 @@ class DisconeReceiver(Receiver):
             rx.manual_set(squelch=float(db))
 
 
+class StdcReceiver(Receiver):
+    """Receiver 4: the spare dongle on the L-band patch, running STD-C all the time (lbandrx.LbandRx)."""
+    can_tune = True
+
+    def _raw(self):
+        s = self.radio.rx4.status()
+        return {"device": s.get("device") or "", "running": bool(s.get("running")), "doing": s.get("doing") or "",
+                "freq": _num(s.get("freq")), "mode": "DIG25", "gain": _num(s.get("gain")), "gain_min": 0.0,
+                "gain_max": 50.0, "level": _num(s.get("snr") if s.get("snr") is not None else s.get("off_snr")),
+                "locked": s.get("locked"), "error": s.get("error") or "", "decoder": "aero" if s.get("running") else ""}
+
+    def tune(self, freq, mode=None):
+        self.radio.rx4.configure(freq=int(freq))
+
+    def set_gain(self, g):
+        self.radio.rx4.configure(gain=float(g))
+
+    def set_decoder(self, dec_id, sub="auto"):
+        raise NotImplementedError("Receiver 4 only runs STD-C - switch RX to L-band or Discone for other decoders")
+
+
 class ReceiverHub:
     """Holds the three receivers in a fixed order and answers for all of them."""
 
@@ -185,7 +207,8 @@ class ReceiverHub:
         self.radio = radio
         self._rx = {"lband": MainReceiver(radio, "lband"),
                     "meteor": SatReceiver(radio, "meteor"),
-                    "discone": DisconeReceiver(radio, "discone")}
+                    "discone": DisconeReceiver(radio, "discone"),
+                    "stdc": StdcReceiver(radio, "stdc")}
 
     def ids(self):
         return list(ORDER)
@@ -196,7 +219,9 @@ class ReceiverHub:
         return self._rx[rid]
 
     def list(self):
-        return [self._rx[i].status() for i in ORDER]
+        # Receiver 4 only appears once it is switched on in Settings (most setups have three receivers)
+        return [self._rx[i].status() for i in ORDER
+                if i != "stdc" or (getattr(self.radio, "rx4", None) is not None and self.radio.rx4.cfg()["enabled"])]
 
     def command(self, rid, action, **kw):
         """Run one action on one receiver; returns (ok, message)."""
@@ -223,6 +248,7 @@ class ReceiverHub:
 #   type 6  spectrum:  <B B d d d> (6, receiver index, centre Hz, sample rate, tuned Hz) + data
 #   type 7  audio:     <B B>       (7, receiver index) + 16-bit PCM
 STREAMS = {"spectrum": ("lband", "spec"), "satspec": ("meteor", "spec"), "spectrum3": ("discone", "spec"),
+           "spectrum4": ("stdc", "spec"),
            "audio": ("lband", "audio"), "audio3": ("discone", "audio")}
 
 

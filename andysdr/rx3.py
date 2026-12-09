@@ -286,6 +286,9 @@ class Rx3:
         taken = {getattr(getattr(self.radio, "dev", None), "key", None)}
         if rx2 is not None:
             taken.add(rx2.cfg()["device"])
+        rx4 = getattr(self.radio, "rx4", None)
+        if rx4 is not None and rx4.cfg()["enabled"]:
+            taken.add(rx4.cfg()["device"])
         tidx = {getattr(d, "index", None) for d in found if d.key in taken} - {None}      # also hide the other twin of a dongle already in use
         return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
 
