@@ -246,7 +246,7 @@ function onJSON(m) {
     case "bias": renderBias(d); break;
     case "gps": renderGps(d); if ($("tab-rep").classList.contains("active")) repAskSoon(); break;
     case "devices": renderDevices(d); break;
-    case "decoder": decLine(d.text, d.t); break;
+    case "decoder": decLine(d.text, d.t, d.decoder); break;
     case "decoders": decoders = d; renderDecoders(); break;
     case "image": addImage(d.file); break;
     case "ft8": onFt8(d); break;
@@ -1944,7 +1944,7 @@ setInterval(() => { if ($("trunkBox") && $("trunkBox").open) send({ cmd: "trunk_
 $("decFetch").onclick = () => { decLine("Downloading missing decoder programs from GitHub …"); send({ cmd: "fetch_decoders" }); };
 $("dsdSub").onchange = () => { if (S.decoder === "dsd") send({ cmd: "decoder", id: "dsd", sub: $("dsdSub").value }); };
 let decLen = 0;
-function decLine(text, t) {
+function decLine(text, t, dec) {
   const log = $("decLog");
   const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   const line = `[${t || new Date().toLocaleTimeString()}] ${text}\n`;
@@ -1954,7 +1954,11 @@ function decLine(text, t) {
   if (atBottom) log.scrollTop = log.scrollHeight;
   // the display's bottom line belongs to the receiver you are looking at: the RSP2's STD-C / AERO lines showed on
   // the discone's display (8 Dec)
-  if ((window.RXID || "lband") === "lband") lcdText($("lcdDecode"), text);
+  // ... and the discone's "ADS-B: 7 aircraft" line showed on the RSP2's display while it was on WEFAX (9 Dec): a line
+  // from the job the discone is doing (ADS-B, VDL2) belongs to the discone, everything else to the main receiver
+  const dj = (typeof RXS !== "undefined" ? RXS : []).find((r) => r.id === "discone");
+  const owner = dec && dj && dj.mode === dec ? "discone" : "lband";
+  if ((window.RXID || "lband") === owner) lcdText($("lcdDecode"), text);
 }
 
 /* ----- pager messages ----- */
