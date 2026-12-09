@@ -101,14 +101,17 @@ function connect() {
     if (typeof ev.data === "string") { onJSON(JSON.parse(ev.data)); return; }
     const dv = new DataView(ev.data);
     const t = dv.getUint8(0);
-    if (t === 1) onSpectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
+    // a frame for a receiver this screen has just switched away from is dropped: one already on its way repainted
+    // the RSP2's L-band trace under the dipole's readout after the switch
+    const lbv = (window.RXID || "lband") === "lband";
+    if (t === 1) { if (lbv) onSpectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25)); }
     else if (t === 2) player.push(new Int16Array(ev.data.slice(1)));
     else if (t === 3 && typeof rx2OnSpec === "function") rx2OnSpec(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
     else if (t === 4 && window.rx3Spectrum) rx3Spectrum(dv.getFloat64(1, true), dv.getFloat64(9, true), dv.getFloat64(17, true), new Uint8Array(ev.data, 25));
     else if (t === 5 && window.rx3Audio) rx3Audio(ev.data.slice(1));
     else if (t === 6) {                             // remaster: the receiver this screen is viewing, one format
       const i = dv.getUint8(1), a = [dv.getFloat64(2, true), dv.getFloat64(10, true), dv.getFloat64(18, true)];
-      onSpectrum(...a, new Uint8Array(ev.data, 26));
+      if (!lbv && i === ({ meteor: 1, discone: 2 })[window.RXID]) onSpectrum(...a, new Uint8Array(ev.data, 26));
       if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, new Uint8Array(ev.data, 26));
       else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, new Uint8Array(ev.data, 26));
     } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
@@ -184,6 +187,9 @@ function setRxView(id) {
   window.RXID = id;
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
   smooth = null; wfQueue.length = 0; wfOut.length = 0; wfPrev = null;   // start the trace and waterfall fresh for the new receiver
+  // ...and forget the last receiver's picture: an idle receiver sends no spectrum, so the RSP2's L-band trace and its
+  // "VFO 1537.10165" label stayed on screen under the dipole's 137.900 readout (9 Dec). Its bottom line goes too.
+  spec = null; lcdText($("lcdDecode"), ""); scopeIdle(); clearTimeout(setRxView.t); setRxView.t = setTimeout(scopeIdle, 1500);
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
   renderTopRx(); if (typeof renderLCD === "function") renderLCD();
@@ -1072,6 +1078,16 @@ if ($("wfSmooth")) {
   $("wfSmooth").checked = WF_SMOOTH;
   $("wfSmooth").onchange = () => { WF_SMOOTH = $("wfSmooth").checked; wfOut.length = 0; wfPrev = null; try { localStorage.setItem("andysdr.wfsmooth", WF_SMOOTH ? "1" : "0"); } catch (e) { /* private */ } };
 }   // keep the waterfall drawing whenever the rAF draw loop has stalled - not just when minimised (document.hidden) but also when the window is simply unfocused/occluded, which the embedded webview throttles rAF for. The >120ms guard means this only fires when the main loop has actually stalled, so there is no double-draw/tearing while the window is active (rAF keeps wfDrainT fresh).
+function scopeIdle() {                               // nothing to draw yet for the receiver in view: say so instead of a stale trace
+  if (spec) return;
+  const r = rxView(), name = RX_NAMES[window.RXID || "lband"] || "This receiver";
+  for (const c of [specC, wfC]) { const g = c.getContext("2d"); g.fillStyle = "#06080c"; g.fillRect(0, 0, c.width, c.height); }
+  const g = specC.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  g.fillStyle = "#8a93a6"; g.textAlign = "center"; g.font = `${Math.round(13 * dpr)}px sans-serif`;
+  g.fillText(`${name}: ${r && r.doing ? r.doing : "idle"} – no spectrum to show yet`, specC.width / 2, specC.height / 2);
+  g.textAlign = "start";
+}
+setTimeout(scopeIdle, 2500);                          // the page opened on a receiver that is idle
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
