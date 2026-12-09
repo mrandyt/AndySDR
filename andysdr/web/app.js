@@ -2258,14 +2258,32 @@ $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
 // ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
 // dB-above-noise (searching), keeps 3 minutes, and marks the best since reset so you can peak the aerial by eye. =====
 const SNR_PEAK = { buf: [], max: null, maxT: 0, span: 180000 };
+let SIG_METER = (() => { try { return localStorage.getItem("andysdr.sigmeter") === "1"; } catch (e) { return false; } })();
+// SNR of the tuned signal straight from the spectrum: the peak in a narrow window at the VFO, minus the noise floor
+// (the median of the whole span). Works on any band / receiver. Bytes map SPEC_MIN..SPEC_MAX dB, so one byte = ~0.47 dB.
+function snrFromSpectrum() {
+  if (!spec || !spec.data || !spec.data.length) return null;
+  const d = spec.data, n = d.length;
+  const f0 = spec.center - spec.fs / 2, binHz = spec.fs / n;
+  const vf = S.freq || spec.freq || spec.center;
+  const c = Math.round((vf - f0) / binHz);
+  if (c < 0 || c >= n) return null;
+  const w = Math.max(2, Math.round(6000 / binHz));      // look ±6 kHz around the VFO for the signal peak
+  let peak = -1e9;
+  for (let i = Math.max(0, c - w); i <= Math.min(n - 1, c + w); i++) if (d[i] > peak) peak = d[i];
+  const sorted = Float32Array.from(d).sort();
+  const floor = sorted[Math.floor(n * 0.4)];            // 40th percentile ≈ the noise floor, ignoring signals
+  return Math.max(0, (peak - floor) * (120 / 255));     // dB above the noise
+}
 function snrPeakSample() {
   const box = $("snrPeakBox"); if (!box) return;
-  const st = (DL.status && DL.status.aero) || {}, on = S.decoder === "aero" && st.running;
-  box.hidden = !on;
-  if (!on) return;
+  const st = (DL.status && DL.status.aero) || {}, aero = S.decoder === "aero" && st.running;
+  box.hidden = !SIG_METER;
+  if (!SIG_METER) return;
   let v = null;
-  if (st.state === "locked" && st.snr != null) v = st.snr;
-  else if (st.off_snr != null) v = st.off_snr;          // carrier found but not locked: still a usable aiming number
+  if (aero && st.state === "locked" && st.snr != null) v = st.snr;        // the decoder's own figure is best when locked
+  else if (aero && st.off_snr != null) v = st.off_snr;
+  else v = snrFromSpectrum();                            // any other band/receiver: measure it off the spectrum
   const now = performance.now();
   if (v != null && isFinite(v)) {
     SNR_PEAK.buf.push({ t: now, v });
@@ -2303,6 +2321,11 @@ function snrPeakDraw() {
   }
 }
 if ($("snrPeakReset")) $("snrPeakReset").onclick = () => { SNR_PEAK.buf = []; SNR_PEAK.max = null; const mx = $("snrPeakMax"); if (mx) mx.textContent = "–"; snrPeakDraw(); };
+if ($("sigMeterOn")) {
+  $("sigMeterOn").checked = SIG_METER;
+  $("sigMeterOn").onchange = () => { SIG_METER = $("sigMeterOn").checked; try { localStorage.setItem("andysdr.sigmeter", SIG_METER ? "1" : "0"); } catch (e) { /* private */ }
+    if (!SIG_METER) { SNR_PEAK.buf = []; SNR_PEAK.max = null; } const b = $("snrPeakBox"); if (b) b.hidden = !SIG_METER; };
+}
 setInterval(snrPeakSample, 250);
 
 function renderAero() {

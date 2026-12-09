@@ -217,6 +217,7 @@
     <label class="mini">Range <input type="range" id="scopeLo" min="-140" max="-40" value="-115"></label>
     <label class="mini">Top <input type="range" id="scopeHi" min="-80" max="0" value="-25"></label>
     <label class="mini" title="Smooth: the waterfall glides at your screen's frame rate (about 60 a second), blending between the rows the radio sends. Untick for the old stepping waterfall, which uses a little less computer power."><input type="checkbox" id="wfSmooth" checked> Smooth</label>
+    <label class="mini" title="Signal meter: a live graph of how far the tuned signal sits above the noise (SNR). Park on a steady signal and watch it while you move or swap an aerial — higher is better."><input type="checkbox" id="sigMeterOn"> Meter</label>
     
     
   </div>
@@ -233,6 +234,13 @@
   <div id="splitter" class="splitter" data-help="wfsize" title="Drag up or down to make the spectrum taller or shorter (double-click to reset both boxes)"><i></i></div>
   <canvas id="wf"></canvas>
   <div id="splitter2" class="splitter splitter-end" data-help="wfsize" title="Drag up or down to make the waterfall taller or shorter (double-click to reset both boxes)"><i></i></div>
+  <div id="snrPeakBox" hidden>
+    <div class="snrpeak-head"><b>Signal meter</b> <span class="muted small">SNR of the tuned signal — park on it and move/swap the aerial</span>
+      <span class="snrpeak-now"><span id="snrPeakNow">–</span> dB</span>
+      <span class="muted small">now · best <span id="snrPeakMax">–</span> dB</span>
+      <button class="btn sm" id="snrPeakReset" title="Start the graph and the best-so-far again">Reset</button></div>
+    <canvas id="snrPeakGraph" height="90" title="SNR over the last 3 minutes. Higher is better. The dashed line is the best since reset."></canvas>
+  </div>
 </section>
 
 <!-- ====================== TABS ====================== -->
@@ -600,13 +608,6 @@
       <label class="small muted" title="What Scan L-band sweeps. Inmarsat: 1525-1559 MHz, about 15 seconds. Whole L-band: 1525-1660 MHz, about a minute - also shows satnav and Iridium carriers (shown only, never decoded).">Scan range <select id="lbandRange"><option value="inmarsat">Inmarsat 1525–1559 MHz</option><option value="full">Whole L-band 1525–1660 MHz</option><option value="quick">Quick 1537–1546 MHz</option></select></label>
       <button class="btn" id="aeroCentre" title="Moves the tuning onto the carrier AndySDR measured, to within a few Hz. Use it after clicking close to a narrow carrier on the waterfall.">⌖ Centre on carrier</button>
       <span class="led" id="aeroLed"></span> <span class="lockbadge" id="aeroLock" hidden>NOT LOCKED</span><span class="small" id="aeroStat"></span>
-      <div id="snrPeakBox" hidden>
-        <div class="snrpeak-head"><b>Signal meter</b> <span class="muted small">for aiming the aerial — nudge it and watch the line</span>
-          <span class="snrpeak-now"><span id="snrPeakNow">–</span> dB</span>
-          <span class="muted small">now · best <span id="snrPeakMax">–</span> dB</span>
-          <button class="btn sm" id="snrPeakReset" title="Start the graph and the best-so-far again">Reset</button></div>
-        <canvas id="snrPeakGraph" height="90" title="SNR over the last 3 minutes. Higher is better. The dashed line is the best since reset."></canvas>
-      </div>
       <div id="lbandScanBox" class="small" style="margin-top:6px"></div>
       <div id="lbandLogBox" class="small" style="margin-top:8px" data-help="lbandlog"></div>
       <div id="stdcBox"><h4 style="margin:8px 0 4px">L-band messages – ships' safety (Inmarsat-C EGC) <span class="muted small" id="stdcCount"></span></h4>
