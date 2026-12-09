@@ -1,5 +1,5 @@
 /* AndySDR phone layout - every rule here is under body.phone (set by phone.js on small screens), so PCs and tablets are untouched */
-#phNav, #phBar, #phMore, #phScopeOpt, #phCtl, #phToPhone { display: none; }
+#phNav, #phBar, #phMore, #phScopeOpt, #phMeter, #phCtl, #phToPhone { display: none; }
 
 body.phone { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 body.phone.ph-typing { padding-bottom: 12px; }
@@ -66,6 +66,8 @@ body.phone .quick { order: 3; }
 
 /* spectrum on the phone: options are tucked away */
 body.phone #phScopeOpt { display: block; width: 100%; min-height: 44px; margin: 0 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+body.phone #phMeter { display: block; width: 100%; min-height: 44px; margin: 0 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+body.phone #phMeter.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 body.phone .scope-bar { display: none; }
 body.phone.ph-scope-opts .scope-bar { display: flex; flex-wrap: wrap; }
 body.phone .vfo-hint { display: none; }

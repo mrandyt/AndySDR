@@ -126,6 +126,17 @@
     // spectrum options are tucked away on the phone
     const sb = document.querySelector(".scope-bar");
     if (sb) {
+      // a prominent Signal-meter toggle right on the Radio page, so it is easy to flip
+      // while aiming or swapping an aerial (the full tick box is under Spectrum options)
+      const mb = document.createElement("button");
+      mb.type = "button"; mb.id = "phMeter"; mb.textContent = "Signal meter";
+      const cb = document.getElementById("sigMeterOn");
+      const syncMeter = () => { const on = !!(cb && cb.checked); mb.classList.toggle("on", on); mb.textContent = on ? "Signal meter: ON" : "Signal meter"; mb.setAttribute("aria-pressed", on ? "true" : "false"); };
+      mb.onclick = () => { if (!cb) return; cb.checked = !cb.checked; cb.dispatchEvent(new Event("change", { bubbles: true })); syncMeter(); };
+      if (cb) cb.addEventListener("change", syncMeter);
+      sb.parentNode.insertBefore(mb, sb);
+      syncMeter();
+
       const t = document.createElement("button");
       t.type = "button"; t.id = "phScopeOpt"; t.textContent = "Spectrum options";
       t.onclick = () => body.classList.toggle("ph-scope-opts");
