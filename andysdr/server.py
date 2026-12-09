@@ -734,6 +734,56 @@ class Server:
             self.loop.call_soon_threadsafe(self._reply, c, "event", {"level": lvl, "text": text})
         threading.Thread(target=run, name="save-download", daemon=True).start()
 
+    def _save_as(self, c, name, text=None, url=None):
+        """Export on the PC AndySDR runs on: the desktop window cannot do browser downloads, so show Windows' own
+        Save As box (starting in Downloads) and write the file where the user chooses. `text` is the file's content
+        from the screen; `url` is one of AndySDR's own /api/... exports, fetched from this same server. Without a
+        desktop window (--browser) it goes to Downloads. Remote browsers and phones use their normal download."""
+        if not self._is_local(c.peer):
+            return
+        fname = re.sub(r'[\\/:*?"<>|]+', "_", os.path.basename(str(name or "")) or "andysdr_export.csv")
+        url = str(url or "")
+        if text is None and not (url.startswith("/api/") and ".." not in url):
+            return
+        port = int(self.s["server_port"])
+
+        def run():
+            try:
+                if text is not None:
+                    data = str(text).encode("utf-8-sig") if not str(text).startswith("\ufeff") else str(text).encode("utf-8")
+                else:
+                    import urllib.request
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}{url}", timeout=30) as r:
+                        data = r.read()
+                ask = getattr(self, "on_save_as", None)
+                dest = None
+                if ask:
+                    try:
+                        dest = ask(downloads_dir(), fname)    # None = cancelled
+                    except Exception:                 # noqa: BLE001 - the box could not be shown: Downloads instead
+                        log.exception("save as box")
+                        ask = None
+                    else:
+                        if not dest:
+                            return
+                        if not os.path.splitext(dest)[1]:
+                            dest += os.path.splitext(fname)[1]
+                if not ask:
+                    os.makedirs(downloads_dir(), exist_ok=True)
+                    base, ext = os.path.splitext(fname)
+                    dest, n = os.path.join(downloads_dir(), fname), 1
+                    while os.path.exists(dest):
+                        n += 1
+                        dest = os.path.join(downloads_dir(), f"{base} ({n}){ext}")
+                with open(dest, "wb") as f:
+                    f.write(data)
+                out, lvl = f"Saved: {dest}", "info"
+            except Exception as e:                    # noqa: BLE001
+                log.exception("save as")
+                out, lvl = f"Could not save the file: {e}", "warn"
+            self.loop.call_soon_threadsafe(self._reply, c, "event", {"level": lvl, "text": out})
+        threading.Thread(target=run, name="save-as", daemon=True).start()
+
     def _open_folder(self, c, which):
         """Open the images or recordings folder in the file manager - only on the radio PC itself."""
         sub = {"images": "images", "recordings": "recordings"}.get(which)
@@ -1052,6 +1102,8 @@ class Server:
                 self._delete_capture(c, m.get("kind"), m.get("f"))
             elif cmd == "save_download":
                 self._save_download(c, m.get("kind"), m.get("f"), m.get("name"))
+            elif cmd == "save_as":
+                self._save_as(c, m.get("name"), text=m.get("text"), url=m.get("url"))
             elif cmd == "open_folder":
                 self._open_folder(c, m.get("which"))
             elif cmd == "sondehub_now":

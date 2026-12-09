@@ -270,6 +270,17 @@ def main():
                 time.sleep(0.3)
                 win.on_top = False
             server.on_focus = _focus
+
+            def _save_as(folder, name):
+                """Windows' Save As box from the desktop window; returns the chosen path, or None if cancelled."""
+                kind = getattr(webview, "SAVE_DIALOG", None)
+                if kind is None:
+                    kind = webview.FileDialog.SAVE        # pywebview 6 renamed it
+                got = win.create_file_dialog(kind, directory=folder, save_filename=name)
+                if isinstance(got, (list, tuple)):
+                    got = got[0] if got else None
+                return got or None
+            server.on_save_as = _save_as
             webview.start()
             quit_all()
             return

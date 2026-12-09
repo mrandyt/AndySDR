@@ -2911,6 +2911,24 @@ document.addEventListener("click", (e) => {
   e.preventDefault(); e.stopPropagation();
   send({ cmd: "save_download", kind: a.dataset.kind, f: a.dataset.f, name: a.getAttribute("download") });
 }, true);
+// Exports (CSV and the like). On the radio PC the desktop window cannot do browser downloads, so AndySDR shows
+// Windows' Save As box and writes the file where you choose. On another PC or a phone the browser saves it (a phone
+// puts it in Downloads unless its browser is set to ask where).
+function saveFile(name, text) {
+  if (isLocal) { send({ cmd: "save_as", name, text }); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  a.download = name; a.style.display = "none"; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  toast(`Saved ${name} – look in this device's Downloads`);
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[download]");
+  if (!a || !isLocal || a.matches("a.dl[data-kind]")) return;
+  const href = a.getAttribute("href") || "";
+  if (!href.startsWith("/api/")) return;
+  e.preventDefault(); e.stopPropagation();
+  send({ cmd: "save_as", url: href, name: a.getAttribute("download") || "andysdr_" + href.split("?")[0].split("/").pop() });
+}, true);
 
 /* ----- instant replay: what you heard in the last few seconds, for stations you just missed ----- */
 try { const v = localStorage.getItem("andysdr_replay_secs"); if (v) $("replaySecs").value = v; } catch (e) {}
@@ -5083,7 +5101,7 @@ $("msdrCsv").onclick = () => {
   if (!MSDR) return;
   const rows = [["name", "type", "lat", "lon", "hops", "snr", "heard_count", "last_heard", "public_key"]].concat(MSDR.nodes.map((n) => [n.name, n.type, n.lat ?? "", n.lon ?? "", n.hops, n.snr, n.count, new Date(n.last * 1000).toISOString(), n.pubkey]));
   const csv = rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n");
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = "meshcore_nodes.csv"; a.click();
+  saveFile("meshcore_nodes.csv", "\ufeff" + csv);
 };
 setInterval(() => { if (MSDR && MSDR.running) renderMeshSdr(); }, 5000);
 document.querySelector('[data-tab="mesh"]').addEventListener("click", () => setTimeout(renderMeshSdr, 0));
@@ -5610,10 +5628,7 @@ $("stdcExport").onclick = () => {
   if (!out.length) { toast("No messages match the current filter"); return; }
   const netName = (m) => stdcNet(m) === "safety" ? "SafetyNET" : stdcNet(m) === "fleet" ? "FleetNET" : "Other";
   const rows = [["Time", "Frequency MHz", "Channel", "Satellite", "Network", "Service", "From", "Message"]].concat(out.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.freq ? (m.freq / 1e6).toFixed(4) : "", stdcChanName(m.freq || 0), m.sat || "", netName(m), m.service || "", m.to, m.who, m.text]));
-  const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  saveFile(`andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`, "\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n"));
 };
 
 // ---- 406 MHz beacons that sent a position: a small map (one 3x3 block of map tiles round the newest one)
