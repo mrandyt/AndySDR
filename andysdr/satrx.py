@@ -297,7 +297,7 @@ class SatRx:
                 self.fail_until = time.time() + RETRY_AFTER_FAIL
                 log.warning("second receiver: gain makes no difference to the signal level - tuner frozen")
                 self._event("error", "Second receiver (Nooelec) looks frozen: turning its gain up changes nothing. Unplug its "
-                                     "USB for 10 seconds and plug it back in. The main radio takes this pass.")
+                                     "USB for 10 seconds and plug it back in.")
                 return False
             except Exception as e:                   # noqa: BLE001
                 log.exception("second receiver open")

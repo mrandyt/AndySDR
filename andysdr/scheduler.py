@@ -75,6 +75,8 @@ def _clean(job):
 
 
 class Scheduler:
+    FALLBACK_MIN_EL = 50     # if the dipole fails, the main radio only leaves L-band for a pass at least this high
+
     def __init__(self, radio, settings):
         self.radio = radio
         self.s = settings
@@ -406,8 +408,23 @@ class Scheduler:
                     log.exception("merge expect")
             self._emit()
         else:
-            self.sats.done.discard(key)                 # it could not be started: the main radio takes this pass instead
-            log.warning("second receiver could not start %s - the main radio will take it", job["name"])
+            # The second receiver could not start (usually a frozen tuner). Let the main radio cover the pass only when it
+            # is worth interrupting L-band for: a high pass that actually makes a picture. Low passes are left alone so
+            # STD-C / AERO keeps running. (Below ~50° a Meteor pass rarely decodes anyway.)
+            el = job.get("max_el") or 0
+            if self._main_on_lband() and el < self.FALLBACK_MIN_EL:
+                # key is already in sats.done (both was forced False on L-band), so the main radio will not take it
+                log.warning("second receiver could not start %s (max %.0f°) - too low to pull the main radio off L-band",
+                            job["name"], el)
+                self.radio._emit("event", {"level": "warn", "text":
+                    f"Dipole couldn't record ({job['name']}, a low {el:.0f}° pass) - its tuner may be frozen "
+                    f"(unplug its USB for 10 s). Left the RSP2 on L-band."})
+            else:
+                self.sats.done.discard(key)             # worth it, or main radio is free: it takes this pass
+                log.warning("second receiver could not start %s (max %.0f°) - the main radio will take it", job["name"], el)
+                self.radio._emit("event", {"level": "warn", "text":
+                    f"Dipole couldn't record ({job['name']}) - its tuner may be frozen (unplug its USB for 10 s). "
+                    f"The RSP2 is taking this {el:.0f}° pass."})
 
     def _main_on_lband(self):
         """True while the main radio is above 1 GHz (an L-band job, on an L-band aerial)."""
