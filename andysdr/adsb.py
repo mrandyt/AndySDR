@@ -232,6 +232,9 @@ def id13_to_modea(f):
     return a
 
 
+SQUAWK_CONFIRM_S = 30.0          # a squawk from an unchecked reply must repeat within this time to count
+
+
 def squawk_from_id13(f):
     return "%04x" % id13_to_modea(f & 0x1FFF)
 
@@ -380,7 +383,7 @@ def country_of(icao):
 
 # --------------------------------------------------------------------------- aircraft tracker
 class Aircraft:
-    __slots__ = ("icao", "flight", "cat", "squawk", "alt", "gs", "trk", "vr", "lat", "lon", "ground", "emerg",
+    __slots__ = ("icao", "flight", "cat", "squawk", "sq_try", "alt", "gs", "trk", "vr", "lat", "lon", "ground", "emerg",
                  "msgs", "first", "seen", "seen_pos", "rssi", "even", "odd", "trail", "dist", "brg", "last_log",
                  "max_alt", "max_gs", "min_dist")
 
@@ -517,8 +520,16 @@ class Tracker:
                         if fl:
                             a.flight, kind = fl, "ident"
                 elif df in (5, 21):
-                    a.squawk = squawk_from_id13(((data[2] << 8) | data[3]) & 0x1FFF)
-                    kind = "squawk"
+                    # These replies carry no error check of their own (the checksum is mixed with the address), so a
+                    # burst of noise that happens to land on a known aircraft is accepted. One such frame raised a
+                    # false 7500 hijack alert on 9 Dec 2026. A squawk now has to be heard twice, the same, within
+                    # 30 s before it is believed - a real transponder repeats it many times a minute.
+                    sq = squawk_from_id13(((data[2] << 8) | data[3]) & 0x1FFF)
+                    last = getattr(a, "sq_try", None)
+                    a.sq_try = (sq, now)
+                    if sq == a.squawk or (last and last[0] == sq and now - last[1] <= SQUAWK_CONFIRM_S):
+                        a.squawk = sq
+                        kind = "squawk"
             except Exception:                                 # a bad frame must never stop the decoder
                 log.exception("decode")
                 return
