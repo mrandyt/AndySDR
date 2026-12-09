@@ -78,7 +78,13 @@ let spec = null;      // last spectrum frame
 let SCH = null;       // scheduler status
 
 /* ======================================================= connection */
+let wsLastMsg = performance.now();                    // when the last message arrived, to spot a dead ("zombie") socket
+function reconnectNow() {                              // drop a dead socket and open a fresh one straight away
+  try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) { /* already gone */ }
+  ws = null; setConn(false); connect();
+}
 function connect() {
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;   // already connecting or open: never open a second
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.binaryType = "arraybuffer";
@@ -91,6 +97,7 @@ function connect() {
   };
   ws.onclose = () => { setConn(false); setTimeout(connect, 2000); };
   ws.onmessage = (ev) => {
+    wsLastMsg = performance.now();
     if (typeof ev.data === "string") { onJSON(JSON.parse(ev.data)); return; }
     const dv = new DataView(ev.data);
     const t = dv.getUint8(0);
@@ -1043,6 +1050,23 @@ function wfDrain(fromTimer) {
   });
 }
 setInterval(() => { if (performance.now() - wfDrainT > 120) wfDrain(true); }, 120);
+// Phones suspend the page when you switch apps or the screen sleeps. The draw loop's pending frame can be dropped and
+// the websocket can be left looking open but dead, so the waterfall and signal meter sat frozen until a reload.
+// Coming back into view restarts the draw loop and checks the link; a watchdog catches a link that dies in view.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  wfLastT = 0; wfBudget = 0;                                    // no catch-up burst after the pause
+  if (scopeLoop) cancelAnimationFrame(scopeLoop);
+  scopeLoop = requestAnimationFrame(scopeTick);                 // the old frame may have been dropped while hidden
+  if (!ws || ws.readyState > 1) { reconnectNow(); return; }     // closed while away: reconnect now, not on a throttled timer
+  const seen = wsLastMsg = performance.now();
+  try { send({ cmd: "receivers" }); } catch (e) { /* not connected */ }   // a live link answers at once
+  setTimeout(() => { if (!document.hidden && $("loginModal").hidden && wsLastMsg === seen) reconnectNow(); }, 3000);   // no answer: it was dead
+});
+setInterval(() => {
+  if (document.hidden || !$("loginModal").hidden) return;       // a hidden page is expected to be quiet; so is one waiting for the password
+  if (ws && ws.readyState === 1 && performance.now() - wsLastMsg > 8000) reconnectNow();   // open but silent 8 s (the 3 s receivers poll always gets an answer)
+}, 2000);
 if ($("wfSmooth")) {
   $("wfSmooth").checked = WF_SMOOTH;
   $("wfSmooth").onchange = () => { WF_SMOOTH = $("wfSmooth").checked; wfOut.length = 0; wfPrev = null; try { localStorage.setItem("andysdr.wfsmooth", WF_SMOOTH ? "1" : "0"); } catch (e) { /* private */ } };
