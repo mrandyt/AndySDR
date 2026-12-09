@@ -396,9 +396,13 @@ class DecoderManager:
         self.stdc_history = (getattr(self, "stdc_history", []) + [m])[-200:]
         head = " · ".join(x for x in (m.get("priority"), m.get("service"), m.get("area")) if x) or m.get("kind", "STD-C")
         self.log(f"STD-C {head}: {m['text'][:120]}".replace("\n", " "))
-        self.emit("stdc", {"who": m.get("les") or "Inmarsat-C", "to": head, "text": m["text"],
-                           "freq": int(self.freq_fn() if self.freq_fn else 0), "sat": m.get("sat") or "",
-                           "net": m.get("net") or "other", "service": m.get("service") or ""})
+        rec = {"who": m.get("les") or "Inmarsat-C", "to": head, "text": m["text"], "t": time.time(),
+               "freq": int(self.freq_fn() if self.freq_fn else 0), "sat": m.get("sat") or "",
+               "net": m.get("net") or "other", "service": m.get("service") or ""}
+        # kept so a screen that connects later (a phone, another PC, a reloaded page) shows the same list as the
+        # one that was open all along - until now each screen only had what arrived while it was connected
+        self.stdc_recent = (getattr(self, "stdc_recent", []) + [rec])[-1000:]
+        self.emit("stdc", rec)
 
     def _aero_status(self, st):
         self.aero_status = st

@@ -342,6 +342,7 @@ function onHello(h) {
   $("adsbExport").href = `/api/adsb.csv?token=${encodeURIComponent(token)}`;
   if (h.adsb) adsbHello(h.adsb);
   FT8.msgs = h.ft8 || []; renderFt8();
+  if (Array.isArray(h.stdc)) { STDC.length = 0; for (const m of h.stdc) STDC.unshift(m); STDC.length = Math.min(STDC.length, STDC_MAX); stdcRender(); }   // the same L-band list on every screen
   if (h.morse) { MORSE_TXT = h.morse.text || ""; renderMorse(); if (h.morse.status) morseStatus(h.morse.status); (h.morse.stations || []).forEach((st) => { MORSE_ST[st.call] = st; }); renderMorseStations(); }
   const st = h.settings || {};
   ISMW.pins = st.ism_pins || {};

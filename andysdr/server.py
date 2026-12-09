@@ -609,6 +609,7 @@ class Server:
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "ft8": r.decoders.ft8_history[-300:],
+            "stdc": list(getattr(r.decoders, "stdc_recent", [])),
             "morse": {"text": r.decoders.morse_text[-2000:], "status": r.decoders.morse_status,
                       "stations": r.decoders.cwlog.view() if getattr(r.decoders, "cwlog", None) else []},
             "bandwidths": {k: [[hz, lab] for hz, lab in v] for k, v in BANDWIDTHS.items()},
