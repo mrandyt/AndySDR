@@ -2254,6 +2254,57 @@ $("aeroFreqs").addEventListener("click", (e) => {
 $("aeroStart").onclick = () => ( S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
 $("aeroMode").onchange = () => { if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }); };
 $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
+
+// ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
+// dB-above-noise (searching), keeps 3 minutes, and marks the best since reset so you can peak the aerial by eye. =====
+const SNR_PEAK = { buf: [], max: null, maxT: 0, span: 180000 };
+function snrPeakSample() {
+  const box = $("snrPeakBox"); if (!box) return;
+  const st = (DL.status && DL.status.aero) || {}, on = S.decoder === "aero" && st.running;
+  box.hidden = !on;
+  if (!on) return;
+  let v = null;
+  if (st.state === "locked" && st.snr != null) v = st.snr;
+  else if (st.off_snr != null) v = st.off_snr;          // carrier found but not locked: still a usable aiming number
+  const now = performance.now();
+  if (v != null && isFinite(v)) {
+    SNR_PEAK.buf.push({ t: now, v });
+    while (SNR_PEAK.buf.length && now - SNR_PEAK.buf[0].t > SNR_PEAK.span) SNR_PEAK.buf.shift();
+    if (SNR_PEAK.max == null || v > SNR_PEAK.max) { SNR_PEAK.max = v; SNR_PEAK.maxT = now; }
+    const nn = $("snrPeakNow"), mx = $("snrPeakMax");
+    if (nn) nn.textContent = v.toFixed(1);
+    if (mx) mx.textContent = SNR_PEAK.max.toFixed(1);
+  }
+  snrPeakDraw();
+}
+function snrPeakDraw() {
+  const c = $("snrPeakGraph"); if (!c || c.offsetParent === null) return;
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== Math.round(W * dpr)) c.width = Math.round(W * dpr);
+  if (c.height !== Math.round(H * dpr)) c.height = Math.round(H * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const b = SNR_PEAK.buf, now = performance.now();
+  const peak = SNR_PEAK.max == null ? 20 : SNR_PEAK.max;
+  const hi = Math.max(20, Math.ceil((peak + 3) / 5) * 5), lo = 0;
+  const x = (t) => W - ((now - t) / SNR_PEAK.span) * W;
+  const y = (v) => H - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * H;
+  const css = getComputedStyle(document.body);
+  const accent = (css.getPropertyValue("--neon") || css.getPropertyValue("--accent") || "#5aa9ff").trim();
+  g.strokeStyle = "rgba(255,255,255,.08)"; g.lineWidth = 1; g.font = "10px Consolas, monospace"; g.fillStyle = "rgba(255,255,255,.35)";
+  for (let db = lo; db <= hi; db += 5) { const yy = y(db); g.beginPath(); g.moveTo(0, yy); g.lineTo(W, yy); g.stroke(); g.fillText(db + "", 2, yy - 2); }
+  if (SNR_PEAK.max != null) {                           // dashed "best so far" line
+    g.strokeStyle = "rgba(120,220,160,.7)"; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(0, y(SNR_PEAK.max)); g.lineTo(W, y(SNR_PEAK.max)); g.stroke(); g.setLineDash([]);
+  }
+  if (b.length > 1) {
+    g.strokeStyle = accent; g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i < b.length; i++) { const px = x(b[i].t), py = y(b[i].v); i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke();
+    const last = b[b.length - 1]; g.fillStyle = accent; g.beginPath(); g.arc(x(last.t), y(last.v), 3, 0, 7); g.fill();
+  }
+}
+if ($("snrPeakReset")) $("snrPeakReset").onclick = () => { SNR_PEAK.buf = []; SNR_PEAK.max = null; const mx = $("snrPeakMax"); if (mx) mx.textContent = "–"; snrPeakDraw(); };
+setInterval(snrPeakSample, 250);
+
 function renderAero() {
   const st = DL.status.aero || {}, on = S.decoder === "aero" && st.running, led = $("aeroLed"), el = $("aeroStat");
   $("aeroStart").textContent = S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO";

@@ -600,6 +600,13 @@
       <label class="small muted" title="What Scan L-band sweeps. Inmarsat: 1525-1559 MHz, about 15 seconds. Whole L-band: 1525-1660 MHz, about a minute - also shows satnav and Iridium carriers (shown only, never decoded).">Scan range <select id="lbandRange"><option value="inmarsat">Inmarsat 1525–1559 MHz</option><option value="full">Whole L-band 1525–1660 MHz</option><option value="quick">Quick 1537–1546 MHz</option></select></label>
       <button class="btn" id="aeroCentre" title="Moves the tuning onto the carrier AndySDR measured, to within a few Hz. Use it after clicking close to a narrow carrier on the waterfall.">⌖ Centre on carrier</button>
       <span class="led" id="aeroLed"></span> <span class="lockbadge" id="aeroLock" hidden>NOT LOCKED</span><span class="small" id="aeroStat"></span>
+      <div id="snrPeakBox" hidden>
+        <div class="snrpeak-head"><b>Signal meter</b> <span class="muted small">for aiming the aerial — nudge it and watch the line</span>
+          <span class="snrpeak-now"><span id="snrPeakNow">–</span> dB</span>
+          <span class="muted small">now · best <span id="snrPeakMax">–</span> dB</span>
+          <button class="btn sm" id="snrPeakReset" title="Start the graph and the best-so-far again">Reset</button></div>
+        <canvas id="snrPeakGraph" height="90" title="SNR over the last 3 minutes. Higher is better. The dashed line is the best since reset."></canvas>
+      </div>
       <div id="lbandScanBox" class="small" style="margin-top:6px"></div>
       <div id="lbandLogBox" class="small" style="margin-top:8px" data-help="lbandlog"></div>
       <div id="stdcBox"><h4 style="margin:8px 0 4px">L-band messages – ships' safety (Inmarsat-C EGC) <span class="muted small" id="stdcCount"></span></h4>

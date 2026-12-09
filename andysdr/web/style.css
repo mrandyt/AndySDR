@@ -1999,3 +1999,11 @@ body[data-btn="neon"] .btn.chbtn .chl { color: inherit; opacity: .75; }
 body[data-btn="neon"] .btn.running { border-color: #3ddc84 !important; color: #b8ffd6 !important; background: rgba(61,220,132,.10) !important; box-shadow: 0 0 12px rgba(61,220,132,.55) !important; }
 body[data-btn="neon"] .btn.danger:hover { border-color: #ff6b6b; color: #ff9a9a; box-shadow: 0 0 8px rgba(255,107,107,.4); }
 body[data-btn="neon"] .btn:focus-visible, body[data-btn="neon"] .key:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+
+/* ===== Signal meter: live SNR graph for aiming the L-band aerial ===== */
+#snrPeakBox { margin: 8px 0 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.snrpeak-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.snrpeak-now { margin-left: auto; font-size: 20px; font-weight: 700; color: var(--accent); font-family: Consolas, "Cascadia Mono", monospace; }
+#snrPeakNow { font-size: 20px; }
+#snrPeakGraph { width: 100%; height: 90px; display: block; border-radius: 6px; background: rgba(0,0,0,.25); }
+body[data-btn="neon"] .snrpeak-now { color: var(--neon); }
