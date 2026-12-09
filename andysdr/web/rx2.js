@@ -236,10 +236,11 @@ function rx2ToneSet(snr) {
 }
 
 function rx2Meter() {
-  const lv = RX2.live; if (!rx2Visible()) return;
+  const lv = RX2.live;
   const snr = lv && lv.on ? lv.snr : null;
   if (snr != null && (RX2.best == null || snr > RX2.best)) RX2.best = snr;
-  rx2ToneSet(snr);
+  rx2ToneSet(snr);                                   // before the visibility check: the tone was silent on every page
+  if (!rx2Visible()) return;                          // but the Satellites one, e.g. while watching the meter on Radio (9 Dec)
   const fill = rx2$("rx2Fill"), txt = rx2$("rx2SnrTxt");
   const pct = snr == null ? 0 : Math.max(0, Math.min(100, snr / 15 * 100));
   fill.style.width = pct + "%";
@@ -375,6 +376,7 @@ function rx2OnLive(d) {
   RX2.live = d;
   if (!d.on && was) { RX2.lo = null; const c = rx2$("rx2Wf"); if (c) c.getContext("2d").clearRect(0, 0, c.width, c.height); }
   if (d.on && !was) { RX2.ctlKey = ""; }
+  if (!rx2Visible()) rx2ToneSet(d.on ? d.snr : null);  // the aiming tone keeps playing on other pages
   if (rx2Visible()) { if (d.on !== was) rx2Render(); else { rx2Meter(); const st = rx2State(); rx2$("rx2Title").textContent = st.title; rx2$("rx2Sub").textContent = st.sub; rx2$("rx2LiveNote").textContent = d.on ? `${fmtMHz(d.freq, 4)} MHz · gain ${d.gain != null ? Number(d.gain).toFixed(1) : "–"} dB` : ""; } }
   rxStripRender();
   rx2PanelShow();
