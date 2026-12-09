@@ -2308,6 +2308,9 @@ function snrPeakSample() {
   let v = null;
   if (aero && st.state === "locked" && st.snr != null) v = st.snr;        // the decoder's own figure is best when locked
   else if (aero && st.off_snr != null) v = st.off_snr;
+  else if (window.RXID === "meteor" && typeof RX2 !== "undefined" && RX2.live && RX2.live.on && RX2.live.snr != null) v = RX2.live.snr;
+  //   ^ the dipole on a satellite pass: its own figure measures the whole wide signal (Meteor is 120 kHz across), which
+  //     the narrow peak search below cannot - so the graph can be used to turn the aerial during a pass
   else v = snrFromSpectrum();                            // any other band/receiver: measure it off the spectrum
   const now = performance.now();
   if (v != null && isFinite(v)) {
