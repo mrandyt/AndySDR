@@ -38,6 +38,10 @@ def write_png(path, img):
     os.replace(tmp, path)
 
 
+PHASING_WAIT = 40          # lines (20 s at 120 lpm) to wait for phasing after a start tone before giving up
+PHASING_RUN = 10           # this many phasing lines in a row start a chart even when no start tone was heard
+
+
 class WefaxDecoder:
     name = "WEFAX"
 
@@ -68,6 +72,7 @@ class WefaxDecoder:
         self.lines = []
         self.state = "free"           # free | phasing | image
         self.phasing_lines = []
+        self._ph_wait = 0
         self.started = time.strftime("%Y%m%d_%H%M%S")
         self.path = None
         self._last_save = 0
@@ -145,22 +150,49 @@ class WefaxDecoder:
         cs = np.concatenate(([0], np.cumsum(line)))
         row = (cs[idx[1:]] - cs[idx[:-1]]) / np.maximum(1, idx[1:] - idx[:-1])
         if self.state == "phasing":
-            # phasing lines are one level all the way across except a short pulse (~5 % of the line) at the line
-            # start; stations differ in which way round (black with a white pulse or white with a black one)
-            off = np.abs(row - np.median(row)) >= 0.3
-            run, best = 0, 0
-            for v in np.concatenate([off, off[:len(off) // 10]]):    # longest stretch, allowing a wrap at the end
-                run = run + 1 if v else 0
-                best = max(best, run)
-            if 0.025 * self.width <= best <= 0.09 * self.width and off.mean() < 0.12 and len(self.phasing_lines) < 70:
+            if self._is_phasing(row) and len(self.phasing_lines) < 70:
                 self.phasing_lines.append(row)
+                return
+            # A line of start tone that was not recognised as one used to end the phasing here, before the phasing
+            # lines had even begun - so nothing was lined up and the chart came out shifted sideways (Northwood,
+            # 9 Dec 2026). Until phasing lines have been seen, such lines are skipped for up to 20 seconds.
+            if not self.phasing_lines and self._ph_wait < PHASING_WAIT:
+                self._ph_wait += 1
                 return
             self._align()
             self.state = "image"
+        elif self.state == "free":
+            # The start tone is easy to miss (a capture that begins during it, a weak signal), and then the phasing
+            # lines were drawn as picture and the chart came out shifted sideways (Northwood, 9 Dec 2026). A run of
+            # phasing lines is unmistakable on its own, so line the chart up from those even with no start tone.
+            if self._is_phasing(row) and len(self.phasing_lines) < 70:
+                self.phasing_lines.append(row)
+                return
+            if len(self.phasing_lines) >= PHASING_RUN:
+                ph = self.phasing_lines
+                self.save()                               # whatever came before is its own picture
+                self.reset()
+                self.phasing_lines = ph
+                self.on_event("wefax", "Phasing lines heard (no start tone) – new chart")
+                self._align()
+                self.state = "image"
+            else:
+                self.lines.extend(np.roll(r, -self.offset) for r in self.phasing_lines)   # look-alikes: ordinary picture
+                self.phasing_lines = []
         row = np.roll(row, -self.offset)
         self.lines.append(row)
         if len(self.lines) - self._last_save >= 20:
             self.save()
+
+    def _is_phasing(self, row):
+        """A phasing line: one level all the way across except a short pulse (~5 % of the line) at the line start.
+        Stations differ in which way round (black with a white pulse or white with a black one)."""
+        off = np.abs(row - np.median(row)) >= 0.3
+        run, best = 0, 0
+        for v in np.concatenate([off, off[:len(off) // 10]]):    # longest stretch, allowing a wrap at the end
+            run = run + 1 if v else 0
+            best = max(best, run)
+        return bool(0.025 * self.width <= best <= 0.09 * self.width and off.mean() < 0.12)
 
     def _align(self):
         if not self.phasing_lines:
@@ -173,7 +205,12 @@ class WefaxDecoder:
         ext = np.concatenate([m[-k:], m, m[:k]])              # the pulse can straddle the line end
         sm = np.convolve(ext, np.ones(k) / k, mode="same")[k:-k]
         dev = np.abs(sm - np.median(m))                       # white-on-black or black-on-white
-        centre = int(np.argmax(dev))
+        peak = int(np.argmax(dev))
+        # the middle of the pulse, not the first point of its flat top (that put a clean pulse 1.3 % early)
+        r = np.roll(dev, self.width // 2 - peak)
+        on = np.flatnonzero(r >= 0.5 * r.max())
+        on = on[np.abs(on - self.width // 2) <= 0.1 * self.width]
+        centre = int(round(on.mean() + peak - self.width // 2)) % self.width if len(on) else peak
         self.offset = int((centre - 0.025 * self.width) % self.width)   # the pulse (5 % of a line) opens the line
         self.on_event("wefax", f"Aligned picture from {len(self.phasing_lines)} phasing lines "
                                f"({'white' if sm[centre] > np.median(m) else 'black'} pulse, offset {self.offset}px)")
