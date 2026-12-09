@@ -483,6 +483,14 @@ class AeroRunner:
                 if m:
                     self.messages += 1
                     self.on_stdc(m)
+                elif isinstance(js, dict):
+                    # packets with no message text (signalling, bulletin board, station lists...) are not shown yet.
+                    # Count them by kind and write the first of each kind to the log, so a "Network info" panel
+                    # can be built from what the satellite really sends.
+                    name = str(js.get("pkt_name") or js.get("pkt_id") or "unnamed")[:60]
+                    self.kinds[name] = self.kinds.get(name, 0) + 1
+                    if self.kinds[name] == 1:
+                        log.info("STD-C packet kind seen: %s  %s", name, json.dumps(js, default=str)[:900])
                 try:
                     os.remove(path)
                 except OSError:
