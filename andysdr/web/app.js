@@ -5683,13 +5683,17 @@ $("stdcList").addEventListener("toggle", (e) => {
 }, true);
 $("stdcClear").onclick = () => { if (!STDC.length || confirm("Clear the L-band messages on screen? (They stay in HISTORY.)")) { STDC.length = 0; stdcRender(); } };
 $("stdcExport").onclick = () => {
+  // an Excel sheet made on the radio PC: wide wrapped message column, frozen heading row with filter buttons,
+  // PAN PAN / MAYDAY rows in red (a CSV opened in Excel was a column of single words - 10 Dec 2026)
   if (!STDC.length) { toast("No L-band messages to export yet"); return; }
-  const q = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
   const out = STDC_FILTER === "all" ? STDC : STDC.filter((m) => stdcNet(m) === STDC_FILTER);
   if (!out.length) { toast("No messages match the current filter"); return; }
-  const netName = (m) => stdcNet(m) === "safety" ? "SafetyNET" : stdcNet(m) === "fleet" ? "FleetNET" : "Other";
-  const rows = [["Time", "Frequency MHz", "Channel", "Satellite", "Network", "Service", "From", "Message"]].concat(out.slice().reverse().map((m) => [new Date(m.t * 1000).toISOString(), m.freq ? (m.freq / 1e6).toFixed(4) : "", stdcChanName(m.freq || 0), m.sat || "", netName(m), m.service || "", m.to, m.who, m.text]));
-  saveFile(`andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.csv`, "\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n"));
+  const name = `andysdr_lband_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}.xlsx`;
+  const url = `/api/stdc.xlsx?net=${encodeURIComponent(STDC_FILTER)}&token=${encodeURIComponent(token)}`;
+  if (isLocal) { send({ cmd: "save_as", url, name }); return; }
+  const a = document.createElement("a"); a.href = url; a.download = name;
+  a.style.display = "none"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 5000);
+  toast(`Saved ${name} – look in this device's Downloads`);
 };
 
 // ---- 406 MHz beacons that sent a position: a small map (one 3x3 block of map tiles round the newest one)

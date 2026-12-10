@@ -72,6 +72,37 @@ def tailscale_addresses():
     return [i for i in lan_addresses() if is_tailscale(i)]
 
 
+
+_URG = re.compile(r"\bdistress\b|\bmayday\b", re.I)
+_PAN = re.compile(r"\burgency\b|\bpan[\s-]*pan\b", re.I)
+
+
+def stdc_alert(m):
+    """MAYDAY (distress) / PAN PAN (urgency) / "" for one STD-C message - the same rule the screen uses for red."""
+    t = f"{m.get('to') or ''} {m.get('text') or ''}"
+    return "MAYDAY" if _URG.search(t) else "PAN PAN" if _PAN.search(t) else ""
+
+
+def stdc_xlsx(msgs, net="all"):
+    """The L-band message list as an .xlsx: one row a message, oldest first, the message wrapped in a wide column,
+    PAN PAN and MAYDAY rows in red, a frozen heading row with filter buttons."""
+    from . import xlsx
+    if net in ("safety", "fleet", "other"):
+        msgs = [m for m in msgs if (m.get("net") if m.get("net") in ("safety", "fleet") else "other") == net]
+    names = {"safety": "SafetyNET", "fleet": "FleetNET"}
+    rows = []
+    for m in sorted(msgs, key=lambda m: m.get("t") or 0):
+        lt = time.localtime(m.get("t") or 0)
+        text = re.sub(r"\r\n?", "\n", str(m.get("text") or "")).strip()
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        rows.append([time.strftime("%d/%m/%Y", lt), time.strftime("%H:%M:%S", lt), stdc_alert(m),
+                     names.get(m.get("net"), "Other"), m.get("to") or "",
+                     round((m.get("freq") or 0) / 1e6, 4) or None, m.get("sat") or "", m.get("who") or "", text])
+    return xlsx.build(["Date", "Time", "Alert", "Network", "Priority · service · area", "Frequency MHz", "Satellite",
+                       "Land earth station", "Message"], rows,
+                      widths=[11, 9, 10, 11, 40, 13, 16, 30, 110], wrap={4, 7, 8},
+                      row_style=lambda r: "urgent" if r[2] else "", sheet="L-band messages")
+
 class Client:
     def __init__(self, reader, writer, peer):
         self.reader, self.writer, self.peer = reader, writer, peer
@@ -381,6 +412,12 @@ class Server:
                 with open(p, "rb") as f:
                     data = f.read()
                 await self._send(writer, 200, data, "audio/wav", extra={"Cache-Control": "no-store"})
+            return
+        if path == "/api/stdc.xlsx":                  # L-band ship messages as a readable Excel sheet
+            net = (query.get("net") or ["all"])[0]
+            data = stdc_xlsx(list(getattr(self.radio.decoders, "stdc_recent", [])), net)
+            await self._send(writer, 200, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             extra={"Content-Disposition": f'attachment; filename="andysdr_lband_{time.strftime("%Y%m%d_%H%M")}.xlsx"'})
             return
         if path == "/api/messages.csv":               # Message history search, as a spreadsheet
             rows = self.radio.msgdb.search((query.get("q") or [""])[0], (query.get("kind") or [""])[0],
