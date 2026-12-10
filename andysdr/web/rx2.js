@@ -84,7 +84,7 @@ function rxStripRender() {
   const dev2 = r && (r.using || (r.devices && r.devices[0] && r.devices[0].label)) || "";
   el.innerHTML = `<div class="rxs-chip on"><i class="rxs-dot ok"></i><div><small>RECEIVER 1</small><b>${esc(S.device || "–")}</b><span>${esc(main)}</span></div>
     ${rx1Lock()}
-    <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (loop), B (L-band patch, bias-T), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
+    <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (HF loop), B (discone - keep bias-T off), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
     <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>
     ${rx3Chip()}
     ${rx4Chip()}`;

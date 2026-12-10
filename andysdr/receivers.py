@@ -21,10 +21,10 @@ log = logging.getLogger("andysdr.receivers")
 
 # Fixed default roles (Andy's setup).  Each can be changed in Settings.
 ROLES = {
-    "lband":   {"name": "L-band",  "antenna": "RSP2 Port B patch (bias-T)", "use": "Inmarsat STD-C / AERO"},
+    "lband":   {"name": "RSP2",    "antenna": "HF loop (A) + discone (B, no bias-T)", "use": "Shortwave / WEFAX, ADS-B, scanning"},
     "meteor":  {"name": "137 MHz", "antenna": "V-dipole",                    "use": "Meteor weather pictures"},
-    "discone": {"name": "Discone", "antenna": "Discone",                     "use": "Scanning and digital modes"},
-    "stdc":    {"name": "STD-C",   "antenna": "L-band patch (own dongle)",   "use": "Inmarsat STD-C ship messages"},
+    "discone": {"name": "Spare",   "antenna": "(none fitted)",               "use": "Sondes, 406 MHz beacons, meteor pings"},
+    "stdc":    {"name": "L-band",  "antenna": "L-band patch via injector",   "use": "Inmarsat STD-C ship messages"},
 }
 ORDER = ("lband", "meteor", "discone", "stdc")
 

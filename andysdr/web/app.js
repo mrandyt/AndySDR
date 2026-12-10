@@ -161,7 +161,7 @@ function viewDecoder(id) {                            // the decoder running on 
   const r = (window.RXS || []).find((x) => x.id === id);
   return r ? (r.decoder || "") : "";
 }
-const RX_NAMES = { lband: "RSP2 \u00b7 L-band", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 scan / digital", stdc: "Dongle \u00b7 STD-C" };
+const RX_NAMES = { lband: "RSP2 \u00b7 HF loop + discone", meteor: "Dipole \u00b7 137 MHz", discone: "Spare dongle \u00b7 scan", stdc: "Dongle \u00b7 L-band STD-C" };
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
 function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
@@ -3009,9 +3009,10 @@ function renderDevices(list) {
 }
 function topRxName(d) {
   if (d.kind === "sim") return "Simulator";
-  if (d.kind === "sdrplay" || /sdrplay|rsp/i.test(d.label)) return "RSP2 \u00b7 L-band";
-  if (d.key === "rtlpos:0" || /00000001/.test(d.label)) return "Dipole \u00b7 137 MHz";
-  if (d.key === "rtlpos:1" || /discone|21509821/i.test(d.label)) return "Discone \u00b7 scan / digital";
+  if (d.kind === "sdrplay" || /sdrplay|rsp/i.test(d.label)) return "RSP2 \u00b7 HF loop + discone";
+  if (/DIPOLE/i.test(d.label)) return "Dipole \u00b7 137 MHz";              // by the dongle's own name, not the USB socket
+  if (/SPARE/i.test(d.label)) return "Dongle \u00b7 L-band STD-C";
+  if (/discone|21509821/i.test(d.label)) return "Spare dongle \u00b7 scan";
   return d.label;
 }
 function renderTopRx() {
