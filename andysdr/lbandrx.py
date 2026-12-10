@@ -125,7 +125,10 @@ class LbandRx:
             rx = getattr(self.radio, name, None)
             if rx is not None:
                 try:
-                    t.add(rx.cfg()[attr])
+                    c = rx.cfg()
+                    if name == "rx3" and not c.get("enabled", True):
+                        continue                             # a switched-off discone receiver doesn't hold its dongle
+                    t.add(c[attr])
                 except Exception:                        # noqa: BLE001
                     pass
         return {x for x in t if x}
