@@ -25,6 +25,17 @@ from .server import Server, lan_addresses
 _fault_file = None
 
 
+
+def _start_webview(webview):
+    """Start the window with a PERMANENT browser profile.  pywebview's default is private mode, which throws away
+    everything the screen remembers (waterfall size, signal meter, filters...) each time AndySDR closes - Andy's
+    waterfall size kept resetting (10 Dec 2026)."""
+    from .config import data_dir
+    try:
+        webview.start(private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
+    except TypeError:                                    # very old pywebview without these options
+        webview.start()
+
 def setup_logging():
     logfile = os.path.join(data_dir(), "logs", "andysdr.log")
     try:
@@ -165,7 +176,7 @@ def run_client(addr, settings, log, browser=False):
             import webview
             webview.create_window(f"{APP_NAME} - {addr}", url, width=1360, height=900,
                                   min_size=(1000, 700), background_color="#101215")
-            webview.start()
+            _start_webview(webview)
             return
         except Exception as e:
             log.warning("Embedded window unavailable (%s) - using browser", e)
@@ -281,7 +292,7 @@ def main():
                     got = got[0] if got else None
                 return got or None
             server.on_save_as = _save_as
-            webview.start()
+            _start_webview(webview)
             quit_all()
             return
         except Exception as e:
