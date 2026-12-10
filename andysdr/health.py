@@ -22,6 +22,7 @@ import time
 NOISE_JUMP_DB = 10.0          # this much above the receiver's normal pass noise is worth a look
 NOISE_DROP_DB = 15.0          # this much below it: the receiver hears only itself - the aerial is not connected
 NOISE_HISTORY = 12            # passes remembered per receiver and gain
+NOISE_NEW_NORMAL = 3            # this many agreeing 'odd' passes in a row become the new normal
 NOISE_MIN_HISTORY = 3         # need this many earlier passes before judging
 OVERLOAD_WINDOW_S = 600
 OVERLOAD_LIMIT = 100          # overload events in OVERLOAD_WINDOW_S
@@ -86,6 +87,19 @@ class StationHealth:
             if ok:
                 h.append(round(float(noise_db), 1))      # a faulty reading is kept out of what counts as normal
                 del h[:-NOISE_HISTORY]
+                self.hist.pop(key + "|odd", None)
+            else:
+                # a lasting change (a new LNA, filter or aerial) is not a fault: once NOISE_NEW_NORMAL passes in a row
+                # agree with each other, they become the new normal.  Without this the dipole warned "noise up 33 dB"
+                # after every pass from 9 Dec 2026 on, because no reading was ever let into its history.
+                odd = self.hist.setdefault(key + "|odd", [])
+                if odd and abs(statistics.median(odd) - noise_db) > NOISE_JUMP_DB / 2:
+                    odd.clear()
+                odd.append(round(float(noise_db), 1))
+                if len(odd) >= NOISE_NEW_NORMAL:
+                    self.hist[key] = list(odd)
+                    self.hist.pop(key + "|odd", None)
+                    jump = None                          # settled: no warning for this pass
             self.status[rx] = {"noise": round(float(noise_db), 1), "normal": None if normal is None else round(normal, 1),
                                "gain": round(float(gain), 1), "t": int(self.clock()), "ok": ok}
             self._save()
