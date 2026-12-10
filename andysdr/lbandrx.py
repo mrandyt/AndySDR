@@ -18,6 +18,8 @@ import os
 import threading
 import time
 
+LEVEL_LOG_S = 300             # L-band level log: one line every 5 minutes
+
 import numpy as np
 
 from . import aero as aero_mod
@@ -312,6 +314,9 @@ class LbandRx:
         r = self.runner
         if r is None:
             return
+        if now - getattr(self, "_level_t", 0) >= LEVEL_LOG_S:
+            self._level_t = now
+            self._log_level(r)
         locked = bool((r.stats or {}).get("lock"))
         m = r.measurement()
         snr = m[1] if m and len(m) > 1 else None
@@ -336,6 +341,27 @@ class LbandRx:
                      now - self._unlocked_since, snr)
             self._stop_decoder()
             self._start_decoder()
+
+    def _log_level(self, r):
+        """One line every LEVEL_LOG_S to logs/lband_levels_YYYY-MM.csv, so the L-band signal can be followed over days
+        and weather (Andy asked to keep track of the L-band dB, 10 Dec 2026)."""
+        try:
+            from .config import data_dir
+            st = r.stats or {}
+            m = r.measurement()
+            path = os.path.join(data_dir(), "logs", time.strftime("lband_levels_%Y-%m.csv"))
+            new = not os.path.exists(path)
+            with open(path, "a", encoding="utf-8") as fh:
+                if new:
+                    fh.write("time,freq_mhz,locked,snr_db,carrier_db,trim_hz,messages\n")
+                snr = st.get("snr")
+                car = m[1] if m and len(m) > 1 else None
+                fh.write("%s,%.4f,%d,%s,%s,%d,%d\n" % (
+                    time.strftime("%Y-%m-%d %H:%M"), (self.cfg()["freq"] + self.trim) / 1e6, 1 if st.get("lock") else 0,
+                    "" if snr is None else "%.1f" % snr, "" if car is None else "%.1f" % car,
+                    round(self.trim), int(st.get("messages", 0) or 0)))
+        except Exception:                                # noqa: BLE001 - logging must never stop the receiver
+            log.exception("rx4: writing the level log")
 
     # ---------------------------------------------------------------- decoder callbacks
     def _status(self, st):
