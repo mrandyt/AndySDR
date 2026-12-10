@@ -210,7 +210,8 @@ function rxGainKnob() {                             // the gain knob's range and
 function renderRxLights() {
   const box = $("tRxLeds"); if (!box) return;
   box.innerHTML = (window.RXS || []).map((r) => {
-    const cls = r.error ? "red blink on" : r.locked === false ? "red on" : r.running ? "on" : "";
+    // red only means something is wrong: the dipole recording a pass shows green even before its decoder locks
+    const cls = r.error ? "red blink on" : (r.locked === false && r.id !== "meteor") ? "red on" : r.running ? "on" : "";
     const tip = `${RX_NAMES[r.id] || r.name}: ${r.error || r.doing || (r.running ? "running" : "idle")}` +
       (r.freq ? ` \u00b7 ${(r.freq / 1e6).toFixed(4)} MHz` : "") + (r.locked === true ? " \u00b7 LOCKED" : r.locked === false ? " \u00b7 not locked" : "");
     return `<span class="rxled${r.id === (window.RXID || "lband") ? " cur" : ""}" data-rx="${r.id}" title="${esc(tip)}"><span class="led ${cls}"></span>${esc((RX_NAMES[r.id] || r.name).split(" ")[0])}</span>`;
