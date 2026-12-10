@@ -5639,6 +5639,42 @@ function stdcChanName(f) {
   try { const c = AERO_CH.find((x) => x[3] && Math.abs(x[0] - f) < 5000); return c ? c[3] : ""; } catch (e) { return ""; }
 }
 function stdcNet(m) { return m.net === "safety" || m.net === "fleet" ? m.net : "other"; }
+// Long lists of positions (the corners of a warning area, a cable route, a survey track) buried the words of a message
+// (10 Dec 2026). A run of position lines is folded into one line you can open; a message that is nothing but positions
+// can be hidden altogether with the "Hide position lists" tick box.
+const STDC_POS_RUN = 4;                                  // this many position lines in a row are folded
+function stdcIsPos(line) {                               // "41 02.470N 010 42.350E", "35-21.08N 023-22.49E", ".29S 051-57.40W"
+  const t = line.trim();
+  if (!t) return false;
+  const digits = (t.match(/\d/g) || []).length;
+  const rest = t.replace(/[\d\s.,:;\/'"°()\-]/g, "").replace(/[NSEW]/gi, "");
+  return digits >= 3 && rest.length <= 2 && /[NSEW]/i.test(t);
+}
+function stdcFiller(line) { return /^\s*([A-Z]{1,2}[.)]?|[-=.]*)\s*$/i.test(line); }   // "B", "C.", blank: inside a run of positions
+function stdcPosOnly(m) {                                // nothing but positions: at most a couple of real words besides them
+  const lines = String(m.text || "").split(/\r?\n/);
+  const pos = lines.filter(stdcIsPos).length;
+  if (pos < STDC_POS_RUN) return false;
+  const words = lines.filter((l) => !stdcIsPos(l)).join(" ").match(/[A-Z]{3,}/gi) || [];
+  return words.length <= 2;
+}
+function stdcTextHtml(text) {
+  const lines = String(text || "").split(/\r?\n/), out = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (stdcIsPos(lines[i])) {
+      let j = i, n = 0;
+      while (j < lines.length && (stdcIsPos(lines[j]) || (stdcFiller(lines[j]) && j + 1 < lines.length && stdcIsPos(lines[j + 1])))) { if (stdcIsPos(lines[j])) n++; j++; }
+      if (n >= STDC_POS_RUN) {
+        out.push(`<details class="stdcpos"><summary>📍 ${n} positions – tap to show</summary>${esc(lines.slice(i, j).join("\n"))}</details>`);
+        i = j; continue;
+      }
+    }
+    out.push(esc(lines[i])); i++;
+  }
+  return out.join("\n");
+}
+let STDC_HIDE_POS = (() => { try { return localStorage.getItem("andysdr.stdcHidePos") !== "0"; } catch (e) { return true; } })();   // on unless you untick it
 function stdcUrgent(m) {                              // PAN PAN (urgency) and MAYDAY (distress) messages are shown in red
   const t = `${m.to || ""} ${m.text || ""}`;
   if (/\bdistress\b|\bmayday\b/i.test(t)) return "MAYDAY";
@@ -5653,9 +5689,11 @@ function stdcBadge(m) {                                 // small coloured label 
 }
 function stdcRender() {
   // apply the filter chip first; the day/frequency/satellite grouping and counts all follow the filtered set
-  const shown = STDC_FILTER === "all" ? STDC : STDC.filter((m) => stdcNet(m) === STDC_FILTER);
+  let shown = STDC_FILTER === "all" ? STDC : STDC.filter((m) => stdcNet(m) === STDC_FILTER);
+  const hidPos = STDC_HIDE_POS ? shown.filter(stdcPosOnly).length : 0;
+  if (hidPos) shown = shown.filter((m) => !stdcPosOnly(m) || stdcUrgent(m));   // never hide a PAN PAN / MAYDAY
   const tag = STDC_FILTER === "all" ? "" : ` (${STDC_FILTER === "safety" ? "SafetyNET" : STDC_FILTER === "fleet" ? "FleetNET" : "Other"} only)`;
-  $("stdcCount").textContent = STDC.length ? `– ${shown.length} on screen${tag} (up to ${STDC_MAX}; all are kept in HISTORY)` : "";
+  $("stdcCount").textContent = STDC.length ? `– ${shown.length} on screen${tag}${hidPos ? ` (${hidPos} position lists hidden)` : ""} (up to ${STDC_MAX}; all are kept in HISTORY)` : "";
   // one section per day, frequency and satellite, newest first: "Tue 8 Dec 2026 · STD-C ship messages · 1537.100 MHz
   // (STD-C ships) · Alphasat 25°E", with that section's messages newest first under it
   const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -5664,13 +5702,21 @@ function stdcRender() {
     const k = `${day(m.t)}|${Math.round((m.freq || 0) / 1000)}|${m.sat || ""}`;
     if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m);
   }
-  const one = (m) => { const u = stdcUrgent(m); return `<div class="stdcmsg${u ? " stdcurgent" : ""}"><div class="stdchead">${u ? `<span class="stdcbadge urgent">${u}</span> ` : ""}${stdcBadge(m)} <b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`; };
+  const one = (m) => { const u = stdcUrgent(m); return `<div class="stdcmsg${u ? " stdcurgent" : ""}"><div class="stdchead">${u ? `<span class="stdcbadge urgent">${u}</span> ` : ""}${stdcBadge(m)} <b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${stdcTextHtml(m.text)}</pre></div>`; };
   $("stdcList").innerHTML = shown.length ? [...groups].map(([k, list]) => {
     const [d, khz, sat] = k.split("|"), f = +khz * 1000, name = stdcChanName(f);
     return `<details class="stdcgrp" data-k="${esc(k)}"${STDC_SHUT.has(k) ? "" : " open"}><summary><b>${esc(d)}</b> · STD-C ship messages · <b>${f ? fmtMHz(f, 3) + " MHz" : "frequency not known"}</b>${name ? " (" + esc(name) + ")" : ""} · ${esc(sat || "Alphasat 25°E")} <span class="muted small">– ${list.length} message${list.length === 1 ? "" : "s"}, last ${new Date(list[0].t * 1000).toLocaleTimeString()}</span></summary>${list.map(one).join("")}</details>`;
   }).join("")
     : STDC.length ? `<div class="muted small">No ${STDC_FILTER === "safety" ? "SafetyNET" : STDC_FILTER === "fleet" ? "FleetNET" : "Other"} messages on screen. Tap All to see every message.</div>`
     : `<div class="muted small">No ship messages yet. They appear here when STD-C is LOCKED on a channel such as 1537.100. Aircraft (AERO) messages appear in the table below.</div>`;
+}
+if ($("stdcHidePos")) {
+  $("stdcHidePos").checked = STDC_HIDE_POS;
+  $("stdcHidePos").addEventListener("change", () => {
+    STDC_HIDE_POS = $("stdcHidePos").checked;
+    try { localStorage.setItem("andysdr.stdcHidePos", STDC_HIDE_POS ? "1" : "0"); } catch (e) { /* private mode */ }
+    stdcRender();
+  });
 }
 document.querySelectorAll(".stdcf").forEach((b) => b.onclick = () => {
   STDC_FILTER = b.dataset.net || "all";

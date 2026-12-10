@@ -1814,6 +1814,10 @@ body.phone .snd-mapbox{height:300px}
 .stdcbadge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .3px; padding: 1px 6px; border-radius: 999px; vertical-align: middle; border: 1px solid transparent; }
 .stdcbadge.safety { background: rgba(46,180,90,.18); color: #37c46a; border-color: rgba(46,180,90,.5); }
 .stdcbadge.fleet  { background: rgba(58,163,255,.18); color: #58b0ff; border-color: rgba(58,163,255,.5); }
+.stdcpos { display: inline; }
+.stdcpos > summary { display: inline; cursor: pointer; color: var(--muted); font-style: italic; list-style: none; }
+.stdcpos > summary::-webkit-details-marker { display: none; }
+.stdcpos[open] > summary { display: block; }
 .stdcbadge.urgent { background: #d6283a; color: #fff; border-color: #ff5a68; }
 .stdcmsg.stdcurgent { border-left: 4px solid #e0283a; background: rgba(224,40,58,.14); padding-left: 8px; }
 .stdcmsg.stdcurgent pre { color: #ffb3ba; }
