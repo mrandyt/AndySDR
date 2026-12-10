@@ -298,7 +298,7 @@ function onJSON(m) {
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); window.rx3RadioStatus && rx3RadioStatus(d); break;
-    case "rx4": window.RX4S = d; renderRx4(d); if (typeof rxStripRender === "function") rxStripRender(); break;
+    case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": renderHist(d); break;
@@ -2382,6 +2382,18 @@ function renderAero() {
   const st = DL.status.aero || {}, on = S.decoder === "aero" && st.running, led = $("aeroLed"), el = $("aeroStat");
   $("aeroStart").textContent = S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO";
   $("aeroCentre").disabled = !on || st.off_hz == null;
+  // Receiver 4 (spare dongle on the L-band patch) runs STD-C on its own: when the main radio is not on AERO, the
+  // light and status follow Receiver 4, so a working dongle doesn't look dead.
+  const r4 = window.RX4S;
+  if (S.decoder !== "aero" && r4 && r4.enabled && r4.running) {
+    const k4 = !!r4.locked;
+    led.className = "led lockled" + (k4 ? " locked on" : " red on");
+    const b4 = $("aeroLock"); if (b4) { b4.hidden = false; b4.textContent = k4 ? "LOCKED" : "NOT LOCKED"; b4.className = "lockbadge" + (k4 ? " ok" : ""); }
+    el.textContent = ` Receiver 4 (dongle) · STD-C ${k4 ? "LOCKED" : (r4.doing || "searching")}` +
+      (r4.snr != null ? ` · SNR ${(+r4.snr).toFixed(1)} dB` : "") + ` · ${r4.messages || 0} message${r4.messages === 1 ? "" : "s"}`;
+    el.style.color = k4 ? "var(--ok)" : "";
+    return;
+  }
   const lk = on && st.state === "locked";
   led.className = "led lockled" + (lk ? " locked on" : on ? " red on" : "");
   const bd = $("aeroLock"); if (bd) { bd.hidden = !on; bd.textContent = lk ? "LOCKED" : "NOT LOCKED"; bd.className = "lockbadge" + (lk ? " ok" : ""); }
