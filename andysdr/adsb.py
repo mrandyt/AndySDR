@@ -225,6 +225,7 @@ def id13_to_modea(f):
     if f & 0x0100: a |= 0x0040
     if f & 0x0080: a |= 0x4000
     if f & 0x0020: a |= 0x0100
+    if f & 0x0010: a |= 0x0001          # D1 - was missing: 7501 read as 7500, a false hijack (10 Dec 2026)
     if f & 0x0008: a |= 0x0200
     if f & 0x0004: a |= 0x0002
     if f & 0x0002: a |= 0x0400
