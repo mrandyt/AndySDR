@@ -16,9 +16,21 @@ import time
 import zlib
 
 import numpy as np
-from scipy import signal
+from scipy import ndimage, signal
 
 FS = 48000
+
+
+def despeckle(img):
+    """Clean a noisy fax chart: a 3x3 median removes the salt-and-pepper grain, a 5-line vertical median removes
+    thin horizontal streaks (single bad lines), then the levels are stretched so the paper comes out white and the
+    lines black. Weak Northwood 4610 kHz dawn chart, 10 Dec 2026: grain gone, isobars readable."""
+    a = ndimage.median_filter(img, size=(3, 3))
+    a = ndimage.median_filter(a, size=(5, 1))
+    lo, bg = np.percentile(a, 2), np.percentile(a, 60)
+    if bg - lo < 40:                                   # hardly any ink (blank or near-blank chart): leave levels alone
+        return a
+    return (np.clip((a.astype(np.float32) - lo) / max(float(bg - lo), 1.0), 0, 1) * 255).astype(np.uint8)
 
 
 def write_png(path, img):
@@ -182,7 +194,7 @@ class WefaxDecoder:
         row = np.roll(row, -self.offset)
         self.lines.append(row)
         if len(self.lines) - self._last_save >= 20:
-            self.save()
+            self.save(final=False)
 
     def _is_phasing(self, row):
         """A phasing line: one level all the way across except a short pulse (~5 % of the line) at the line start.
@@ -215,12 +227,20 @@ class WefaxDecoder:
         self.on_event("wefax", f"Aligned picture from {len(self.phasing_lines)} phasing lines "
                                f"({'white' if sm[centre] > np.median(m) else 'black'} pulse, offset {self.offset}px)")
 
-    def save(self):
+    def save(self, final=True):
+        """Progress saves (every 20 lines) write the picture as it comes in. The final save (chart end, capture
+        end) also cleans it up: the picture keeps its name, and the untouched copy is kept beside it as *_raw.png."""
         if len(self.lines) < 5:
             return None
         img = (np.clip(np.array(self.lines), 0, 1) * 255).astype(np.uint8)
         if not self.path:
             self.path = os.path.join(self.out_dir, f"wefax_{self.started}.png")
+        if final and len(img) >= 50:
+            try:
+                write_png(self.path[:-4] + "_raw.png", img)
+                img = despeckle(img)
+            except Exception:
+                pass
         write_png(self.path, img)
         self._last_save = len(self.lines)
         self.on_event("image", os.path.basename(self.path))
