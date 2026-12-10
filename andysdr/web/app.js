@@ -5638,6 +5638,12 @@ function stdcChanName(f) {
   try { const c = AERO_CH.find((x) => x[3] && Math.abs(x[0] - f) < 5000); return c ? c[3] : ""; } catch (e) { return ""; }
 }
 function stdcNet(m) { return m.net === "safety" || m.net === "fleet" ? m.net : "other"; }
+function stdcUrgent(m) {                              // PAN PAN (urgency) and MAYDAY (distress) messages are shown in red
+  const t = `${m.to || ""} ${m.text || ""}`;
+  if (/\bdistress\b|\bmayday\b/i.test(t)) return "MAYDAY";
+  if (/\burgency\b|\bpan[\s-]*pan\b/i.test(t)) return "PAN PAN";
+  return "";
+}
 function stdcBadge(m) {                                 // small coloured label telling the two networks apart
   const n = stdcNet(m);
   const label = n === "safety" ? "SafetyNET" : n === "fleet" ? "FleetNET" : "Other";
@@ -5657,7 +5663,7 @@ function stdcRender() {
     const k = `${day(m.t)}|${Math.round((m.freq || 0) / 1000)}|${m.sat || ""}`;
     if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m);
   }
-  const one = (m) => `<div class="stdcmsg"><div class="stdchead">${stdcBadge(m)} <b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`;
+  const one = (m) => { const u = stdcUrgent(m); return `<div class="stdcmsg${u ? " stdcurgent" : ""}"><div class="stdchead">${u ? `<span class="stdcbadge urgent">${u}</span> ` : ""}${stdcBadge(m)} <b>${esc(m.to || "")}</b> <span class="muted">${new Date(m.t * 1000).toLocaleTimeString()} · ${esc(m.who || "")}</span></div><pre>${esc(m.text || "")}</pre></div>`; };
   $("stdcList").innerHTML = shown.length ? [...groups].map(([k, list]) => {
     const [d, khz, sat] = k.split("|"), f = +khz * 1000, name = stdcChanName(f);
     return `<details class="stdcgrp" data-k="${esc(k)}"${STDC_SHUT.has(k) ? "" : " open"}><summary><b>${esc(d)}</b> · STD-C ship messages · <b>${f ? fmtMHz(f, 3) + " MHz" : "frequency not known"}</b>${name ? " (" + esc(name) + ")" : ""} · ${esc(sat || "Alphasat 25°E")} <span class="muted small">– ${list.length} message${list.length === 1 ? "" : "s"}, last ${new Date(list[0].t * 1000).toLocaleTimeString()}</span></summary>${list.map(one).join("")}</details>`;
