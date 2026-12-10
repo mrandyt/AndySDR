@@ -104,9 +104,14 @@ class LbandRx:
         if self.dev is not None and self.run:
             if "gain" in kw:
                 self.dev.set_gain(self.cfg()["gain"])
-            if "freq" in kw:
+            if "freq" in kw and int(self.cfg()["freq"]) != int(c["freq"]):
                 self.trim = 0.0
                 self._retune()
+                # a new channel needs a fresh decoder: the old one stays tuned to the previous carrier's offset and
+                # can sit "searching" for ever (seen 10 Dec 2026 after several frequency changes in a row)
+                self._stop_decoder()
+                self._start_decoder()
+                self._unlocked_since = None
             if "ppm" in kw:
                 self.dev.set_ppm(self.cfg()["ppm"])
         self._push()
