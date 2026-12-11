@@ -18,6 +18,7 @@ import os
 import threading
 import time
 
+RX4_MODES = ("stdc", "auto", "p600", "p1200", "p10500")   # STD-C (normal) or an AERO P-channel test
 LEVEL_LOG_S = 300             # L-band level log: one line every 5 minutes
 
 import numpy as np
@@ -77,7 +78,8 @@ class LbandRx:
         s = self.s
         return {"enabled": bool(s.get("rx4_enabled", False)), "device": str(s.get("rx4_device", "") or ""),
                 "gain": _f(s.get("rx4_gain"), DEFAULT_GAIN), "freq": int(_f(s.get("rx4_freq"), DEFAULT_FREQ)),
-                "bias": bool(s.get("rx4_bias", False)), "ppm": _f(s.get("rx4_ppm"), 0.0)}
+                "bias": bool(s.get("rx4_bias", False)), "ppm": _f(s.get("rx4_ppm"), 0.0),
+                "mode": s.get("rx4_mode") if s.get("rx4_mode") in RX4_MODES else "stdc"}
 
     def configure(self, **kw):
         """Change any of enabled / device / gain / freq / bias / ppm.  Device, bias and enable restart the receiver;
@@ -92,6 +94,13 @@ class LbandRx:
             self.s["rx4_gain"] = max(0.0, min(50.0, _f(kw["gain"], c["gain"])))
         if "ppm" in kw:
             self.s["rx4_ppm"] = _f(kw["ppm"], c["ppm"])
+        new_mode = False
+        if "mode" in kw:
+            m = str(kw["mode"] or "stdc")
+            if m not in RX4_MODES:
+                raise ValueError("mode must be one of " + ", ".join(RX4_MODES))
+            new_mode = m != c["mode"]
+            self.s["rx4_mode"] = m
         restart = False
         for k in ("enabled", "device", "bias"):
             if k in kw:
@@ -106,7 +115,7 @@ class LbandRx:
         if self.dev is not None and self.run:
             if "gain" in kw:
                 self.dev.set_gain(self.cfg()["gain"])
-            if "freq" in kw and int(self.cfg()["freq"]) != int(c["freq"]):
+            if new_mode or ("freq" in kw and int(self.cfg()["freq"]) != int(c["freq"])):
                 self.trim = 0.0
                 self._retune()
                 # a new channel needs a fresh decoder: the old one stays tuned to the previous carrier's offset and
@@ -209,7 +218,7 @@ class LbandRx:
             self.error = "satdump.exe not found - see Help > Decoders"
             return
         out = os.path.join(dm.images_dir, "aero_rx4_" + time.strftime("%Y%m%d_%H%M%S"))
-        self.runner = aero_mod.AeroRunner(exe, out, "stdc", on_message=dm._acars_msg, on_status=self._status,
+        self.runner = aero_mod.AeroRunner(exe, out, self.cfg()["mode"], on_message=dm._acars_msg, on_status=self._status,
                                           on_log=self._log, popen=_popen, on_stdc=self._stdc)
         self.runner.start()
         self._unlocked_since = time.time()

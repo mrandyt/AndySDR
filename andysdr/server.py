@@ -1475,7 +1475,7 @@ class Server:
                                               **{k: m[k] for k in ("freq", "mode", "value", "sub") if k in m})
                 self._reply(c, "receivers", r.receivers.list() if ok else {"error": err})
             elif cmd == "rx4_cfg":
-                kw = {k: m[k] for k in ("enabled", "device", "gain", "freq", "bias", "ppm") if k in m}
+                kw = {k: m[k] for k in ("enabled", "device", "gain", "freq", "bias", "ppm", "mode") if k in m}
                 try:
                     await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx4.configure(**kw))
                 except ValueError as e:
