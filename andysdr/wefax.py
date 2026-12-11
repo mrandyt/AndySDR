@@ -84,6 +84,7 @@ class WefaxDecoder:
         self.lines = []
         self.state = "free"           # free | phasing | image
         self.phasing_lines = []
+        self._ph_run = []
         self._ph_wait = 0
         self.started = time.strftime("%Y%m%d_%H%M%S")
         self.path = None
@@ -191,6 +192,25 @@ class WefaxDecoder:
             else:
                 self.lines.extend(np.roll(r, -self.offset) for r in self.phasing_lines)   # look-alikes: ordinary picture
                 self.phasing_lines = []
+        if self.state == "image":
+            # A run of phasing lines in the middle of a picture is the next chart starting with its start / stop tones
+            # missed (weak signal): the two came out glued together, the second one shifted sideways (Northwood
+            # 8040 kHz, 11 Dec 2026 - "half up, half down"). Hold phasing-looking lines back; a real run starts a
+            # new, aligned chart, anything shorter goes back into the picture.
+            if self._is_phasing(row) and len(self._ph_run) < 70:
+                self._ph_run.append(row)
+                return
+            if len(self._ph_run) >= PHASING_RUN:
+                ph = self._ph_run
+                self.save()
+                self.reset()
+                self.phasing_lines = ph
+                self.on_event("wefax", "Phasing lines heard (no stop / start tone) – new chart")
+                self._align()
+                self.state = "image"
+            else:
+                self.lines.extend(np.roll(r, -self.offset) for r in self._ph_run)
+            self._ph_run = []
         row = np.roll(row, -self.offset)
         self.lines.append(row)
         if len(self.lines) - self._last_save >= 20:
