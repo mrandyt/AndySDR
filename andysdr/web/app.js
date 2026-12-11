@@ -33,24 +33,16 @@ const fmtMHz = (hz, d = 5) => (hz / 1e6).toFixed(d);
 const MODES = ["NFM", "FM", "AM", "WFM", "USB", "LSB", "CW", "DIG", "DIG25"];
 const MODE_BW = { NFM: 6000, FM: 8500, WFM: 100000, AM: 4500, USB: 1500, LSB: 1500, CW: 250, DIG: 6250, DIG25: 12500 };
 const STEPS = [100, 500, 1000, 5000, 6250, 8330, 10000, 12500, 25000, 50000, 100000];
-const THEME_TEXT = {
+const THEME_TEXT = {      // one layout (sliders, drop-downs, compact) - the themes only change colours (Andy, 11 Dec 2026)
   andysdr: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  bluedark: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  bluelight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  modern: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  modernlight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  softdark: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  graphite: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  crimson: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  midnight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  arctic: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
+  mist: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
   softlight: ["1000 CHANNEL · PROGRAMMABLE", "SDR SCANNER"],
-  midnight: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  graphite: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  emerald: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  arctic: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  nebula: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  ocean: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  crimson: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  mist: ["3 RECEIVERS · ONE SCREEN", "ANDYSDR 2"],
-  pro2045: ["1000 CHANNEL · TRUNK TRACKER", "PRO-2045 CLASSIC"],
 };
+const THEME_GONE = { modernlight: "arctic", bluelight: "arctic" };   // retired light themes go to a light one, the rest to AndySDR
 const UK_PRESETS = [
   ["Airband", 118, 137, 8330, "AM"], ["2m Amateur", 144, 146, 12500, "NFM"],
   ["70cm Amateur", 430, 440, 12500, "NFM"], ["PMR446", 446.0, 446.2, 6250, "NFM"],
@@ -856,7 +848,7 @@ function makePalette() {
   let pick = "auto";
   try { pick = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* private window */ }
   if (!WF_PALETTES[pick]) pick = /^(modern|andysdr|midnight|graphite|arctic|nebula|ocean|crimson|mist)/.test(document.body.dataset.theme || "") ? "blue"
-    : /^emerald|^pro2045/.test(document.body.dataset.theme || "") ? "emerald" : "rainbow";
+    : "rainbow";
   const stops = WF_PALETTES[pick];
   palette = [];
   for (let i = 0; i < 256; i++) {
@@ -3127,7 +3119,7 @@ $("loginPass").addEventListener("keydown", (e) => { if (e.key === "Enter") $("lo
 })();
 /* ----- theme ----- */
 function setTheme(t, save = true) {
-  if (!THEME_TEXT[t]) t = "modern";          // a style that no longer exists (e.g. PRO-2045, SDR++) falls back to Modern
+  if (!THEME_TEXT[t]) { t = THEME_GONE[t] || "andysdr"; if (save === false) save = true; }   // a retired theme: move to its nearest and remember that
   document.body.dataset.theme = t;
   $("themeSel").value = t;
   $("modelTag").textContent = THEME_TEXT[t][0];

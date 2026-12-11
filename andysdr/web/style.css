@@ -1660,17 +1660,17 @@ body.cr .rx2p { display: none; }           /* the control-room layout docks the 
   --ok: #4aa8ff; --warn: #d6b84a;
   --radius: 4px; --radius-sm: 3px;
 }
-[data-theme="andysdr"] .knobs { display: none; }
-[data-theme="andysdr"] .grille { display: none; }
-[data-theme="andysdr"] .sliders { display: flex; flex-direction: column; gap: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
-[data-theme="andysdr"] .sl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "lab out" "rng rng"; row-gap: 4px; }
-[data-theme="andysdr"] .sl-lab { grid-area: lab; font-size: 11px; letter-spacing: 1.5px; color: var(--muted); font-weight: 600; }
-[data-theme="andysdr"] .sl-row output { grid-area: out; font-family: var(--mono); font-size: 13px; color: var(--text); }
-[data-theme="andysdr"] .sl-row input[type=range] { grid-area: rng; width: 100%; margin: 0; accent-color: var(--accent); height: 22px; cursor: pointer; }
+[data-theme] .knobs { display: none; }
+[data-theme] .grille { display: none; }
+[data-theme] .sliders { display: flex; flex-direction: column; gap: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
+[data-theme] .sl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "lab out" "rng rng"; row-gap: 4px; }
+[data-theme] .sl-lab { grid-area: lab; font-size: 11px; letter-spacing: 1.5px; color: var(--muted); font-weight: 600; }
+[data-theme] .sl-row output { grid-area: out; font-family: var(--mono); font-size: 13px; color: var(--text); }
+[data-theme] .sl-row input[type=range] { grid-area: rng; width: 100%; margin: 0; accent-color: var(--accent); height: 22px; cursor: pointer; }
 [data-theme="andysdr"] .pill-on { background: #1f4f8a; color: #e6f1ff; }
 [data-theme="andysdr"] .led.on, [data-theme="andysdr"] .led.green.on { background: #4aa8ff; box-shadow: 0 0 8px #4aa8ff; }
 [data-theme="andysdr"] .lcd { border-color: #14161a; box-shadow: inset 0 0 18px rgba(0,0,0,.6); }
-[data-theme="andysdr"] .lcd::after { display: none; }
+[data-theme] .lcd::after { display: none; }
 [data-theme="andysdr"] .radio, [data-theme="andysdr"] .card, [data-theme="andysdr"] .scope, [data-theme="andysdr"] .panel { border-radius: 4px; box-shadow: none; }
 [data-theme="andysdr"] .topbar { border-bottom: 2px solid var(--accent); }
 [data-theme="andysdr"] .key { border-radius: 3px; box-shadow: 0 1px 0 #111; background: linear-gradient(#444b54, #363c44); }
@@ -1684,34 +1684,34 @@ body.cr .rx2p { display: none; }           /* the control-room layout docks the 
 
 /* drop-downs that replace the MODE / BAND button rows in the AndySDR style; MEMORY list shown only there */
 .ad-sel, .ad-only { display: none; }
-[data-theme="andysdr"] .ad-sel { display: block; width: 100%; margin-top: 4px; }
-[data-theme="andysdr"] .ad-only { display: block; }
-[data-theme="andysdr"] #qMode, [data-theme="andysdr"] #qBand { display: none; }
+[data-theme] .ad-sel { display: block; width: 100%; margin-top: 4px; }
+[data-theme] .ad-only { display: block; }
+[data-theme] #qMode, [data-theme] #qBand { display: none; }
 
 /* AndySDR style: tighter, so more fits on screen */
-body:not(.phone)[data-theme="andysdr"] .radio-body { gap: 12px; padding: 12px 14px 14px; }
-body:not(.phone)[data-theme="andysdr"] .radio-left, body:not(.phone)[data-theme="andysdr"] .radio-right { gap: 10px; }
-body:not(.phone)[data-theme="andysdr"] .radio-center { gap: 10px; }
-body:not(.phone)[data-theme="andysdr"] .quick { gap: 6px; }
-body:not(.phone)[data-theme="andysdr"] .q-group { gap: 5px; padding: 7px 10px; border-radius: 4px; }
-body:not(.phone)[data-theme="andysdr"] .q-lab { font-size: 10px; }
-body:not(.phone)[data-theme="andysdr"] .q-row { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 5px; }
-body:not(.phone)[data-theme="andysdr"] .key { font-size: 12px; padding: 6px 6px; min-height: 0; }
-body:not(.phone)[data-theme="andysdr"] .key.q { font-size: 11px; padding: 5px 4px; min-height: 28px; border-radius: 3px; }
-body:not(.phone)[data-theme="andysdr"] .fkeys { gap: 6px; }
-body:not(.phone)[data-theme="andysdr"] .fkeys .key, body:not(.phone)[data-theme="andysdr"] .arrows .key { min-height: 34px; }
-body:not(.phone)[data-theme="andysdr"] .key-power { min-height: 0; font-size: 13px; }
-body:not(.phone)[data-theme="andysdr"] .sliders { gap: 7px; padding: 8px 10px; }
-body:not(.phone)[data-theme="andysdr"] .ad-sel, body:not(.phone)[data-theme="andysdr"] .quick select { padding: 5px 8px; font-size: 13px; }
-body:not(.phone)[data-theme="andysdr"] .lcd { padding: 6px 12px; }
-body:not(.phone)[data-theme="andysdr"] .q-jump button { padding: 4px 10px; font-size: 11px; }
+body:not(.phone)[data-theme] .radio-body { gap: 12px; padding: 12px 14px 14px; }
+body:not(.phone)[data-theme] .radio-left, body:not(.phone)[data-theme] .radio-right { gap: 10px; }
+body:not(.phone)[data-theme] .radio-center { gap: 10px; }
+body:not(.phone)[data-theme] .quick { gap: 6px; }
+body:not(.phone)[data-theme] .q-group { gap: 5px; padding: 7px 10px; border-radius: 4px; }
+body:not(.phone)[data-theme] .q-lab { font-size: 10px; }
+body:not(.phone)[data-theme] .q-row { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 5px; }
+body:not(.phone)[data-theme] .key { font-size: 12px; padding: 6px 6px; min-height: 0; }
+body:not(.phone)[data-theme] .key.q { font-size: 11px; padding: 5px 4px; min-height: 28px; border-radius: 3px; }
+body:not(.phone)[data-theme] .fkeys { gap: 6px; }
+body:not(.phone)[data-theme] .fkeys .key, body:not(.phone)[data-theme] .arrows .key { min-height: 34px; }
+body:not(.phone)[data-theme] .key-power { min-height: 0; font-size: 13px; }
+body:not(.phone)[data-theme] .sliders { gap: 7px; padding: 8px 10px; }
+body:not(.phone)[data-theme] .ad-sel, body:not(.phone)[data-theme] .quick select { padding: 5px 8px; font-size: 13px; }
+body:not(.phone)[data-theme] .lcd { padding: 6px 12px; }
+body:not(.phone)[data-theme] .q-jump button { padding: 4px 10px; font-size: 11px; }
 
-@media (min-width: 1101px) { body:not(.phone)[data-theme="andysdr"] .wrap { grid-template-columns: clamp(380px, 28vw, 540px) minmax(0, 1fr); gap: 14px; padding: 14px; } }
-@media (max-width: 1100px) { body:not(.phone)[data-theme="andysdr"] .wrap { gap: 14px; padding: 14px; } }
-body:not(.phone)[data-theme="andysdr"] .fkeys .key { min-height: 32px; padding: 5px 4px; font-size: 12px; }
-body:not(.phone)[data-theme="andysdr"] .arrows .key { min-height: 32px; }
-body:not(.phone)[data-theme="andysdr"] .radio-right .fkeys .key-skip { min-height: 32px; }
-body:not(.phone)[data-theme="andysdr"] .q-group { padding: 7px 10px; gap: 5px; }
+@media (min-width: 1101px) { body:not(.phone)[data-theme] .wrap { grid-template-columns: clamp(380px, 28vw, 540px) minmax(0, 1fr); gap: 14px; padding: 14px; } }
+@media (max-width: 1100px) { body:not(.phone)[data-theme] .wrap { gap: 14px; padding: 14px; } }
+body:not(.phone)[data-theme] .fkeys .key { min-height: 32px; padding: 5px 4px; font-size: 12px; }
+body:not(.phone)[data-theme] .arrows .key { min-height: 32px; }
+body:not(.phone)[data-theme] .radio-right .fkeys .key-skip { min-height: 32px; }
+body:not(.phone)[data-theme] .q-group { padding: 7px 10px; gap: 5px; }
 
 /* STATIC TG panel rows */
 .tg-row { display: flex; gap: 10px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); }
@@ -1933,7 +1933,7 @@ body:not(.phone)[data-theme] .radio-left .key-power {
   height: auto; min-height: 44px; align-self: stretch; padding: 10px 18px; gap: 10px;
   border-radius: 999px; font-size: 14px; white-space: nowrap; line-height: 1;
 }
-body:not(.phone)[data-theme="andysdr"] .radio-left .key-power { min-height: 44px; font-size: 14px; }
+body:not(.phone)[data-theme] .radio-left .key-power { min-height: 44px; font-size: 14px; }
 
 /* ---- AndySDR 2 extra themes (no orange): Nebula, Ocean, Crimson, Mist ---- */
 [data-theme="nebula"] {
@@ -2037,3 +2037,14 @@ body[data-btn="neon"] .snrpeak-now { color: var(--neon); }
    lights on one line under it, so nothing wraps lopsidedly ("not centred", 11 Dec 2026). */
 body:not(.phone)[data-theme] .tchip.rxchip { border-radius: 14px; align-items: center; row-gap: 6px; }
 [data-theme] .tchip.rxchip .rxleds { flex: 1 1 100%; flex-wrap: nowrap; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+
+/* ONE LAYOUT FOR EVERY THEME (11 Dec 2026): flat panels, square-ish corners, sliders, drop-downs - the theme only sets
+   the colours. Compact quick buttons, about 46 x 22. */
+[data-theme] .radio, [data-theme] .card, [data-theme] .scope, [data-theme] .panel { border-radius: 4px; box-shadow: none; }
+[data-theme] .topbar { border-bottom: 2px solid var(--accent); }
+[data-theme] .key { border-radius: 3px; }
+[data-theme] .help-btn, [data-theme] .btn { border-radius: 3px; }
+body:not(.phone)[data-theme] .quick .q-row { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; }
+body:not(.phone)[data-theme] .quick .key.q { min-height: 22px; padding: 2px 2px; font-size: 10px; letter-spacing: 0; line-height: 1.1; border-radius: 3px; }
+@media (pointer: coarse) { body:not(.phone)[data-theme] .quick .key.q { min-height: 28px; } }
