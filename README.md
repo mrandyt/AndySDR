@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.15** – **Receiver names match the new aerials** (RSP2 = HF loop + discone, dongle = L-band STD-C), and dongles are known by their own names, not the USB socket they're in. The L-band **lock light follows Receiver 4** when the RSP2 isn't on AERO. A switched-off discone receiver no longer holds on to its dongle. Receiver 4's waterfall no longer fills the log with errors.
+**Latest: 2.1.16** – **RSP2 gain knob: 100 % is now the old 70 %**, where VHF starts to compress, so it can't be turned into the overload zone (saved settings unchanged). **The screen remembers its settings** between runs (waterfall size, signal meter, L-band filters). Dipole **'noise up 33 dB' false alarm fixed**: a lasting change becomes the new normal after 3 agreeing passes. Receiver 4: a frequency change restarts the decoder cleanly, and the **L-band level is logged every 5 minutes** (logs/lband_levels_YYYY-MM.csv).
+
+2.1.15 – **Receiver names match the new aerials** (RSP2 = HF loop + discone, dongle = L-band STD-C), and dongles are known by their own names, not the USB socket they're in. The L-band **lock light follows Receiver 4** when the RSP2 isn't on AERO. A switched-off discone receiver no longer holds on to its dongle. Receiver 4's waterfall no longer fills the log with errors.
 
 2.1.14 – **Receiver 4**: STD-C ship messages on a spare dongle with a bias-tee injector, so the RSP2 is free for HF. **False hijack alerts fixed**: one bit of the last squawk digit was dropped, so 7501 showed as 7500. **Weather fax charts are cleaned up** (grain and streaks removed, white paper; the untouched copy is kept as _raw.png). L-band messages: **PAN PAN and MAYDAY in red**, position lists folded and position-only messages hidden, and **Export makes a readable Excel sheet**. The dipole's recording light glows green, not red.
 
