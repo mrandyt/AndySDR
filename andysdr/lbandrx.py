@@ -359,7 +359,7 @@ class LbandRx:
                 fh.write("%s,%.4f,%d,%s,%s,%d,%d\n" % (
                     time.strftime("%Y-%m-%d %H:%M"), (self.cfg()["freq"] + self.trim) / 1e6, 1 if st.get("lock") else 0,
                     "" if snr is None else "%.1f" % snr, "" if car is None else "%.1f" % car,
-                    round(self.trim), int(st.get("messages", 0) or 0)))
+                    round(self.trim), int((self.status_aero or {}).get("messages", st.get("messages", 0)) or 0)))
         except Exception:                                # noqa: BLE001 - logging must never stop the receiver
             log.exception("rx4: writing the level log")
 
