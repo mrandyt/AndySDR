@@ -203,7 +203,7 @@ function rxGainKnob() {                             // the gain knob's range and
   // while you are turning it (and for 2 s after) the receiver's last reported gain is out of date: showing it snapped
   // the knob back (to 40 on the discone) between your clicks, so every click started again from the old value
   if (k.dragging || performance.now() - (k.userT || -1e9) < 2000) return;
-  if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = DEV.gain_max; } if (S.gain != null) k.set(S.gain, false); }
+  if (lb || !r) { if (DEV && DEV.gain_max != null) { k.min = DEV.gain_min; k.max = gainMax(); } if (S.gain != null) k.set(S.gain, false); }
   else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
 }
@@ -569,6 +569,13 @@ function renderState() {
   renderAero();
 }
 
+/* SDRplay RF gain: the raw scale runs 0-100, but the RSP2 starts to compress at about 70 on VHF (gain test at 167.9 MHz,
+   11 Dec 2026). So the knob's top is raw 70 and it reads 0-100 % of THAT: 100 % on the knob = 70 raw. The receiver and
+   the saved settings still use the raw number, so nothing already set changes. */
+const RSP_TOP = 70;
+const isRsp = () => DEV && (DEV.kind === "sdrplay" || /sdrplay/.test(DEV.key || ""));
+const gainMax = () => (isRsp() ? RSP_TOP : DEV.gain_max);
+
 /* ======================================================= knobs */
 class Knob {
   constructor(el, out, o) {
@@ -627,7 +634,7 @@ const knobs = {
   sq: new Knob($("kSq"), $("oSq"), { min: -120, max: -10, step: 1, def: -60, value: -60,
     fmt: (v) => (v <= -119 ? "OPEN" : v + "dB"), onChange: (v) => { send({ cmd: "squelch", value: v }); hotRemember(); } }),
   gain: new Knob($("kGain"), $("oGain"), { min: 0, max: 50, step: 1, def: 30, value: 30,
-    fmt: (v) => (S.agc ? "AUTO" : v.toFixed(0) + (DEV.kind === "sdrplay" || /sdrplay/.test(DEV.key || "") ? "%" : "dB")),
+    fmt: (v) => (S.agc ? "AUTO" : isRsp() && (window.RXID || "lband") === "lband" ? Math.round(Math.min(v, RSP_TOP) / RSP_TOP * 100) + "%" : v.toFixed(0) + "dB"),
     onChange: (v) => { if (S.agc) send({ cmd: "agc", on: false }); send({ cmd: "gain", value: v }); hotRemember(); } }),
 };
 
@@ -3034,7 +3041,7 @@ function applyDeviceBandplan() {
 function renderDevice() {
   if (!DEV || !DEV.key) return;
   applyDeviceBandplan();
-  if (knobs.gain) { knobs.gain.min = DEV.gain_min; knobs.gain.max = DEV.gain_max; knobs.gain.render(); }
+  if (knobs.gain) { knobs.gain.min = DEV.gain_min; knobs.gain.max = gainMax(); knobs.gain.render(); }
   [...$("devSel").options].forEach((o) => (o.selected = o.value === DEV.key));
   $("rateSel").innerHTML = (DEV.rates || []).filter((r) => r >= 960000).map((r) => `<option value="${r}" ${r === DEV.sample_rate ? "selected" : ""}>${(r / 1e6).toFixed(2)} MS/s</option>`).join("");
   $("antSel").innerHTML = (DEV.antennas || []).map((a) => `<option ${a === DEV.antenna ? "selected" : ""}>${esc(a)}</option>`).join("") || "<option>default</option>";
