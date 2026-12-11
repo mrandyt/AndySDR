@@ -2032,3 +2032,8 @@ body[data-btn="neon"] .snrpeak-now { color: var(--neon); }
 .tablewrap.adsbtab, [data-theme] .tablewrap.adsbtab { overflow: auto; min-width: 0; }
 #adsbTable th, #adsbTable td { padding-left: 5px; padding-right: 5px; }
 @media (max-width: 1500px) { .adsb-wrap { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); } #adsbTable { font-size: 12px; } }
+
+/* RX chip (receiver picker + lights): a rounded box rather than a pill, the picker on the first line and all four
+   lights on one line under it, so nothing wraps lopsidedly ("not centred", 11 Dec 2026). */
+body:not(.phone)[data-theme] .tchip.rxchip { border-radius: 14px; align-items: center; row-gap: 6px; }
+[data-theme] .tchip.rxchip .rxleds { flex: 1 1 100%; flex-wrap: nowrap; justify-content: space-between; gap: 8px; font-size: 13px; }
