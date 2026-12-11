@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.19** – The Receiver 1 box always shows the radio in use (an open RSP2 used to leave it blank). The ADS-B aircraft table scrolls inside its box instead of running off the page. The RX picker is a neat box with all four lights on one line. Receiver names match the aerials: RSP2 · HF loop, Discone · ADS-B.
+**Latest: 2.1.20** – **One layout for every colour theme**: sliders, MODE / BAND drop-downs and flat panels everywhere; the themes only change colours. Themes trimmed to AndySDR, Graphite, Crimson, Midnight, Arctic, Mist and Soft light (a retired theme moves to the nearest one). Quick buttons compact (about 46 x 22). The L-band dongle shows as 'L-band · STD-C'.
+
+2.1.19 – The Receiver 1 box always shows the radio in use (an open RSP2 used to leave it blank). The ADS-B aircraft table scrolls inside its box instead of running off the page. The RX picker is a neat box with all four lights on one line. Receiver names match the aerials: RSP2 · HF loop, Discone · ADS-B.
 
 2.1.18 – **The discone helps the dipole with weaker Meteor passes**: ADS-B hands the discone dongle over for the pass, both recordings are merged frame by frame (gaps in one filled from the other), then ADS-B carries on. Settings › Receiver 3: tick 'Help the dipole with Meteor passes below 45°'.
 
