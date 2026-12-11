@@ -2019,3 +2019,10 @@ body[data-btn="neon"] .btn:focus-visible, body[data-btn="neon"] .key:focus-visib
 #snrPeakNow { font-size: 20px; }
 #snrPeakGraph { width: 100%; height: 90px; display: block; border-radius: 6px; background: rgba(0,0,0,.25); }
 body[data-btn="neon"] .snrpeak-now { color: var(--neon); }
+
+/* Quick buttons (AUDIO / TOOLS rows): about 25 % smaller and the longest label (MONITOR) fits inside its button
+   instead of spilling over the edge (Andy, 11 Dec 2026). Last in the file so it wins over the theme sizes. */
+[data-theme] .quick .q-row { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 5px; }
+[data-theme] .quick .key.q { min-height: 28px; padding: 5px 3px; font-size: 10.5px; letter-spacing: 0; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (pointer: coarse) { [data-theme] .quick .key.q { min-height: 33px; } }
