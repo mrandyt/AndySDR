@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.17** – Receiver 4 (L-band dongle) can run an **AERO test** on a chosen carrier and go back to STD-C. Quick buttons (AUDIO / TOOLS) about 25 % smaller, MONITOR fits. The L-band level log now records the message count.
+**Latest: 2.1.18** – **The discone helps the dipole with weaker Meteor passes**: ADS-B hands the discone dongle over for the pass, both recordings are merged frame by frame (gaps in one filled from the other), then ADS-B carries on. Settings › Receiver 3: tick 'Help the dipole with Meteor passes below 45°'.
+
+2.1.17 – Receiver 4 (L-band dongle) can run an **AERO test** on a chosen carrier and go back to STD-C. Quick buttons (AUDIO / TOOLS) about 25 % smaller, MONITOR fits. The L-band level log now records the message count.
 
 2.1.16 – **RSP2 gain knob: 100 % is now the old 70 %**, where VHF starts to compress, so it can't be turned into the overload zone (saved settings unchanged). **The screen remembers its settings** between runs (waterfall size, signal meter, L-band filters). Dipole **'noise up 33 dB' false alarm fixed**: a lasting change becomes the new normal after 3 agreeing passes. Receiver 4: a frequency change restarts the decoder cleanly, and the **L-band level is logged every 5 minutes** (logs/lband_levels_YYYY-MM.csv).
 
