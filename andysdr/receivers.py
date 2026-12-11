@@ -164,8 +164,10 @@ class DisconeReceiver(Receiver):
 
     def tune(self, freq, mode=None):
         f = int(freq)
-        if not 24e6 <= f <= 1766e6:                   # say so on screen - it used to be refused with no word
-            raise ValueError(f"{f / 1e6:.4f} MHz is outside what the discone dongle can tune (24–1766 MHz)")
+        mh = getattr(self.radio.rx3, "_min_hz", None)
+        lo = mh() if mh else 24e6                     # 0.5 MHz on an RTL-SDR Blog V4, 24 MHz on other dongles
+        if not lo <= f <= 1766e6:                     # say so on screen - it used to be refused with no word
+            raise ValueError(f"{f / 1e6:.4f} MHz is outside what the discone dongle can tune ({lo / 1e6:g}–1766 MHz)")
         self.radio.rx3.manual_tune(freq=f, mode=mode)
 
     def set_gain(self, g):

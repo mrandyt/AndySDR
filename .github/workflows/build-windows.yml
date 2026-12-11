@@ -32,6 +32,8 @@ jobs:
       - name: Install SDR libraries
         run: |
           conda install -y numpy scipy soapysdr
+          # librtlsdr 2.0+ knows the RTL-SDR Blog V4 (R828D + HF upconverter); older builds tune it to the wrong frequency
+          conda install -y "rtl-sdr>=2.0.1" || echo "::warning::could not pin rtl-sdr>=2.0.1"
           for m in soapysdr-module-rtlsdr soapysdr-module-airspy soapysdr-module-airspyhf soapysdr-module-hackrf soapysdr-module-remote soapysdr-module-lms7 soapysdr-module-plutosdr; do
             conda install -y "$m" || echo "skipped $m"
           done
@@ -81,6 +83,8 @@ jobs:
           # AndySDR drives RTL dongles (Nooelec NESDR etc.) directly through librtlsdr - it must be in the exe
           f=$(ls dist/AndySDR/_internal/soapy/bin/ | grep -iE '^(lib)?rtlsdr\.dll$' | head -1)
           if [ -n "$f" ]; then echo "::notice::RTL-SDR library bundled: $f"; else echo "::error::rtlsdr.dll missing"; exit 1; fi
+          # RTL-SDR Blog V4 support: the driver must know the dongle's USB product string "Blog V4"
+          if grep -aq "Blog V4" "dist/AndySDR/_internal/soapy/bin/$f"; then echo "::notice::$f supports the RTL-SDR Blog V4"; else echo "::error::$f has no RTL-SDR Blog V4 support (needs librtlsdr 2.0+)"; exit 1; fi
           mkdir -p dist/AndySDR/decoders
           cp decoders_README.txt dist/AndySDR/decoders/README.txt
           cp README.md dist/AndySDR/
@@ -205,6 +209,30 @@ jobs:
         run: |
           TETRAPOL_DUMP="dist/AndySDR/decoders/tetrapol/tetrapol_dump.exe" python tests/test_tetrapol.py
 
+      - name: Build RTL-SDR Blog driver (V4 and V4L dongles, GPL-2.0)
+        continue-on-error: true            # if this fails the osmocom rtlsdr.dll stays: V4 works, V4L does not
+        shell: msys2 {0}
+        run: |
+          RB=81c394da3c97542734d16899d8b34c2fb62d76ba      # rtlsdrblog/rtl-sdr-blog master, 10 Dec 2026 (V4L support from 19 Mar 2026)
+          pacman -S --noconfirm --needed mingw-w64-x86_64-libusb
+          git init -q /tmp/rtlblog && cd /tmp/rtlblog && git fetch -q --depth 1 https://github.com/rtlsdrblog/rtl-sdr-blog.git $RB && git checkout -q FETCH_HEAD
+          # one self-contained rtlsdr.dll: libusb and winpthreads linked in, same exports as the osmocom build
+          gcc -O2 -w -shared -Iinclude -I/mingw64/include/libusb-1.0 -o /tmp/rtlsdr-blog.dll \
+              src/librtlsdr.c src/tuner_e4k.c src/tuner_fc0012.c src/tuner_fc0013.c src/tuner_fc2580.c src/tuner_r82xx.c \
+              -static-libgcc -Wl,-Bstatic -lusb-1.0 -lwinpthread -Wl,-Bdynamic
+          grep -aq "Blog V4L" /tmp/rtlsdr-blog.dll && echo "built with V4L support"
+          cp COPYING /tmp/rtlsdr-blog-COPYING.txt
+      - name: Use the RTL-SDR Blog driver
+        continue-on-error: true
+        run: |
+          [ -f /tmp/rtlsdr-blog.dll ] || { echo "::warning::RTL-SDR Blog driver not built - keeping the osmocom rtlsdr.dll (no V4L)"; exit 0; }
+          T=$(cygpath -w /tmp/rtlsdr-blog.dll 2>/dev/null || echo /tmp/rtlsdr-blog.dll)
+          python -c "import ctypes,sys; l=ctypes.CDLL(sys.argv[1]); print('loads, dongles seen:', l.rtlsdr_get_device_count())" "$T" || { echo "::warning::RTL-SDR Blog driver does not load - keeping the osmocom one"; exit 0; }
+          for f in dist/AndySDR/_internal/soapy/bin/rtlsdr.dll dist/AndySDR/_internal/rtlsdr.dll; do
+            [ -f "$f" ] && cp /tmp/rtlsdr-blog.dll "$f" && echo "replaced $f"
+          done
+          cp /tmp/rtlsdr-blog-COPYING.txt dist/AndySDR/_internal/soapy/bin/LICENSE-rtl-sdr-blog-GPL-2.0.txt
+          echo "::notice::RTL-SDR Blog driver bundled (Blog V4 + V4L)"
       - name: Visual C++ runtime for the installer
         continue-on-error: true
         shell: pwsh

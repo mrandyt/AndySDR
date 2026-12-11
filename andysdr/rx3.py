@@ -226,20 +226,26 @@ class Rx3:
             self.m_mode = mode
         if freq is not None:
             f = int(freq)
-            if not RTL_MIN_HZ <= f <= RTL_MAX_HZ:
+            lo = self._min_hz()
+            if not lo <= f <= RTL_MAX_HZ:
                 # the R820T cannot tune it - asking it to used to wedge the receiver (e.g. stuck on 0.059 MHz CW)
                 log.warning("rx3: refused tune to %.4f MHz - outside the discone dongle's range", f / 1e6)
                 self._log(f"Receiver 3: {f / 1e6:.4f} MHz is outside what the discone dongle can tune "
-                          f"({RTL_MIN_HZ / 1e6:.0f}–{RTL_MAX_HZ / 1e6:.0f} MHz)")
+                          f"({lo / 1e6:g}–{RTL_MAX_HZ / 1e6:.0f} MHz)")
             else:
                 self.m_freq = f
         elif mode:
             f = MAN_FREQS.get(mode)
-            if f is not None and RTL_MIN_HZ <= f <= RTL_MAX_HZ:   # CW / LSB defaults are HF - keep the current frequency
+            if f is not None and self._min_hz() <= f <= RTL_MAX_HZ:   # CW / LSB defaults are HF - keep the current frequency
                 self.m_freq = f
         self.manual = True
         self._retune = True
         self._push()
+
+    def _min_hz(self):
+        """24 MHz on the usual R820T dongles; 0.5 MHz when this receiver's dongle is an RTL-SDR Blog V4 (HF upconverter)."""
+        from .devices import rtl_min_hz
+        return rtl_min_hz(self.dev) if self.dev is not None else RTL_MIN_HZ
 
     def set_live_gain(self, g):
         """The RF GAIN knob while the discone is viewed. Manual radio: its own gain. A job (ADS-B, scan, ...): the job's

@@ -398,6 +398,20 @@ def list_rtl_native(with_positions=True):
     return out
 
 
+def is_blog_v4_label(label):
+    """True for an RTL-SDR Blog V4 or V4L, by its USB strings (manufacturer "RTLSDRBlog", product "Blog V4...")."""
+    t = (label or "").lower().replace(" ", "")
+    return "rtlsdrblog" in t and "blogv4" in t
+
+
+def rtl_min_hz(dev):
+    """Lowest frequency an RTL dongle can tune: 0.5 MHz on a Blog V4 (or in direct sampling), else 24 MHz."""
+    try:
+        return float(dev.freq_range()[0]) if dev is not None else 24e6
+    except Exception:                                    # noqa: BLE001
+        return 24e6
+
+
 def pos_device(index, serial="", name="RTL-SDR"):
     lbl = f"USB position #{index + 1} – {name}" + (f" ({serial})" if serial else " (no serial)")
     d = RtlNativeDevice(index, serial, lbl, by_pos=True)
@@ -439,6 +453,12 @@ class RtlNativeDevice(BaseDevice):
         self._gains = []
         self._buf = None
 
+    @property
+    def is_blog_v4(self):
+        """RTL-SDR Blog V4 / V4L: an R828D with a built-in 28.8 MHz upconverter. The driver (librtlsdr 2.0+ or the
+        RTL-SDR Blog fork) tunes 0.5-28.8 MHz through it by itself, so HF needs no direct sampling on these."""
+        return is_blog_v4_label(self.label)
+
     def _find_index(self):
         if self.by_pos:
             return self.index                        # locked to a USB position: use it as-is, ignore the serial
@@ -471,6 +491,8 @@ class RtlNativeDevice(BaseDevice):
             lib.rtlsdr_get_tuner_gains(h, arr)
             self._gains = sorted(arr)
         lib.rtlsdr_set_sample_rate(h, int(self.sample_rate))
+        if self.is_blog_v4:
+            self.direct = 0                                 # the V4 does HF through its upconverter - never direct sampling
         if self.direct:
             lib.rtlsdr_set_direct_sampling(h, self.direct)
         lib.rtlsdr_set_center_freq(h, int(self.center))
@@ -482,8 +504,9 @@ class RtlNativeDevice(BaseDevice):
         lib.rtlsdr_reset_buffer(h)
         self._buf = (ctypes.c_uint8 * (1 << 18))()
         self.last_sample_t = time.time()                    # a fresh open counts as "just heard from it"
-        log.info("RTL-SDR open: %s, tuner %s, %d gain steps", self.label,
-                 self.TUNERS.get(lib.rtlsdr_get_tuner_type(h), "?"), len(self._gains))
+        log.info("RTL-SDR open: %s, tuner %s, %d gain steps%s", self.label,
+                 self.TUNERS.get(lib.rtlsdr_get_tuner_type(h), "?"), len(self._gains),
+                 " (RTL-SDR Blog V4: HF 0.5-28.8 MHz through its upconverter)" if self.is_blog_v4 else "")
 
     def close(self):
         stopped = self._stream_stop()
@@ -716,10 +739,10 @@ class RtlNativeDevice(BaseDevice):
         return list(self.RATES)
 
     def freq_range(self):
-        return (0.5e6 if self.direct else 24e6, 1766e6)
+        return (0.5e6 if (self.direct or self.is_blog_v4) else 24e6, 1766e6)
 
     def extra_settings(self):
-        out = [{"key": "direct_samp", "name": "HF direct sampling", "type": 3,
+        out = [] if self.is_blog_v4 else [{"key": "direct_samp", "name": "HF direct sampling", "type": 3,
                 "value": {0: "Off", 1: "I branch", 2: "Q branch"}[self.direct],
                 "options": ["Off", "I branch", "Q branch"],
                 "description": "Receive 0.5-28.8 MHz on dongles wired for it (RTL-SDR Blog V3/V4: Q branch). "
