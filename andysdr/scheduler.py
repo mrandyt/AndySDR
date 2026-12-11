@@ -368,7 +368,11 @@ class Scheduler:
             if now >= r2["until"] or not rx.busy():
                 self.stop_job2(None if now >= r2["until"] else "second receiver stopped")
                 return
-            rx.retune_job(self.sats.tuned_freq(r2["sat"], now.timestamp()))
+            f = self.sats.tuned_freq(r2["sat"], now.timestamp())
+            rx.retune_job(f)
+            p3 = getattr(self.radio, "passrx3", None)
+            if r2.get("rx3") and p3 is not None and p3.busy():
+                p3.retune_job(f)
             return
         if not rx.usable():
             return
@@ -406,6 +410,8 @@ class Scheduler:
                     self.radio.merger.expect(job["id"])  # both receivers take it: their frames are merged afterwards
                 except Exception:                        # noqa: BLE001
                     log.exception("merge expect")
+            else:
+                self._start_rx3_pass(job)                # the discone dongle can help instead (weaker passes)
             self._emit()
         else:
             # The second receiver could not start (usually a frozen tuner). Let the main radio cover the pass only when it
@@ -426,6 +432,42 @@ class Scheduler:
                     f"Dipole couldn't record ({job['name']}) - its tuner may be frozen (unplug its USB for 10 s). "
                     f"The RSP2 is taking this {el:.0f}° pass."})
 
+    def _start_rx3_pass(self, job):
+        """Lend the discone dongle to this pass: Receiver 3 (ADS-B) lets go of it, PassRx3 records, the frames are
+        merged with the dipole's afterwards.  Any failure just gives the dongle straight back to ADS-B."""
+        p3, rx3 = getattr(self.radio, "passrx3", None), getattr(self.radio, "rx3", None)
+        if p3 is None or rx3 is None or not self.running2 or not p3.wants(job) or not rx3.cfg()["enabled"]:
+            return
+        try:
+            rx3.stop()
+            j3 = dict(job, gain=p3.cfg()["gain"], gain_mode="fixed")
+            p3.pass_el = self._satrx().pass_el if self._satrx() is not None else None
+            if p3.begin_job(j3):
+                self.radio.merger.expect(job["id"])
+                self.running2["rx3"] = True
+                log.info("pass %s: the discone dongle is recording it too - the two will be merged", job["name"])
+                return
+            log.warning("pass %s: the discone dongle could not start (%s) - ADS-B carries on", job["name"], p3.last_error)
+        except Exception:                                # noqa: BLE001
+            log.exception("discone pass start")
+        try:
+            rx3.restart()
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 restart after a failed pass start")
+
+    def _end_rx3_pass(self, why=None):
+        p3, rx3 = getattr(self.radio, "passrx3", None), getattr(self.radio, "rx3", None)
+        try:
+            if p3 is not None:
+                p3.end_job(why)
+        except Exception:                                # noqa: BLE001
+            log.exception("discone pass end")
+        try:
+            if rx3 is not None:
+                rx3.restart()                            # back to ADS-B
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 restart after a pass")
+
     def _main_on_lband(self):
         """True while the main radio is above 1 GHz (an L-band job, on an L-band aerial)."""
         try:
@@ -436,12 +478,15 @@ class Scheduler:
     def stop_job2(self, why=None):
         if not self.running2:
             return
-        name = self.running2["name"]
+        r2 = self.running2
+        name = r2["name"]
         self.running2 = None
         log.info("second receiver capture %s: %s%s", "stopped" if why else "finished", name, f" ({why})" if why else "")
         rx = self._satrx()
         if rx is not None:
             rx.end_job(why)
+        if r2.get("rx3"):
+            self._end_rx3_pass(why)
         self.radio._emit("event", {"level": "warn" if why else "info",
                                    "text": f"Second receiver capture {'stopped' if why else 'finished'}: {name}" + (f" ({why})" if why else "")})
         self._emit()

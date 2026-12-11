@@ -1462,7 +1462,7 @@ class Server:
                     await asyncio.get_running_loop().run_in_executor(None, r.satrx.stop_preview)
                 r.scheduler._emit()
             elif cmd == "rx3_cfg":
-                kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode") if k in m}
+                kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode", "passes", "pass_gain", "pass_max_el") if k in m}
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
             elif cmd == "rx_view":
                 rid = m.get("id")

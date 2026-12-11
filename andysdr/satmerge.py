@@ -27,7 +27,7 @@ CADU = 1024                         # bytes per frame, Meteor LRPT
 COUNTER_BITS = 24
 COUNTER_WRAP = 1 << COUNTER_BITS
 
-RX_NAMES = {"rx1": "the main receiver", "rx2": "the second receiver"}
+RX_NAMES = {"rx1": "the main receiver", "rx2": "the second receiver", "rx3": "the discone receiver"}
 
 
 def rx_name(rx):

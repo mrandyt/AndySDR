@@ -123,7 +123,9 @@ class Rx3:
                 "showers": bool(s.get("rx3_showers", True)), "job": str(s.get("rx3_job", "auto")),
                 "scan_lo": float(s.get("rx3_scan_lo", 144.0e6)), "scan_hi": float(s.get("rx3_scan_hi", 146.0e6)),
                 "scan_step": float(s.get("rx3_scan_step", 12500.0)), "scan_sq": float(s.get("rx3_scan_sq", -45.0)),
-                "scan_mode": str(s.get("rx3_scan_mode", "NFM"))}
+                "scan_mode": str(s.get("rx3_scan_mode", "NFM")),
+                "passes": bool(s.get("rx3_passes", False)), "pass_gain": float(s.get("rx3_pass_gain", 40.0)),
+                "pass_max_el": float(s.get("rx3_pass_max_el", 45))}
 
     def configure(self, **kw):
         if "enabled" in kw:
@@ -144,9 +146,13 @@ class Rx3:
                 self.s["rx3_" + k] = max(lo, min(hi, float(kw[k])))
         if "scan_mode" in kw and kw["scan_mode"] in ("NFM", "FM", "AM", "WFM"):
             self.s["rx3_scan_mode"] = kw["scan_mode"]
-        for k in ("sondes", "showers"):
+        for k in ("sondes", "showers", "passes"):
             if k in kw:
                 self.s["rx3_" + k] = bool(kw[k])
+        if "pass_gain" in kw:
+            self.s["rx3_pass_gain"] = max(0.0, min(50.0, float(kw["pass_gain"])))
+        if "pass_max_el" in kw:
+            self.s["rx3_pass_max_el"] = max(0.0, min(90.0, float(kw["pass_max_el"])))
         self.s.save()
         self.restart()
 

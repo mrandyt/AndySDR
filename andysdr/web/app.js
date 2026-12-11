@@ -5580,6 +5580,8 @@ function renderRx3(d) {
   $("rx3On").checked = !!d.enabled;
   if (document.activeElement !== $("rx3Gain")) $("rx3Gain").value = d.gain;
   $("rx3Showers").checked = d.showers !== false;
+  if ($("rx3Passes")) { $("rx3Passes").checked = !!d.passes; if (document.activeElement !== $("rx3PassEl")) $("rx3PassEl").value = d.pass_max_el ?? 45;
+    if (document.activeElement !== $("rx3PassGain")) $("rx3PassGain").value = d.pass_gain ?? 40; }
   if ($("rx3Job") && document.activeElement !== $("rx3Job")) $("rx3Job").value = d.job || "auto";
   if ($("rx3AutoOpts")) $("rx3AutoOpts").style.display = (d.job && d.job !== "auto") ? "none" : "";
   if ($("rx3ScanOpts")) $("rx3ScanOpts").style.display = (d.job === "scan") ? "" : "none";
@@ -5594,8 +5596,9 @@ function renderRx3(d) {
   $("rx3List").innerHTML = (d.beacons || []).length ? "<table class='tbl'><tr><th>Time</th><th>Kind</th><th>Type</th><th>Country</th><th>ID</th><th>Position</th><th>Check</th></tr>" +
     d.beacons.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString()}</td><td>${b.selftest ? "self-test" : "<b>DISTRESS</b>"}</td><td>${esc(b.type)}</td><td>${esc(b.country)}</td><td>${b.hex}</td><td>${b.lat != null ? b.lat.toFixed(2) + ", " + b.lon.toFixed(2) : "–"}</td><td>${b.ok1 ? "OK" : "bad"}</td></tr>`).join("") + "</table>" : "<span class='muted'>No beacons heard yet (self-tests happen now and then; real ones are rare).</span>";
 }
-const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "auto" });
-["rx3On", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job"].forEach(id => $(id).addEventListener("change", rx3Send));
+const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "auto",
+  ...($("rx3Passes") ? { passes: $("rx3Passes").checked, pass_max_el: +$("rx3PassEl").value || 0, pass_gain: +$("rx3PassGain").value || 40 } : {}) });
+["rx3On", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job", "rx3Passes", "rx3PassEl", "rx3PassGain"].forEach(id => $(id) && $(id).addEventListener("change", rx3Send));
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);

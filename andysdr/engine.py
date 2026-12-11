@@ -297,10 +297,11 @@ class Radio:
         self.job = None                   # scheduled capture in progress
         self.job_prev = None
         self.scheduler = Scheduler(self, settings)
-        from .satrx import SatRx
+        from .satrx import PassRx3, SatRx
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) watching 406 MHz distress beacons
+        self.passrx3 = PassRx3(self)         # the discone dongle helping the dipole with weaker Meteor passes
         from .lbandrx import LbandRx
         self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF
         from .receivers import ReceiverHub
@@ -377,6 +378,10 @@ class Radio:
             self.satrx.shutdown()
         except Exception:
             swallowed(log, "engine:234")
+        try:
+            self.passrx3.shutdown()
+        except Exception:
+            swallowed(log, "engine:passrx3")
         try:
             self.rx3.shutdown()
         except Exception:

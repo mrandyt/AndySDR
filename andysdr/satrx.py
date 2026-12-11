@@ -51,12 +51,13 @@ class FrozenTuner(Exception):
     pass
 
 class SatRx:
-    def __init__(self, radio):
+    def __init__(self, radio, tag="rx2"):
         self.radio = radio
         self.s = radio.s
+        self.tag = tag            # "rx2" the dipole; "rx3" the discone dongle when it helps with a pass (PassRx3)
         self.lock = threading.RLock()
-        self.passlog = passlog.PassLog(os.path.join(data_dir(), "passes_rx2.jsonl"))
-        self.decoders = DecoderManager(self.s, self._emit, tag="rx2")
+        self.passlog = passlog.PassLog(os.path.join(data_dir(), f"passes_{tag}.jsonl"))
+        self.decoders = DecoderManager(self.s, self._emit, tag=tag)
         self.decoders.freq_fn = lambda: self.freq
         self.decoders.job_fn = lambda: self.job
         self.decoders.rate_fn = lambda: self.fs
@@ -358,7 +359,7 @@ class SatRx:
             self.job_gain = float(dev.gain)
             self.pass_meter = passlog.PassMeter(self.pass_el)
             # the correction already set goes with it: the advice must be "change -46 to +44", not "set +90" (7 Dec)
-            self.freq_check = freqcheck.Tracker(self._nominal_freq(job), "rx2", cur_ppm=self.cfg()["ppm"])
+            self.freq_check = freqcheck.Tracker(self._nominal_freq(job), self.tag, cur_ppm=self.cfg()["ppm"])
             self._fc_t = 0.0
             self.passlog.open_key = job.get("id")
             self.decoders.pass_key = job.get("id")
@@ -617,7 +618,7 @@ class SatRx:
             sm = meter.summary()
             rec = {"key": job["id"], "sat": job["sat"], "name": str(job["name"]).split(" pass")[0], "action": job.get("action"),
                    "start": int(meter.t0), "end": int(time.time()), "max_el": job.get("max_el"), "gain_mode": job.get("gain_mode"),
-                   "stopped": why, "images": self.pass_images, "rx": "rx2", **sm}
+                   "stopped": why, "images": self.pass_images, "rx": self.tag, **sm}
             fres = fc.result() if fc is not None else None
             if fres:
                 rec["freq_check"] = {k: fres[k] for k in ("median", "ppm", "spread", "n", "verdict")}
@@ -634,7 +635,7 @@ class SatRx:
             self.pass_images = 0
             self.passlog.add(rec)
             try:
-                self.radio._health_pass("rx2", rec)
+                self.radio._health_pass(self.tag, rec)
             except Exception:                            # noqa: BLE001
                 log.exception("station health (rx2)")
             self._push_live(force=True)
@@ -658,14 +659,14 @@ class SatRx:
         merger = getattr(self.radio, "merger", None)        # if the main radio took this pass too, merge them
         if merger is not None:
             try:
-                merger.report(key, out_dir, "rx2")
+                merger.report(key, out_dir, self.tag)
             except Exception:                               # noqa: BLE001
                 log.exception("second receiver merge report")
         rec = self.passlog.find(key)
         if rec:
             log.info("second receiver pass report: %s - %s", rec.get("name"), self.passlog.result(rec))
             try:
-                self.radio._emit("pass_done", {"name": rec.get("name"), "rx": "rx2", "images": rec.get("images", 0), "fill": rec.get("fill"),
+                self.radio._emit("pass_done", {"name": rec.get("name"), "rx": self.tag, "images": rec.get("images", 0), "fill": rec.get("fill"),
                                                "max_el": rec.get("max_el"), "poor": bool(rec.get("poor"))})
             except Exception:                        # noqa: BLE001
                 log.exception("pass alert")
@@ -844,3 +845,43 @@ class SatRx:
     def shutdown(self):
         if self.job is not None:
             self.end_job("program closed")
+
+
+class PassRx3(SatRx):
+    """The discone dongle helping the dipole with a Meteor pass.
+
+    Meteor is circularly polarised and each straight aerial fades at different moments, so two of them heard together
+    fill each other's gaps: both recordings are merged frame by frame afterwards (satmerge).  The discone dongle normally
+    runs ADS-B (Receiver 3); for a pass it is handed over here and given back at the end.  Andy, 11 Dec 2026.
+    Settings: rx3_passes (on/off), rx3_pass_gain, rx3_pass_max_el (only passes peaking below this; 0 = every pass)."""
+
+    def __init__(self, radio):
+        super().__init__(radio, tag="rx3")
+        self._gain_range = (0.0, 49.6)
+
+    def cfg(self):
+        s = self.s
+        rx3 = getattr(self.radio, "rx3", None)
+        dev = rx3.cfg()["device"] if rx3 is not None else ""
+        return {"enabled": bool(s.get("rx3_passes", False)) and bool(dev), "device": dev,
+                "gain": float(s.get("rx3_pass_gain", 40.0)), "gain_mode": "fixed", "both": False,
+                "bias": False, "ppm": int(s.get("rx3_pass_ppm", 0) or 0)}
+
+    def wants(self, job):
+        """Help with this pass?  Only weaker ones when a ceiling is set: on a high pass the dipole alone is enough."""
+        if not self.cfg()["enabled"]:
+            return False
+        top = float(self.s.get("rx3_pass_max_el", 45) or 0)
+        el = job.get("max_el")
+        return not top or el is None or float(el) < top
+
+    def candidates(self, force=False):
+        found = self._enumerate(True)                    # the dongle was only just let go of by Receiver 3
+        want = self.cfg()["device"]
+        return [d for d in found if d.key == want]
+
+    def configure(self, who="", **kw):                   # its settings belong to Receiver 3's screen
+        return None
+
+    def _push_live(self, force=False):                   # the Receiver 2 screen shows the dipole, not this
+        return None
