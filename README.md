@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.26** – **Digital voice plays on the discone** (it only played the raw signal). **Everything follows the receiver you view**: the step keys, STORE, memory recall, REC and STEP act on it; controls only the RSP2 has (AGC, bandwidth, notch, PRI) say so and are dimmed; span, mode and the lights show it. A **digital status line** (DMR · CC1 · idle / data / voice) shows a locked decoder even when nobody is talking. Each receiver has its own step size. Function keys and arrows are compact.
+**Latest: 2.1.27** – **Garbled digital voice fixed**: a false lock could be remembered for a frequency (167.925 MHz DMR had been remembered as NXDN), so every later call there was decoded with the wrong system. A lock is now only held or remembered when nearly all frames are clean, and the old remembered systems are forgotten once and relearned. **A satellite pass no longer takes the discone** while you are listening on it or searching. The status line no longer shows "no sync" as a system, and the quick-row drop-downs are readable again.
+
+**2.1.26** – **Digital voice plays on the discone** (it only played the raw signal). **Everything follows the receiver you view**: the step keys, STORE, memory recall, REC and STEP act on it; controls only the RSP2 has (AGC, bandwidth, notch, PRI) say so and are dimmed; span, mode and the lights show it. A **digital status line** (DMR · CC1 · idle / data / voice) shows a locked decoder even when nobody is talking. Each receiver has its own step size. Function keys and arrows are compact.
 
 2.1.25 – **Discone smoother**: the waterfall draws 20 rows a second (it was about 10, jerky), the sound stays within about 0.3 s of the picture (it could drift over a second behind), the SQUELCH slider shows the squelch of the receiver you are viewing (it showed the RSP2's), and a new channel drops Auto ID's digital demodulator back to NFM.
 
