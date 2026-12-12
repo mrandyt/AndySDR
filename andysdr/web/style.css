@@ -2117,3 +2117,6 @@ body:not(.phone)[data-theme] .radio .radio-right .fkeys .key-more { grid-column:
 .rope s i::after { background: rgba(255,255,255,.35); }
 .rope.sql s { background: var(--lcd-acc, #39ff14) !important; box-shadow: none !important; }
 .rope-wrap u { box-shadow: none; }
+/* RX box: the receiver lights kept clear of the rounded corner - "L-band" ran into the edge (Andy, 12 Dec) */
+body:not(.phone)[data-theme] .tchip.rxchip { padding-right: 14px; padding-left: 14px; }
+[data-theme] .tchip.rxchip .rxleds { flex-wrap: wrap; justify-content: flex-start; gap: 4px 12px; font-size: 12.5px; min-width: 0; }
