@@ -1065,6 +1065,8 @@ class Rx3:
         if a["owned"]:                                   # the decoder Auto started belonged to the old channel
             a["owned"] = False
             self.decoder_stop()
+            if self.m_mode in ("DIG", "DIG25"):
+                self.m_mode = "NFM"                      # ...and so did its digital demodulator: a new channel starts as NFM
 
     def _auto_feed(self, out, freq=None, label_only=False):
         mode = self.cfg()["scan_mode"] if label_only else self.m_mode

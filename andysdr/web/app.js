@@ -159,7 +159,10 @@ function send(o) {
   }
   if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
     const r = { cmd: "rx_cmd", id, action: RX_ACTIONS[o.cmd] };
-    if (o.cmd === "tune") { r.freq = o.freq; if (o.mode) r.mode = o.mode; } else r.value = o.value;
+    if (o.cmd === "tune") {
+      r.freq = o.freq; if (o.mode) r.mode = o.mode;
+      if (id === "discone" && window.RX3S) { RX3S.manual = true; RX3S.m_freq = o.freq; if (o.mode) RX3S.m_mode = o.mode; setTimeout(renderLCD, 0); }
+    } else r.value = o.value;
     o = r;
   }
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
@@ -193,8 +196,15 @@ function wheelTune(dir) {                             // scroll tunes the receiv
   const step = S.step || 12500;
   send({ cmd: "tune", freq: Math.round((r.freq || 0) + dir * step) });   // send() routes this to the viewed receiver
 }
-function vfoFreq() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0); }
-function vfoMode() { const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
+function disconeLive() {                              // the discone's own status (pushed at once) - the receivers list is polled every 3 s,
+  const d = window.RX3S;                                // so tuning it looked laggy: the VFO caught up seconds later (12 Dec)
+  if (window.RXID !== "discone" || !d) return null;
+  if (d.manual) return { f: d.m_freq, m: d.m_mode };
+  if (d.mode === "scan") return { f: d.scan_freq, m: d.scan_mode };
+  return null;
+}
+function vfoFreq() { const l = disconeLive(); if (l && l.f) return l.f; const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0); }
+function vfoMode() { const l = disconeLive(); if (l && l.m) return String(l.m).toUpperCase(); const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
 function setRxView(id) {
   window.RXID = id;
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
@@ -316,7 +326,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") renderSignal(); window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); } window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
