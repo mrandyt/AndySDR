@@ -2058,9 +2058,15 @@ let decLen = 0;
    "DMR · CC1 · data" - so a locked but quiet channel no longer looks like a dead decoder (12 Dec). */
 let dsdSt = { t: 0, txt: "" };
 function dsdPretty(text) {
+  if (/no sync/i.test(text)) return Date.now() - dsdSt.t < 4000 ? null : "Digital · waiting for a signal";   // "Sync: no sync" read as system "NO"
   const m = /Sync:\s*\+?([A-Za-z0-9]+)(.*)$/.exec(text);
-  if (!m) return Date.now() - dsdSt.t < 4000 ? null : (/no sync/i.test(text) ? "Digital · waiting for a signal" : null);
+  if (!m) return null;
   const sys = m[1].replace(/^P25p/i, "P25 P").toUpperCase(), rest = m[2];
+  // one stray sync of another system (DSD-FME trying frame types on a quiet channel showed "P25 P2 · locked") is not a lock:
+  // a new system has to be seen twice within 3 s before it is shown
+  if (sys !== dsdSt.sys) {
+    if (dsdSt.cand !== sys || Date.now() - (dsdSt.candT || 0) > 3000) { dsdSt.cand = sys; dsdSt.candT = Date.now(); return null; }
+  }
   const cc = /Color Code=(\d+)/i.exec(rest), nac = /NAC[:=]?\s*([0-9A-F]+)/i.exec(rest), ran = /RAN[:=]?\s*(\d+)/i.exec(rest);
   const slot = /\[slot(\d)\]/i.exec(rest), last = (rest.split("|").pop() || "").trim().toUpperCase();
   let st = "";
@@ -2071,7 +2077,7 @@ function dsdPretty(text) {
   const bits = [sys, cc ? "CC" + (+cc[1]) : nac ? "NAC " + nac[1] : ran ? "RAN " + ran[1] : "", st || "locked"].filter(Boolean);
   const txt = bits.join(" · ");
   if (st === "idle" && /voice/.test(dsdSt.txt) && Date.now() - dsdSt.t < 1500) return null;   // idle frames interleave with a call's other slot
-  dsdSt = { t: Date.now(), txt };
+  dsdSt = { t: Date.now(), txt, sys };
   return txt;
 }
 function decLine(text, t, dec, rxTag) {
