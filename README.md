@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.22** – **Discone search about 100x faster**: one look checks every channel in a 0.8 MHz slice (was one channel per ~0.5 s), so 162–174 MHz takes seconds, and it stops on the strongest signal. The SCAN / SRCH / HOLD / MAN keys light for the receiver you are viewing; the RX drop-down names what the discone is doing (Search, ADS-B, Manual, Meteor pass...).
+**Latest: 2.1.23** – **Auto ID on the discone**: listening on the discone now identifies the signal and starts its decoder (DMR, NXDN, POCSAG...) like the RSP2 does; a decoder you pick is never swapped. **RSP2 HF only** option: tuning or searching above 30 MHz while viewing the RSP2 switches to the discone.
+
+2.1.22 – **Discone search about 100x faster**: one look checks every channel in a 0.8 MHz slice (was one channel per ~0.5 s), so 162–174 MHz takes seconds, and it stops on the strongest signal. The SCAN / SRCH / HOLD / MAN keys light for the receiver you are viewing; the RX drop-down names what the discone is doing (Search, ADS-B, Manual, Meteor pass...).
 
 2.1.21 – **Discone search fixed**: SRCH, SKIP, L/O, Stop and the squelch now act on the receiver you are viewing (they went to the RSP2); L/O lockouts on the discone are remembered; the squelch changes live without restarting the dongle; search audio stays on. **Discone back to ADS-B after a Meteor pass** (retries while the pass still holds the dongle – it used to freeze). **WEFAX**: phasing lines in the middle of a chart start a new, aligned chart (two charts were glued, half shifted). **RTL-SDR Blog V4 / V4L**: bundled RTL-SDR Blog driver; HF 0.5–28.8 MHz on a V4 without direct sampling.
 
