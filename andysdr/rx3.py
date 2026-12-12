@@ -128,6 +128,13 @@ class Rx3:
                 "pass_max_el": float(s.get("rx3_pass_max_el", 45))}
 
     def configure(self, **kw):
+        if kw and set(kw) <= {"scan_sq"}:               # the squelch slider: change it live, no dongle restart (12 Dec)
+            self.s["rx3_scan_sq"] = max(-120.0, min(0.0, float(kw["scan_sq"])))
+            self.s.save()
+            if getattr(self, "mrx", None) is not None and self.status().get("mode") == "scan":
+                self.mrx.squelch_db = self.s["rx3_scan_sq"]
+            self._push()
+            return
         if "enabled" in kw:
             self.s["rx3_enabled"] = bool(kw["enabled"])
         if "device" in kw:
@@ -242,6 +249,20 @@ class Rx3:
         self.manual = True
         self._retune = True
         self._push()
+
+    def _lockouts(self):
+        lo = self.s.get("rx3_scan_lockouts") or []
+        return lo if isinstance(lo, list) else []
+
+    def scan_request(self, what):
+        """SKIP ("skip") or L/O ("lockout") on the discone's search; the scan loop acts on it at its next block."""
+        if self.status().get("mode") != "scan" or self.manual:
+            raise ValueError("SKIP and L/O work while the discone is searching")
+        self._scan_req = what
+
+    def scan_lockouts_clear(self):
+        self.s["rx3_scan_lockouts"] = []
+        self.s.save()
 
     def _min_hz(self):
         """24 MHz on the usual R820T dongles; 0.5 MHz when this receiver's dongle is an RTL-SDR Blog V4 (HF upconverter)."""
@@ -707,6 +728,24 @@ class Rx3:
         # a signal must clear the squelch AND stand well above the noise floor, so a high gain cannot jam it open
         open_ = lv > self.cfg()["scan_sq"] and lv > floor + SCAN_MARGIN
         skip = getattr(self, "scan_skip", {})
+        req, self._scan_req = getattr(self, "_scan_req", None), None
+        if req:                                          # SKIP / L/O pressed while viewing the discone (12 Dec)
+            f = int(self.scan_freq)
+            if req == "lockout":
+                lo = self._lockouts()
+                if f not in lo:
+                    lo.append(f)
+                    self.s["rx3_scan_lockouts"] = sorted(lo)
+                    self.s.save()
+                self._log(f"Receiver 3 scan: {f/1e6:.4f} MHz locked out")
+            else:
+                skip[f] = now + 20
+                self.scan_skip = skip
+                self._log(f"Receiver 3 scan: skipped {f/1e6:.4f} MHz (ignored for 20 s)")
+            self.scan_parked = False
+            self._scan_next()
+            self._push()
+            return
         if self.scan_parked and now - getattr(self, "scan_since", now) > SCAN_MAXPARK:
             skip[self.scan_freq] = now + 300             # a carrier that never goes away: skip it for 5 minutes
             self.scan_skip = skip
@@ -714,7 +753,7 @@ class Rx3:
             self.scan_parked = False
             self._scan_next()
             return
-        if not self.scan_parked and skip.get(self.scan_freq, 0) > now:
+        if not self.scan_parked and (skip.get(self.scan_freq, 0) > now or int(self.scan_freq) in self._lockouts()):
             self._scan_next()
             return
         if self.scan_parked:

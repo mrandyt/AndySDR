@@ -132,6 +132,9 @@ function send(o) {
           scan_mode: ["NFM", "FM", "AM", "WFM"].includes(o.mode) ? o.mode : "NFM" };
     toast(`Discone searching ${(o.scan_lo / 1e6).toFixed(3)}–${(o.scan_hi / 1e6).toFixed(3)} MHz – ADS-B paused until you stop it`, "info");
   }
+  if (id === "discone" && o && !o.main && (o.cmd === "skip" || o.cmd === "lockout")) {
+    o = { cmd: "rx_cmd", id, action: o.cmd };              // SKIP / L/O act on the discone's search, not the RSP2's (12 Dec)
+  }
   if (id === "discone" && o && !o.main && o.cmd === "manual" && window.RX3S && RX3S.job === "scan") {
     o = { cmd: "rx3_cfg", job: "auto" };                      // stop the discone's search: back to its automatic jobs (ADS-B etc.)
   }
@@ -454,7 +457,8 @@ function renderLCD() {
   flag("fScan", S.scan === "scan" || (S.scan === "hold" && S.scan_prev === "scan"));
   flag("fSrch", S.scan === "search" || (S.scan === "hold" && S.scan_prev === "search"));
   flag("fHold", S.scan === "hold");
-  $("lcdSkipRow").hidden = !(S.scan === "scan" || S.scan === "search" || S.scan === "hold");   // the SKIP button shows while scanning
+  $("lcdSkipRow").hidden = !(S.scan === "scan" || S.scan === "search" || S.scan === "hold"   // the SKIP button shows while scanning
+    || (window.RXID === "discone" && window.RX3S && RX3S.mode === "scan"));                       // ...or while the discone searches
   flag("fMan", S.scan === "manual");
   flag("fPri", !!S.priority);
   flag("fLo", S.channel && S.channel.lockout);
