@@ -513,7 +513,13 @@ function renderLCD() {
   const viewing = (window.RXID || "lband") !== "lband";
   const bandName = (f) => { const b = f ? bandsAt(f).filter((x) => !x.point)[0] : null; return b ? b.name.toUpperCase() : "MANUAL"; };
   if (entry) tag = bankMode ? "BANK ? (0-9)" : "ENTER FREQ (E) OR CH (MAN)";
-  else if (viewing) { const r = rxView(); tag = (r && r.doing ? r.doing : bandName(vfoFreq())).toUpperCase(); }  // the band / job of the receiver you are viewing, not the main radio
+  else if (viewing) {                                     // the band / job of the receiver you are viewing, not the main radio
+    const r = rxView(), m = window.RXID === "discone" && window.RX3S && RX3S.running ? RX3S.mode : "";
+    // short words that fit the display: the full job text ("ADS-B - aircraft positions on the map") scrolled and was
+    // caught half way, cut off at both ends (12 Dec)
+    const SHORT = { adsb: "ADS-B · AIRCRAFT MAP", vdl2: "VDL2 · AIRCRAFT TEXT", meteor: "METEOR PINGS · GRAVES", sonde: "WEATHER BALLOONS", scan: "SEARCHING" };
+    tag = (SHORT[m] || (m === "manual" ? bandName(vfoFreq()) : (r && r.doing ? r.doing : bandName(vfoFreq())))).toUpperCase();
+  }
   else if (S.job) tag = "SCHEDULED: " + S.job.name.toUpperCase();
   else if (bankMode) tag = "PRESS 0-9 TO TOGGLE BANK";
   else if (S.channel) tag = S.channel.name || `BANK ${S.channel.bank} CH ${S.channel.ch}`;

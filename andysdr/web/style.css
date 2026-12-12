@@ -2098,3 +2098,22 @@ body:not(.phone)[data-theme] .radio .radio-right .fkeys .key-more { grid-column:
 #decBtns.dec-grid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)) !important; gap: 6px !important; }
 #decBtns.dec-grid > .key.q { white-space: nowrap; font-size: 11px; min-height: 28px; }
 
+
+/* ===================================================================== display, tidied (12 Dec)
+   Still the black screen with the big segment digits; the rest now matches the tidy panels: square-ish corners like the
+   cards, no neon glow, and one accent colour taken from the theme (teal in Arctic, red in Crimson ...) instead of
+   purple / pink / green. Lit status pills are clear, unlit ones are quiet. */
+[data-theme] .lcd { --lcd-acc: color-mix(in srgb, var(--accent) 62%, #ffffff); border-radius: 6px !important; border: 1px solid #1c2129 !important; box-shadow: none !important; }
+[data-theme] .lcd-flags span { color: #3b434f; border-color: transparent; background: rgba(255,255,255,.04); border-radius: 3px !important; }
+[data-theme] .lcd-flags span.on { color: #0b0f14 !important; background: var(--lcd-acc) !important; border-color: var(--lcd-acc) !important; box-shadow: none !important; }
+[data-theme] .lcd-flags span#fRec.on { background: #ff6b6b !important; border-color: #ff6b6b !important; color: #0b0f14 !important; }
+[data-theme] .lcd-banks span.on, [data-theme] .lcd-ch small, [data-theme] .lcd-unit { color: var(--lcd-acc); }
+[data-theme] .lcd-banks span.cur { border-bottom-color: var(--lcd-acc); }
+[data-theme] .lcd-mode { border-color: var(--lcd-acc); color: var(--lcd-acc); border-radius: 3px; }
+[data-theme] .lcd-decode { color: var(--lcd-acc); }
+.rope s { filter: none !important; }
+/* the signal bar keeps a proper meter's colours - green, yellow, orange, red - Andy likes the orange there (12 Dec) */
+.rope s i { background-image: linear-gradient(90deg, #1fcf6a 0%, #b8e04a 40%, #ffc43a 62%, #ff8a1f 80%, #ff3b3b 100%) !important; }
+.rope s i::after { background: rgba(255,255,255,.35); }
+.rope.sql s { background: var(--lcd-acc, #39ff14) !important; box-shadow: none !important; }
+.rope-wrap u { box-shadow: none; }
