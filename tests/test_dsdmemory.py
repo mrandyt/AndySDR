@@ -231,5 +231,18 @@ check("... and what is learned afterwards is kept", v._dsd_recall() == 0 and len
 v2 = mgr(); v2.log = said.append; v2.settings = v.settings
 check("... across restarts (not forgotten twice)", v2._dsd_recall() == 0)
 
+# a quiet spell on a frequency whose system is known: Auto stays on that system (it rotated to NXDN between DMR calls)
+q = cyc(); q.settings["dsd_memory"] = {"167925": ["-ft"]}; q.settings["dsd_memory_rev"] = D.DecoderManager.DSD_MEMORY_REV
+q.dsd_try = 0; q.dsd_t0 = time.time() - 300; q.dsd_keep_t = time.time() - 600
+run_cycle(q)
+check("quiet on a frequency with a known system: Auto waits on it, no rotating", not q.launched, q.launched)
+q2 = cyc(); q2.settings["dsd_memory"] = {"167925": ["-ft"]}; q2.settings["dsd_memory_rev"] = D.DecoderManager.DSD_MEMORY_REV
+q2.dsd_try = 1; q2.dsd_t0 = time.time() - 300
+run_cycle(q2)
+check("... but if it is on some other system it still moves on", len(q2.launched) >= 1, q2.launched)
+q3 = cyc(); q3.dsd_t0 = time.time() - 300
+run_cycle(q3)
+check("an unknown frequency still tries the frame types in turn", len(q3.launched) >= 1, q3.launched)
+
 print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

@@ -1172,6 +1172,12 @@ class DecoderManager:
             keep_t = getattr(self, "dsd_keep_t", 0.0)
             if keep_t and now - keep_t < self.DSD_STAY_S:
                 continue
+            # this frequency's own system (it locked solidly here before): wait on it for the next call, however long the
+            # quiet. Auto used to rotate through NXDN / dPMR / ... in every quiet spell, so the next DMR call on 167.925
+            # was often met by the wrong decoder - no voice, or garbled voice (12 Dec)
+            rec = self._dsd_recall()
+            if rec is not None and self.dsd_try == rec:
+                continue
             if now - self.dsd_t0 < self.DSD_TRY_S:
                 continue
             if not (self.tcp and self.tcp.clients):          # still starting up
