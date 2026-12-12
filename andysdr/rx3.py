@@ -416,6 +416,7 @@ class Rx3:
 
     def stop(self):
         self.run = False
+        self._ping_close()
         if self.adsb_on:
             try:
                 self.radio.adsb.stop()
@@ -734,6 +735,8 @@ class Rx3:
             self.adsb_on = False
         if old == "vdl2" and m != "vdl2":
             self.vdec = None
+        if old == "meteor" and m != "meteor":
+            self._ping_close()                           # the night's meteor replay is finished
         self.mode = m
         self.scan = None
         if m == "adsb":
@@ -990,8 +993,10 @@ class Rx3:
         elif self.mode == "meteor":
             a, self.usb_zi = sps.lfilter(self.usb, 1.0, y, zi=self.usb_zi)
             audio = np.real(a).astype(np.float32)
+            self._ping_hist(audio)
             for p in self.radio.meteors.feed(audio * 20.0, GRAVES):
                 self.pings += 1
+                self._ping_save(p)
                 self.radio._emit("meteor", {"who": "Meteor ping (Receiver 3)", "to": f"{p['secs']} s",
                                             "text": f"{p['snr']} dB, Doppler {p['doppler']:+d} Hz", "freq": GRAVES})
         elif self.mode == "sonde" and self.sdec is not None:
@@ -1202,6 +1207,65 @@ class Rx3:
             self.decoder_stop()                          # back to plain voice
             a["owned"] = False
         self._push()
+
+    # ---------------------------------------------------------------- meteor replay
+    # Every ping of a meteor night goes into one recording, one after another with a short gap: the night's REPLAY, in
+    # the RECORDINGS tab as meteors_<date>.wav (Andy, 12 Dec). A whole night of plain hiss would be 2 GB and mostly
+    # nothing; the pings alone are a few minutes. Each clip runs from 1 s before the ping to 0.5 s after it.
+    PING_RATE = 16000
+    PING_KEEP_S = 10.0
+
+    def _ping_hist(self, audio):
+        h = getattr(self, "_phist", None)
+        h = audio if h is None else np.concatenate((h, audio))
+        keep = int(48000 * self.PING_KEEP_S)
+        self._phist = h[-keep:]
+
+    def _ping_save(self, p):
+        try:
+            import os
+            import wave
+            from .config import data_dir
+            h = getattr(self, "_phist", None)
+            if h is None or not len(h):
+                return
+            n = int(48000 * min(self.PING_KEEP_S, float(p.get("secs") or 0.1) + 1.6))
+            x = h[-n:]
+            x = x[: len(x) // 3 * 3].reshape(-1, 3).mean(axis=1)          # 48 -> 16 kHz (the ping is near 1 kHz)
+            pk = float(np.max(np.abs(x))) if len(x) else 0.0
+            if pk > 0:
+                x = x * (0.8 / pk)                                        # every ping equally loud
+            x = np.concatenate((x, np.zeros(int(self.PING_RATE * 0.3), np.float32)))   # a short gap before the next
+            pcm = np.clip(x * 32767, -32767, 32767).astype("<i2").tobytes()
+            night = time.localtime(float(p.get("t") or time.time()) - 12 * 3600)        # a night after midnight still counts as the evening's
+            name = time.strftime("meteors_%Y%m%d_night.wav", night)
+            folder = os.path.join(data_dir(), "recordings")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            w = getattr(self, "_pwav", None)
+            if w is None or getattr(self, "_pwav_path", None) != path:
+                self._ping_close()
+                if os.path.exists(path):                                 # restarted in the night: carry on in a new part
+                    k = 2
+                    while os.path.exists(path[:-4] + f"_part{k}.wav"):
+                        k += 1
+                    path = path[:-4] + f"_part{k}.wav"
+                w = wave.open(path, "wb")
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.PING_RATE)
+                self._pwav, self._pwav_path = w, os.path.join(folder, name)
+                self._log(f"Receiver 3: meteor pings are being saved to {os.path.basename(path)} (RECORDINGS tab)")
+            w.writeframes(pcm)                                            # the header is updated on every write
+        except Exception:                                                 # noqa: BLE001 - never upset the receiver
+            log.exception("rx3 meteor replay")
+
+    def _ping_close(self):
+        w = getattr(self, "_pwav", None)
+        self._pwav = None
+        if w is not None:
+            try:
+                w.close()
+            except Exception:                                             # noqa: BLE001
+                pass
 
     def _hours(self):
         try:
