@@ -212,7 +212,8 @@ class Rx3:
     def manual_on(self, on):
         self.manual = bool(on)
         if not self.manual:
-            self.want_audio = False
+            if self.cfg()["job"] != "scan":          # a search plays its stops: leaving hand-tuning used to mute it (12 Dec)
+                self.want_audio = False
             d = getattr(self, "decoders", None)
             if d is not None and d.active:
                 d.stop()
