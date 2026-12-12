@@ -309,7 +309,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") renderSignal(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -4373,11 +4373,13 @@ $("repPosGeo").onclick = () => {
 const SIG_DIGITAL = /DMR|P25|NXDN|dPMR|Digital|Pager|APRS|DTMF|TETRA/;
 let sigHold = 0, sigShown = null, sigAt = 0;
 function renderSignal() {
-  let r = S.signal;
+  const v3 = window.RXID === "discone", R3 = window.RX3S || {};    // the discone has its own Auto ID now (12 Dec)
+  const SIG = v3 ? (R3.signal || null) : S.signal, DEC = v3 ? (R3.decoder || "") : S.decoder, FRQ = v3 ? R3.m_freq : S.freq;
+  let r = SIG;
   /* a signal that drops out for a moment (squelch closing between words, a brief fade) keeps its label for a few seconds -
      the chip no longer flickers on and off - but it goes at once when the radio has been retuned */
-  if (r) { sigShown = r; sigAt = S.freq; clearTimeout(sigHold); sigHold = 0; }
-  else if (sigShown && sigAt === S.freq) {
+  if (r) { sigShown = r; sigAt = FRQ; clearTimeout(sigHold); sigHold = 0; }
+  else if (sigShown && sigAt === FRQ) {
     if (!sigHold) sigHold = setTimeout(() => { sigHold = 0; sigShown = null; renderSignal(); }, 5000);
     r = sigShown;
   } else sigShown = null;
@@ -4385,12 +4387,12 @@ function renderSignal() {
     const el = $(id);
     if (!r) { el.hidden = true; continue; }
     el.hidden = false;
-    const dec = r.decoder && S.decoder === r.decoder ? " → decoding" : (r.decoder && S.decoder && S.decoder !== r.decoder ? " (your decoder kept)" : "");
+    const dec = r.decoder && DEC === r.decoder ? " → decoding" : (r.decoder && DEC && DEC !== r.decoder ? " (your decoder kept)" : "");
     el.textContent = (r.stable === false ? "? " : "◉ ") + r.label + dec;
     el.className = "sig-chip " + (r.kind === "SSTV" || r.kind === "WEFAX" ? "pic" : SIG_DIGITAL.test(r.kind) ? "dig" : "ana");
     el.title = `Identified automatically · SNR ${r.snr ?? "?"} dB · bandwidth ${r.bw ?? "?"} kHz` + (r.baud ? ` · ${r.baud} Bd` : "");
   }
-  if (S.signal && r.stable !== false && !S.decoder) lcdText($("lcdDecode"), "ID: " + r.label);
+  if (SIG && r.stable !== false && !DEC) lcdText($("lcdDecode"), "ID: " + r.label);
 }
 $("muteDig").onchange = (e) => send({ cmd: "settings", values: { mute_digital_audio: e.target.checked }, quiet: true });
 $("dsdVia").onchange = (e) => {

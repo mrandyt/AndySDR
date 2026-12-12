@@ -216,7 +216,7 @@ class Rx3:
         d = getattr(self, "decoders", None)
         return d.active if d is not None else None
 
-    def decoder_start(self, dec_id, sub="auto"):
+    def decoder_start(self, dec_id, sub="auto", auto=False):
         if dec_id not in DISCONE_DECODERS:
             raise ValueError(f"{dec_id} cannot run on the discone receiver")
         main = getattr(self.radio, "decoders", None)
@@ -229,6 +229,8 @@ class Rx3:
         self.manual = True                               # a decoder needs the receiver parked on one frequency
         self._retune = True
         self._dec().start(dec_id, sub)
+        if not auto and getattr(self, "auto", None) is not None:
+            self.auto["owned"] = False                   # your choice: Auto ID will not swap or stop it
         self._log(f"Receiver 3: {dec_id} decoder started on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
         self._push()
 
@@ -271,6 +273,7 @@ class Rx3:
             if f is not None and self._min_hz() <= f <= RTL_MAX_HZ:   # CW / LSB defaults are HF - keep the current frequency
                 self.m_freq = f
         self.manual = True
+        self._auto_reset()
         self._retune = True
         self._push()
 
@@ -588,6 +591,10 @@ class Rx3:
                     self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
                                                    "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
+        try:
+            self._auto_feed(out)                         # Auto ID on the discone too (12 Dec - it only ran on the RSP2)
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 auto-identify")
         self.m_level = round(float(out["level_db"]), 1)
         if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
             try:
@@ -1013,7 +1020,114 @@ class Rx3:
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
-                    beacons=self.beacons[:20])
+                    beacons=self.beacons[:20], signal=getattr(self, "signal", None) if self.manual else None)
+
+    # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
+    def _auto(self):
+        a = getattr(self, "auto", None)
+        if a is None:
+            import queue
+            from collections import deque
+            from .autodetect import SignalClassifier
+            a = self.auto = {"cls": SignalClassifier(), "q": queue.Queue(maxsize=1), "busy": False, "gen": 0,
+                             "owned": False, "failed": set(), "pre": deque(maxlen=30), "result": None}
+            threading.Thread(target=self._auto_worker, name="rx3-autoid", daemon=True).start()
+        return a
+
+    def _auto_reset(self):
+        a = getattr(self, "auto", None)
+        self.signal = None
+        if a is None:
+            return
+        a["cls"].reset(forget=True)
+        a["cls"].history.clear()
+        a["gen"] += 1
+        a["failed"].clear()
+        a["pre"].clear()
+        if a["owned"]:                                   # the decoder Auto started belonged to the old channel
+            a["owned"] = False
+            self.decoder_stop()
+
+    def _auto_feed(self, out):
+        if not self.s.get("auto_identify", True) or self.m_mode == "WFM":
+            return
+        a = self._auto()
+        res, a["result"] = a["result"], None
+        if res is not None and res[1] == a["gen"]:
+            self._auto_apply(a["cls"].decide(res[0]))
+        d = getattr(self, "decoders", None)
+        active = d.active if d is not None else None
+        if active and not a["owned"]:
+            return                                       # you chose a decoder: leave it alone
+        if active in ("ft8", "wspr", "rtty", "wefax", "sstv", "sonde", "acars"):
+            return
+        if not out.get("squelch_open"):
+            a["cls"].reset()
+            a["pre"].clear()
+            return
+        if not active:
+            a["pre"].append(out)
+        got = a["cls"].collect(out)
+        if got and not a["busy"]:
+            try:
+                a["q"].put_nowait((got, self.m_mode, self.m_freq, a["gen"]))
+                a["busy"] = True
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def _auto_worker(self):
+        a = self.auto
+        while True:
+            (iq, audio), mode, freq, gen = a["q"].get()
+            try:
+                res = a["cls"].classify(iq, audio, mode, freq)
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 classify")
+                res = None
+            a["busy"] = False
+            if res is not None:
+                a["result"] = (res, gen)                 # applied on the radio thread, at its next block
+
+    def _auto_apply(self, r):
+        if not r:
+            return
+        a = self.auto
+        self.signal = {k: r.get(k) for k in ("kind", "label", "stable", "decoder", "sub", "snr", "bw", "baud", "conf")}
+        if not r.get("stable"):
+            self._push()
+            return
+        dec, sub = r.get("decoder") or "", r.get("sub") or "auto"
+        d = getattr(self, "decoders", None)
+        active = d.active if d is not None else None
+        if active and not a["owned"]:
+            return
+        if dec and dec in DISCONE_DECODERS and dec not in a["failed"]:
+            if active == dec and (dec != "dsd" or d.sub == sub):
+                return
+            if active == "dsd" and d.dsd_recent_sync(30):
+                return                                   # locked onto digital voice: don't swap it for one odd second
+            try:
+                self.decoder_start(dec, sub, auto=True)
+            except Exception as e:                       # noqa: BLE001
+                a["failed"].add(dec)
+                self._log(f"Receiver 3: Auto found {r.get('label')} but could not start its decoder ({e})")
+                return
+            a["owned"] = True
+            if dec in ("dsd", "pager", "data") and self.decoders is not None:
+                for past in list(a["pre"]):              # what was heard while it was being identified
+                    try:
+                        self.decoders.feed(past)
+                    except Exception:                    # noqa: BLE001
+                        break
+            a["pre"].clear()
+            self._log(f"Receiver 3: Auto – {r.get('label')} on {self.m_freq/1e6:.4f} MHz, decoder started")
+            log.info("rx3 auto-identify: %s -> %s/%s (%.4f MHz)", r.get("kind"), dec, sub, self.m_freq / 1e6)
+        elif active and a["owned"] and r.get("kind") in ("FM voice", "AM voice", "SSB voice"):
+            if active == "dsd" and d.dsd_recent_sync(30):
+                return
+            self.decoder_stop()                          # back to plain voice
+            a["owned"] = False
+        self._push()
 
     def _hours(self):
         try:
