@@ -172,7 +172,7 @@ function send(o) {
   }
   if (id === "discone" && o && !o.main && o.cmd === "manual" && window.RX3S && RX3S.job === "scan") {
     o = { cmd: "rx3_cfg", job: "adsb" };                      // stop the discone's search: back to ADS-B, its idle job. It was "auto",
-                                                              // which is the 406-beacon / meteor job - ADS-B was lost after every search (12 Dec)
+                                                              // which was the old 406-beacon / meteor job - ADS-B was lost after every search (12 Dec)
   }
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
@@ -272,7 +272,7 @@ function rxGainKnob() {                             // the gain knob's range and
   else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
 }
-const RX3_JOB_NAME = { adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", "406": "406 beacons", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
+const RX3_JOB_NAME = { adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
 function rxLabel(id) {                                  // the discone's name follows what it is doing (it said "ADS-B" while searching)
   if (id === "discone" && window.RX3S && RX3S.mode) return "Discone \u00b7 " + (RX3_JOB_NAME[RX3S.mode] || String(RX3S.mode).toUpperCase());
   return RX_NAMES[id];
@@ -5710,7 +5710,7 @@ function runGlow() {
   });
 }
 
-// ---- third receiver: 406 MHz beacons on the spare dongle
+// ---- third receiver: the discone dongle (ADS-B, VDL2, search, meteor showers)
 function renderRx3(d) {
   const sel = $("rx3Dev"); if (!sel) return;
   const opts = (d.devices || []).map(x => [x.key, x.label]);
@@ -5722,8 +5722,8 @@ function renderRx3(d) {
   $("rx3Showers").checked = d.showers !== false;
   if ($("rx3Passes")) { $("rx3Passes").checked = !!d.passes; if (document.activeElement !== $("rx3PassEl")) $("rx3PassEl").value = d.pass_max_el ?? 45;
     if (document.activeElement !== $("rx3PassGain")) $("rx3PassGain").value = d.pass_gain ?? 40; }
-  if ($("rx3Job") && document.activeElement !== $("rx3Job")) $("rx3Job").value = d.job || "auto";
-  if ($("rx3AutoOpts")) $("rx3AutoOpts").style.display = (d.job && d.job !== "auto") ? "none" : "";
+  if ($("rx3Job") && document.activeElement !== $("rx3Job")) $("rx3Job").value = d.job || "adsb";
+  if ($("rx3AutoOpts")) $("rx3AutoOpts").style.display = d.job === "showers" ? "" : "none";
   if ($("rx3ScanOpts")) $("rx3ScanOpts").style.display = (d.job === "scan") ? "" : "none";
   if ($("rx3ScanLo") && document.activeElement !== $("rx3ScanLo")) $("rx3ScanLo").value = ((d.scan_lo || 144e6) / 1e6).toFixed(3);
   if ($("rx3ScanHi") && document.activeElement !== $("rx3ScanHi")) $("rx3ScanHi").value = ((d.scan_hi || 146e6) / 1e6).toFixed(3);
@@ -5732,11 +5732,8 @@ function renderRx3(d) {
   $("rx3Stat").textContent = d.running ? `Now: ${d.doing}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB` + (d.mode === "vdl2" ? ` · ACARS ${d.acars || 0}` : d.mode === "adsb" ? " · see the ADS-B tab" : ` · meteor pings ${d.pings || 0}`) : (d.error ? "Not running: " + d.error : "Off");
   const mh = d.meteor_hours || [], mx = Math.max(1, ...mh.map((h) => h[1]));
   $("rx3Met").innerHTML = mh.some((h) => h[1]) ? `<div class="small"><b>Meteor pings per hour</b> (last 24 h)</div><div class="metchart">${mh.map((h) => `<div title="${new Date(h[0] * 1000).getHours()}:00 – ${h[1]} pings" style="height:${Math.round(100 * h[1] / mx)}%"></div>`).join("")}</div><div class="metaxis"><span>${new Date(mh[0][0] * 1000).getHours()}:00</span><span>now</span></div>` : "";
-  rx3Map(d.beacons || []);
-  $("rx3List").innerHTML = (d.beacons || []).length ? "<table class='tbl'><tr><th>Time</th><th>Kind</th><th>Type</th><th>Country</th><th>ID</th><th>Position</th><th>Check</th></tr>" +
-    d.beacons.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleTimeString()}</td><td>${b.selftest ? "self-test" : "<b>DISTRESS</b>"}</td><td>${esc(b.type)}</td><td>${esc(b.country)}</td><td>${b.hex}</td><td>${b.lat != null ? b.lat.toFixed(2) + ", " + b.lon.toFixed(2) : "–"}</td><td>${b.ok1 ? "OK" : "bad"}</td></tr>`).join("") + "</table>" : "<span class='muted'>No beacons heard yet (self-tests happen now and then; real ones are rare).</span>";
 }
-const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "auto",
+const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "adsb",
   ...($("rx3Passes") ? { passes: $("rx3Passes").checked, pass_max_el: +$("rx3PassEl").value || 0, pass_gain: +$("rx3PassGain").value || 40 } : {}) });
 ["rx3On", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job", "rx3Passes", "rx3PassEl", "rx3PassGain"].forEach(id => $(id) && $(id).addEventListener("change", rx3Send));
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
@@ -5905,19 +5902,3 @@ $("stdcExport").onclick = () => {
   toast(`Saved ${name} – look in this device's Downloads`);
 };
 
-// ---- 406 MHz beacons that sent a position: a small map (one 3x3 block of map tiles round the newest one)
-function rx3Map(bs) {
-  const el = $("rx3MapBox"); if (!el) return;
-  const pts = bs.filter((b) => b.lat != null && b.lon != null);
-  if (!pts.length) { el.innerHTML = ""; return; }
-  const z = 5, n = 2 ** z, T = 256;
-  const xy = (lat, lon) => [(lon + 180) / 360 * n * T, (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n * T];
-  const [cx, cy] = xy(pts[0].lat, pts[0].lon), tx = Math.floor(cx / T) - 1, ty = Math.floor(cy / T) - 1;
-  let h = "";
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-    const x = ((tx + i) % n + n) % n, y = ty + j;
-    if (y >= 0 && y < n) h += `<img src="https://tile.openstreetmap.org/${z}/${x}/${y}.png" style="left:${i * T}px;top:${j * T}px" alt="">`;
-  }
-  pts.forEach((b, k) => { const [px, py] = xy(b.lat, b.lon); h += `<i class="bdot ${b.selftest ? "" : "real"} ${k ? "" : "new"}" style="left:${px - tx * T}px;top:${py - ty * T}px" title="${esc(b.type)} ${esc(b.country)} ${b.hex}${b.selftest ? " (self-test)" : ""}"></i>`; });
-  el.innerHTML = `<div class="small"><b>Beacon positions</b> (rough, ±15 km) – © OpenStreetMap contributors</div><div class="bmap">${h}</div>`;
-}

@@ -5,14 +5,18 @@ import numpy as np
 from andysdr import rx3, meteorscatter
 
 ts = lambda s: calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M"))
-S = {"rx3_sondes": True}
-assert rx3.wanted_mode(S, ts("2026-12-05 15:00")) == "406"
-assert rx3.wanted_mode({}, ts("2026-12-05 23:30")) == "406"          # balloons off unless ticked
+S = {"rx3_sondes": True, "rx3_job": "showers"}
+assert rx3.wanted_mode({}, ts("2026-12-05 15:00")) == "adsb"            # the default job: ADS-B (the 406 watch was removed)
+assert rx3.wanted_mode({"rx3_job": "auto"}, ts("2026-12-13 22:00")) == "adsb"   # the old "auto" (406) job becomes ADS-B
+assert rx3.wanted_mode({"rx3_job": "adsb", "rx3_sondes": True}, ts("2026-12-13 22:00")) == "adsb"   # ADS-B job: only ADS-B
+assert rx3.wanted_mode(S, ts("2026-12-05 15:00")) == "adsb"             # showers job, no shower or balloon now: aircraft
+assert rx3.wanted_mode({"rx3_job": "showers"}, ts("2026-12-05 23:30")) == "adsb"   # balloons off unless ticked
 assert rx3.wanted_mode(S, ts("2026-12-05 23:30")) == "sonde"
 assert rx3.wanted_mode(S, ts("2026-12-13 22:00")) == "meteor"          # Geminids peak night
 assert rx3.wanted_mode(S, ts("2026-12-14 03:00")) == "meteor"          # still running after midnight
-assert rx3.wanted_mode({"rx3_showers": False, "rx3_sondes": True}, ts("2026-12-13 23:00")) == "sonde"
-assert rx3.wanted_mode({"rx3_sondes": False}, ts("2026-12-05 23:30")) == "406"
+assert rx3.wanted_mode({"rx3_job": "showers", "rx3_showers": False, "rx3_sondes": True}, ts("2026-12-13 23:00")) == "sonde"
+assert rx3.wanted_mode({"rx3_job": "scan"}, ts("2026-12-13 22:00")) == "scan"
+assert rx3.job_of({"rx3_job": "nonsense"}) == "adsb" and rx3.job_of({"rx3_job": "vdl2"}) == "vdl2"
 
 class Dev:
     key, label = "rtlsdr:x", "fake"

@@ -72,7 +72,7 @@
     $("rx3Mode").value = d.m_mode || "WFM";
     if (document.activeElement !== $("rx3GainM")) $("rx3GainM").value = d.m_gain == null ? "" : d.m_gain;
     if (document.activeElement !== $("rx3Sq")) $("rx3Sq").value = d.m_squelch ?? -60;
-    $("rx3Manual").textContent = d.manual ? "■ Back to 406 watch" : "▶ Take over (manual radio)";
+    $("rx3Manual").textContent = d.manual ? "■ Back to its job" : "▶ Take over (manual radio)";
     $("rx3Manual").classList.toggle("running", !!d.manual);
     $("rx3rState").textContent = d.manual ? `Listening · ${(d.m_freq / 1e6).toFixed(4)} MHz ${d.m_mode} · signal ${d.m_level ?? "?"} dB`
       : `${d.doing || "Automatic"}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB (set gain below)`;

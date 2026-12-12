@@ -3,9 +3,11 @@ RSP2 can no longer do (the RSP2 has only the HF loop and the L-band patch), choo
 
   * meteor-shower peaks (the dates in showers.py, 21:30 for about 7 hours): GRAVES radar pings on 143.049 MHz USB
   * every night 22:45-01:45 UTC (Watnall / Herstmonceux balloon launches about 23:15): weather balloons 400-406 MHz
-  * the rest of the time: COSPAS-SARSAT 406 MHz distress beacons
+  * the rest of the time (and always, on the ADS-B job): ADS-B aircraft on 1090 MHz
+The meteor and balloon slots only happen on the "showers" job; on ADS-B, VDL2 or Search it does just that job.
+(A 406 MHz distress-beacon watch was here until 12 Dec; Andy had it removed.)
 
-Settings: rx3_enabled, rx3_device (e.g. rtlsdr:00000001), rx3_gain (dB), rx3_sondes, rx3_showers (both default on).
+Settings: rx3_enabled, rx3_device (e.g. rtlsdr:00000001), rx3_gain (dB), rx3_job, rx3_sondes, rx3_showers.
 """
 import datetime as dt
 import logging
@@ -15,7 +17,7 @@ import time
 import numpy as np
 from scipy import signal as sps
 
-from . import beacon406, devices, showers
+from . import devices, showers
 from .dsp import Receiver, Spectrum
 from .radiosonde import RadiosondeDecoder
 
@@ -38,7 +40,7 @@ SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
 FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz)
 ADSB_FREQ = 1090000000
 VDL2_DEFAULT = 136975000             # the UK's busiest VDL2 / ACARS channel
-NAMES = {"406": "406 MHz beacon watch", "sonde": "weather balloons 400-406 MHz",
+NAMES = {"sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
@@ -46,7 +48,14 @@ MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every m
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 DISCONE_DECODERS = ("dsd", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
 DEC_MODE = {"dsd": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
-JOBS = ("auto", "adsb", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
+JOBS = ("adsb", "showers", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
+OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
+
+
+def job_of(s):
+    j = str(s.get("rx3_job", "adsb") or "adsb")
+    j = OLD_JOBS.get(j, j)
+    return j if j in JOBS else "adsb"
 
 
 def shower_now(now=None):
@@ -66,8 +75,8 @@ def shower_now(now=None):
 def wanted_mode(s, now=None):
     """What the third receiver should be doing at this moment (UTC)."""
     now = now or time.time()
-    job = s.get("rx3_job", "auto")
-    if job in ("adsb", "vdl2", "scan"):
+    job = job_of(s)
+    if job != "showers":
         return job
     if s.get("rx3_showers", True) and shower_now(now):
         return "meteor"
@@ -76,7 +85,7 @@ def wanted_mode(s, now=None):
         mins = t.tm_hour * 60 + t.tm_min
         if mins >= 22 * 60 + 45 or mins < 1 * 60 + 45:
             return "sonde"
-    return "406"
+    return "adsb"                                  # between showers and balloons: aircraft
 
 
 
@@ -118,11 +127,9 @@ class Rx3:
         self.target = 0
         self.scan = None
         self.sdec = None
-        self.beacons = []                    # newest first
         self.sonde_frames = 0
         self.pings = 0
         self._found = ([], 0.0)
-        self.dec = beacon406.Beacon406Decoder(on_beacon=self._beacon, on_log=self._log)
         # manual radio (tune / waterfall / listen)
         self.manual = False
         self.want_audio = False
@@ -145,7 +152,7 @@ class Rx3:
         s = self.s
         return {"enabled": bool(s.get("rx3_enabled", False)), "device": str(s.get("rx3_device", "") or ""),
                 "gain": float(s.get("rx3_gain", 40.0)), "sondes": bool(s.get("rx3_sondes", False)),
-                "showers": bool(s.get("rx3_showers", True)), "job": str(s.get("rx3_job", "auto")),
+                "showers": bool(s.get("rx3_showers", True)), "job": job_of(s),
                 "scan_lo": float(s.get("rx3_scan_lo", 144.0e6)), "scan_hi": float(s.get("rx3_scan_hi", 146.0e6)),
                 "scan_step": float(s.get("rx3_scan_step", 12500.0)), "scan_sq": float(s.get("rx3_scan_sq", -45.0)),
                 "scan_mode": str(s.get("rx3_scan_mode", "NFM")),
@@ -447,7 +454,7 @@ class Rx3:
             dev.sync_fallback = False
         try:
             dev.set_sample_rate(FS)
-            dev.set_center(beacon406.CENTRE + SHIFT)
+            dev.set_center(ADSB_FREQ)
             dev.open()
             dev.set_gain(self.cfg()["gain"])
             self.error = ""
@@ -489,7 +496,7 @@ class Rx3:
                 last_mode = now
                 if want != self.mode:
                     self._begin(want)
-                    bw = 18000 if want in ("406", "vdl2") else 8000
+                    bw = 18000 if want == "vdl2" else 8000
                     zi = np.zeros(160, np.complex64)
             if self.mode == "manual":
                 self._manual_block(dev)
@@ -779,10 +786,7 @@ class Rx3:
             self._push()
             return
         self.mrx = None
-        if m == "406":
-            self._tune(beacon406.CENTRE)
-            self.detail = "406.020-406.045 MHz"
-        elif m == "meteor":
+        if m == "meteor":
             self._tune(GRAVES)
             self.usb = sps.firwin(201, 1500, fs=48000) * np.exp(2j * np.pi * 1500 * np.arange(201) / 48000)
             self.usb_zi = np.zeros(200, np.complex128)
@@ -983,8 +987,6 @@ class Rx3:
         if self.mode == "vdl2":
             if self.vdec:
                 self.vdec.process(y)
-        elif self.mode == "406":
-            self.dec.process(y)
         elif self.mode == "meteor":
             a, self.usb_zi = sps.lfilter(self.usb, 1.0, y, zi=self.usb_zi)
             audio = np.real(a).astype(np.float32)
@@ -1077,18 +1079,6 @@ class Rx3:
         except Exception:                                # noqa: BLE001
             log.info(text)
 
-    def _beacon(self, d):
-        self.beacons = ([d] + self.beacons)[:50]
-        where = f" at {d['lat']:.2f}, {d['lon']:.2f}" if "lat" in d else ""
-        kind = "SELF-TEST" if d["selftest"] else "DISTRESS"
-        ok = "checks OK" if d.get("ok1") else "check bits wrong"
-        self._log(f"406 MHz {kind}: {d['type']}, {d['country']}, ID {d['hex']}{where} ({ok})")
-        if not d["selftest"] and d.get("ok1") and not d.get("repeat"):
-            self.radio._emit("event", {"level": "error", "text":
-                f"406 MHz distress beacon heard: {d['type']}, {d['country']}{where}. Do not pass this on; if you believe "
-                "a life is at risk, call 999 and ask for the Coastguard."})
-        self._push()
-
     def status(self):
         c = self.cfg()
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
@@ -1100,7 +1090,7 @@ class Rx3:
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
-                    beacons=self.beacons[:20], recording=getattr(self, "rec", None) is not None,
+                    recording=getattr(self, "rec", None) is not None,
                     signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)

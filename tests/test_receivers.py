@@ -104,7 +104,7 @@ def test_streams_routed_by_view():
 def test_decoder_routing():
     r = FakeRadio()
     job = {"job": "auto"}
-    r.rx3.status = lambda: dict(mode="406", running=True, device="rtlpos:1", manual=False, error="", **job)
+    r.rx3.status = lambda: dict(mode="adsb", running=True, device="rtlpos:1", manual=False, error="", **job)
     r.rx3.decoder_stop = lambda: r.calls.append(("rx3 dec stop",))
     r.rx3.decoder_start = lambda d, sub="auto": r.calls.append(("rx3 dec", d, sub))
     r.rx3.manual_on = lambda on: r.calls.append(("rx3 manual", on))
