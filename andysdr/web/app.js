@@ -125,6 +125,16 @@ function send(o) {
       if (to !== "lband") o = { cmd: "rx_cmd", id: to, action: "decoder", value: o.id || "", sub: o.sub || "auto" };
     }
   }
+  if (id !== "lband" && o && !o.main && o.cmd === "search") {  // SRCH while viewing another receiver used to start the search on
+    if (id !== "discone") { toast("Search runs on the RSP2 or the discone – switch RX to one of those", "info"); return; }   // the RSP2 (12 Dec)
+    if (window.RX3S && RX3S.manual) send({ cmd: "rx3_manual", on: false });   // hand-tuning would keep the search from running
+    o = { cmd: "rx3_cfg", job: "scan", scan_lo: o.start, scan_hi: o.stop, scan_step: o.step || 12500,
+          scan_mode: ["NFM", "FM", "AM", "WFM"].includes(o.mode) ? o.mode : "NFM" };
+    toast(`Discone searching ${(o.scan_lo / 1e6).toFixed(3)}–${(o.scan_hi / 1e6).toFixed(3)} MHz – ADS-B paused until you stop it`, "info");
+  }
+  if (id === "discone" && o && !o.main && o.cmd === "manual" && window.RX3S && RX3S.job === "scan") {
+    o = { cmd: "rx3_cfg", job: "auto" };                      // stop the discone's search: back to its automatic jobs (ADS-B etc.)
+  }
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
     if (!(f > 0)) { toast("This receiver isn't tuned to anything to change the mode of", "info"); return; }
