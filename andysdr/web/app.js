@@ -461,12 +461,15 @@ function renderLCD() {
   else tag = bandName(S.freq);
   if (Date.now() > ONAIR.until) { lcdText($("lcdTag"), tag); $("lcdTag").classList.remove("onair"); }   // a call in progress keeps its caller / talkgroup
   const flag = (id, on) => $(id).classList.toggle("on", !!on);
-  flag("fScan", S.scan === "scan" || (S.scan === "hold" && S.scan_prev === "scan"));
-  flag("fSrch", S.scan === "search" || (S.scan === "hold" && S.scan_prev === "search"));
-  flag("fHold", S.scan === "hold");
+  const r3 = viewing && window.RXID === "discone" ? (window.RX3S || {}) : null;   // the keys light for the receiver you view (12 Dec:
+  const sc = viewing ? (r3 && r3.mode === "scan" ? (r3.scan_parked ? "hold" : "search") : (r3 && r3.manual ? "manual" : "")) : S.scan;
+  const scPrev = viewing ? "search" : S.scan_prev;                                  // MAN stayed lit while the discone searched)
+  flag("fScan", sc === "scan" || (sc === "hold" && scPrev === "scan"));
+  flag("fSrch", sc === "search" || (sc === "hold" && scPrev === "search"));
+  flag("fHold", sc === "hold");
   $("lcdSkipRow").hidden = !(S.scan === "scan" || S.scan === "search" || S.scan === "hold"   // the SKIP button shows while scanning
     || (window.RXID === "discone" && window.RX3S && RX3S.mode === "scan"));                       // ...or while the discone searches
-  flag("fMan", S.scan === "manual");
+  flag("fMan", sc === "manual");
   flag("fPri", !!S.priority);
   flag("fLo", S.channel && S.channel.lockout);
   flag("fAgc", S.agc);
