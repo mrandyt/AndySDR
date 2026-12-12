@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.31** – **Meteor replay**: on a meteor night every GRAVES ping is saved into one recording (meteors_<date>_night.wav, RECORDINGS tab). **Tidier display**: square corners like the cards, no glow, theme colours for the pills and readouts, a proper green-to-red signal meter, and the discone's job line short enough to fit.
+**Latest: 2.1.32** – **Discone sound comes back by itself** after a restart or update (it stayed silent). **Digital voice Auto stays on a channel's known system** between calls (it drifted to NXDN in quiet spells, so the next DMR call met the wrong decoder). RX box: "L-band" no longer runs into the edge.
+
+**2.1.31** – **Meteor replay**: on a meteor night every GRAVES ping is saved into one recording (meteors_<date>_night.wav, RECORDINGS tab). **Tidier display**: square corners like the cards, no glow, theme colours for the pills and readouts, a proper green-to-red signal meter, and the discone's job line short enough to fit.
 
 **2.1.30** – **Bigger frequency scale** under the spectrum (twice the size, drawn over the trace). **Tidier panels** like DECODE: no cut-off button labels, scanner keys in their own card, the Decoders tab grouped VOICE / DATA / PICTURES. **406 MHz beacon watch removed**: ADS-B is the discone's default job; meteor showers are their own job; ending a search goes back to ADS-B.
 
