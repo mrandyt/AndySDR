@@ -586,7 +586,10 @@ function renderState() {
   const others = Math.max(0, (S.listeners || 1) - 1);
   $("listeners").textContent = others ? `· also open on ${others} other screen${others === 1 ? "" : "s"}` : "";
   $("listeners").title = others ? "Someone else has this radio open - another computer, a phone or a tablet" : "";
-  if (!knobs.sq.dragging) knobs.sq.set(S.squelch, false);
+  if (!knobs.sq.dragging) {                            // the slider shows the squelch of the receiver you view (12 Dec: it showed
+    const d = window.RX3S, v3 = window.RXID === "discone" && d;   // the RSP2's -75 while the discone's own was -50)
+    knobs.sq.set(v3 ? (d.mode === "scan" ? d.scan_sq : d.m_squelch) : S.squelch, false);
+  }
   if (!knobs.gain.dragging && performance.now() - (knobs.gain.userT || -1e9) > 2000 && (window.RXID || "lband") === "lband") knobs.gain.set(S.gain, false);   // only the main radio's gain drives the knob here; rxGainKnob() owns it for the other receivers
   if ((window.RXID || "lband") !== "lband") rxGainKnob(); else knobs.gain.render();
   $("agcChk").checked = !!S.agc;
@@ -818,15 +821,19 @@ const player = {
       this.ring[this.w] = pcm[Math.min(pcm.length - 1, Math.floor(i / ratio))] / 32768;
       this.w = (this.w + 1) % N;
     }
-    if (this.avail() > this.ctx.sampleRate * 1.2) this.r = (this.w - Math.floor(this.ctx.sampleRate * 0.3) + N) % N; // too much lag
+    if (this.avail() > this.ctx.sampleRate * 0.8) this.r = (this.w - Math.floor(this.ctx.sampleRate * 0.25) + N) % N; // too much lag
   },
   pull(out) {
     const N = this.ring.length;
     if (this.buffering && this.avail() < this.ctx.sampleRate * 0.15) { out.fill(0); return; }
     this.buffering = false;
+    // sound drifting behind the picture (the radio's clock runs a hair faster than the sound card's): above 0.35 s of
+    // buffer, quietly skip one sample in 100 until it is back down - inaudible, and the delay stays short (12 Dec)
+    const catchUp = this.avail() > this.ctx.sampleRate * 0.35;
     for (let i = 0; i < out.length; i++) {
       if (this.r === this.w) { out.fill(0, i); this.buffering = true; return; }
       out[i] = this.ring[this.r]; this.r = (this.r + 1) % N;
+      if (catchUp && i % 100 === 99 && this.r !== this.w) this.r = (this.r + 1) % N;
     }
   },
 };

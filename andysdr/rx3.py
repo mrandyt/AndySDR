@@ -588,11 +588,13 @@ class Rx3:
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
         now = time.time()
-        if now - self._man_push > 0.07:
-            # two waterfall rows per 0.1 s block (~20 a second): the page blends and paces them into a smooth 60 fps
+        if True:
+            # one waterfall row per 50 ms of samples, however big the block the dongle hands over (~20 a second). It
+            # used to be two rows per block at most every 70 ms - the async reader's bigger blocks made that ~10 a
+            # second, a jerky waterfall next to the RSP2's 20 (12 Dec)
             self._man_push = now
-            h = len(x) // 2
-            for part in (x[:h], x[h:]):
+            k = max(1, int(round(len(x) / (FS * 0.05))))
+            for part in np.array_split(x, k):
                 db = self.mspec.process(part, alpha=0.5)
                 if db is not None:
                     q = self._wf_bytes(db)
