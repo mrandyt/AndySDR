@@ -76,7 +76,7 @@ class ScanDev(Dev):
     def read(self, n):
         t = (np.arange(n) + self.n) / rx3.FS; self.n += n
         x = 0.003 * (np.random.randn(n) + 1j * np.random.randn(n))
-        if abs(self.center - (145500000 + rx3.MAN_OFFSET)) < 2000:
+        if abs(self.center - 145500000) < 400000:      # the signal is seen wherever 145.5 MHz is inside the window
             f = 145500000 - self.center
             x += 0.5 * np.exp(2j * np.pi * f * t) * np.exp(1j * 2 * np.sin(2 * np.pi * 1200 * t))
         if self.n / rx3.FS > 8: time.sleep(0.01)
