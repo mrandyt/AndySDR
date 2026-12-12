@@ -29,6 +29,7 @@ GRAVES = 143049000
 SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
 MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
+MAN_KEEP_MIN, MAN_KEEP_MAX = 40000, 400000   # a new channel this far from the dongle's centre is tuned without retuning it
 SCAN_MARGIN = 10.0     # dB above the learned noise floor before the scanner stops
 STALL_SECS = 4.0       # no samples from the dongle for this long = a stalled USB read: close and reopen it
 RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6   # what the discone's R820T can tune (this receiver has no direct sampling)
@@ -584,16 +585,27 @@ class Rx3:
         if getattr(self, "rds", None) is not None and int(self.m_freq) != getattr(self, "_rds_f", None):
             self.rds.reset()                             # a new station: forget the old name and text
         self._rds_f = int(self.m_freq)
-        self.center = int(self.m_freq + MAN_OFFSET)
-        dev.set_center(self.center)
+        # A channel still inside the stream the dongle is already giving (and clear of its DC spike) is tuned in
+        # software: nothing to retune, no samples thrown away. Every step used to retune the dongle and drop the next
+        # 0.3 s, so stepping or turning the wheel froze the waterfall and the sound until you stopped (12 Dec).
+        off = int(self.m_freq) - int(getattr(self, "center", 0) or 0)
+        same = (getattr(self, "_man_dev", None) is dev and getattr(dev, "center", None) == getattr(self, "center", None)
+                and self.mrx is not None and getattr(self, "_man_mrx", None) is self.mrx)
+        moved = not (same and MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX)
+        if moved:
+            self.center = int(self.m_freq + MAN_OFFSET)
+            dev.set_center(self.center)
+            self._man_dev, self._man_mrx = dev, self.mrx
         if self.mrx and self.mrx.mode != self.m_mode:
             self.mrx.set_mode(self.m_mode)
         g = self.m_gain if self.m_gain is not None else self.cfg()["gain"]
-        try:
-            dev.set_gain(float(g))
-        except Exception:                                # noqa: BLE001
-            pass
-        self.discard = 3
+        if moved or g != getattr(self, "_man_gain", None):
+            try:
+                dev.set_gain(float(g))
+            except Exception:                            # noqa: BLE001
+                pass
+            self._man_gain = g
+            self.discard = 3
         self._retune = False
 
     def _manual_block(self, dev):
