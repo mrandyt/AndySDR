@@ -63,7 +63,8 @@ check("low pass: discone records at its own pass gain", "rx3pass begin gain 40.0
 check("low pass: merge expected", "expect m24-30" in log, log)
 check("low pass: marked on the running pass", sc.running2 and sc.running2.get("rx3"), sc.running2)
 log.clear(); sc.stop_job2()
-check("end: discone pass stopped and ADS-B restarted", log[-2:] == ["rx3pass end", "rx3 restart"], log)
+import time as _t; _t.sleep(2.5)                  # ADS-B comes back from a helper thread (it retries if the dongle is still held)
+check("end: discone pass stopped and ADS-B restarted", "rx3pass end" in log and "rx3 restart" in log and log.index("rx3pass end") < log.index("rx3 restart"), log)
 
 # high pass: left to the dipole
 log.clear(); sc = make(True, 45); Sched.due = ("meteor_m24", None, "k2", job(60), (now + dt.timedelta(minutes=8)).timestamp())
@@ -85,4 +86,25 @@ log.clear(); sc = make(True, 45); sc.radio.passrx3.begin_job = lambda j: False; 
 Sched.due = ("meteor_m24", None, "k5", job(30), (now + dt.timedelta(minutes=8)).timestamp())
 sc._tick_satrx(now)
 check("failed start: ADS-B restarted, no merge expected", "rx3 restart" in log and not any(l.startswith("expect") for l in log), log)
+def test_rx3_back_retries():
+    """After a pass the discone must get back to ADS-B even if the first reopen fails (dongle still held)."""
+    from andysdr.scheduler import Scheduler
+
+    class R3:
+        def __init__(self):
+            self.calls, self.run, self.error = 0, False, ""
+
+        def restart(self):
+            self.calls += 1
+            ok = self.calls >= 3
+            self.run = ok
+            self.error = "" if ok else "could not open the dongle: rtlsdr_open failed (-3)"
+
+    r = R3()
+    Scheduler._rx3_back_after_pass(r, tries=5, gap=0.01)
+    assert r.calls == 3 and r.run
+
+
+test_rx3_back_retries()
+check("discone retries ADS-B after a pass until it opens", True, "")
 print("ALL OK" if not fails else "FAILED"); sys.exit(1 if fails else 0)

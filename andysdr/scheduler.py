@@ -462,11 +462,27 @@ class Scheduler:
                 p3.end_job(why)
         except Exception:                                # noqa: BLE001
             log.exception("discone pass end")
-        try:
-            if rx3 is not None:
-                rx3.restart()                            # back to ADS-B
-        except Exception:                                # noqa: BLE001
-            log.exception("rx3 restart after a pass")
+        if rx3 is not None:
+            threading.Thread(target=self._rx3_back_after_pass, args=(rx3,), name="rx3-back", daemon=True).start()
+
+    @staticmethod
+    def _rx3_back_after_pass(rx3, tries=6, gap=10.0):
+        """Back to ADS-B after a pass. The pass receiver may still hold the dongle for a moment (its reader stopping,
+        the recording being handed over), so the first reopen can fail with rtlsdr_open -1/-3 - which used to leave
+        the discone frozen until someone restarted it by hand. Retry until it is reading again."""
+        for n in range(tries):
+            time.sleep(2.0 if n == 0 else gap)
+            try:
+                rx3.restart()
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 restart after a pass")
+                continue
+            time.sleep(gap)
+            if getattr(rx3, "run", False) and not str(getattr(rx3, "error", "") or "").startswith("could not open"):
+                if n:
+                    log.info("rx3: back on ADS-B after the pass (try %d)", n + 1)
+                return
+            log.warning("rx3: could not reopen the discone dongle after the pass (try %d): %s", n + 1, getattr(rx3, "error", ""))
 
     def _main_on_lband(self):
         """True while the main radio is above 1 GHz (an L-band job, on an L-band aerial)."""
