@@ -1207,13 +1207,13 @@ function drawScope(ts) {
   for (let db = Math.ceil(lo / 10) * 10; db <= hi; db += 10) {
     const y = H - (db - lo) / (hi - lo) * H;
     sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(W, y); sctx.stroke();
-    if (y > 16 * dpr && y < H - 20 * dpr) axisLabels.push([db + "", 4 * dpr, y]);
+    if (y > 18 * dpr && y < H - 30 * dpr) axisLabels.push([db + "", 4 * dpr, y, 15]);
   }
-  const nice = [1e3, 2.5e3, 5e3, 10e3, 25e3, 50e3, 100e3, 200e3, 250e3, 500e3, 1e6, 2e6].find((s) => span / s <= Math.max(3, Math.min(12, W / (120 * dpr)))) || 2e6;
+  const nice = [1e3, 2.5e3, 5e3, 10e3, 25e3, 50e3, 100e3, 200e3, 250e3, 500e3, 1e6, 2e6].find((s) => span / s <= Math.max(3, Math.min(12, W / (170 * dpr)))) || 2e6;
   for (let f = Math.ceil(f0 / nice) * nice; f < f0 + span; f += nice) {
     const x = (f - f0) / span * W;
     sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, H); sctx.stroke();
-    if (x > 30 * dpr) axisLabels.push([fmtMHz(f, nice < 1e5 ? 4 : 2), x + 3 * dpr, H - 4 * dpr]);
+    if (x > 40 * dpr) axisLabels.push([fmtMHz(f, nice < 1e5 ? 4 : 2), x + 3 * dpr, H - 5 * dpr, 22]);   // twice the old 11 px (Andy, 12 Dec)
   }
   const bw = S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000);
   const xf = (freq - f0) / span * W, xb = bw / span * W;
@@ -1226,11 +1226,12 @@ function drawScope(ts) {
   sctx.beginPath();
   for (let x = 0; x < W; x++) x ? sctx.lineTo(x, y(col[x])) : sctx.moveTo(x, y(col[x]));
   sctx.strokeStyle = css.getPropertyValue("--scope-line"); sctx.lineWidth = 1.2 * dpr; sctx.stroke();
-  sctx.font = `bold ${14 * dpr}px Consolas, monospace`; sctx.textBaseline = "alphabetic";
-  for (const [t, x, yb] of axisLabels) {
+  sctx.textBaseline = "alphabetic";
+  for (const [t, x, yb, px] of axisLabels) {
+    sctx.font = `bold ${px * dpr}px Consolas, monospace`;
     const tw = sctx.measureText(t).width;
-    sctx.fillStyle = "rgba(7,9,11,0.72)"; sctx.fillRect(x - 2 * dpr, yb - 13 * dpr, tw + 4 * dpr, 16 * dpr);
-    sctx.fillStyle = "rgba(235,242,250,0.92)"; sctx.fillText(t, x, yb);
+    sctx.fillStyle = "rgba(7,9,11,0.72)"; sctx.fillRect(x - 2 * dpr, yb - (px - 1) * dpr, tw + 4 * dpr, (px + 3) * dpr);
+    sctx.fillStyle = "rgba(235,242,250,0.95)"; sctx.fillText(t, x, yb);
   }
   const stripH = drawBandStrip(sctx, f0, span, W, dpr);
   if (xf >= 0 && xf <= W) {
@@ -1472,8 +1473,8 @@ $("repMarks").onchange = () => { REPM.on = $("repMarks").checked; localStorage.s
 $("repMarksKm").onchange = () => { REPM.km = $("repMarksKm").value; localStorage.setItem("andysdr_repmarks_km", REPM.km); repMarksAsk(); };
 function drawVfoFlag(ctx, xf, top, W, freq, dpr) {
   const t = "VFO " + fmtMHz(freq, 5);
-  ctx.font = `bold ${26 * dpr}px Consolas, monospace`;          // twice the size (Andy, 12 Dec) - it was hard to read
-  const w = ctx.measureText(t).width + 16 * dpr, h = 32 * dpr;
+  ctx.font = `bold ${13 * dpr}px Consolas, monospace`;
+  const w = ctx.measureText(t).width + 10 * dpr, h = 16 * dpr;
   const x = Math.min(W - w, Math.max(0, xf - w / 2)), y = top + 3 * dpr + (BP_LABEL[bpSize] ? (BP_LABEL[bpSize] + 5) * dpr : 0) + (REPM.labels ? 14 * dpr : 0) + (CHM_ON ? 32 * dpr : 0);
   ctx.fillStyle = "#ff4040"; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(t, x + 5 * dpr, y + h / 2); ctx.textBaseline = "alphabetic";
