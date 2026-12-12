@@ -139,6 +139,34 @@ function send(o) {
           scan_mode: ["NFM", "FM", "AM", "WFM"].includes(o.mode) ? o.mode : "NFM" };
     toast(`Discone searching ${(o.scan_lo / 1e6).toFixed(3)}–${(o.scan_hi / 1e6).toFixed(3)} MHz – ADS-B paused until you stop it`, "info");
   }
+  if (o && !o.main && id !== "lband") {                      // ---- the receiver you view, not the RSP2 (audit, 12 Dec) ----
+    const nm = (RX_NAMES[id] || "this receiver").split(" ")[0];
+    if (o.cmd === "store") {                                  // PGM / Store: the frequency you are listening to
+      const l = disconeLive();
+      if (!l || !l.f || !(window.RX3S && RX3S.manual)) { toast(`Tune the ${nm} to a frequency first, then store it`, "info"); return; }
+      o = Object.assign({}, o, { freq: l.f, mode: String(l.m || "NFM").toUpperCase(), decoder: (window.RX3S && RX3S.decoder) || "" });
+    } else if (o.cmd === "record") {
+      if (id !== "discone") { toast(`REC is not available on the ${nm}`, "info"); return; }
+      o = { cmd: "rx_cmd", id, action: "record", value: !(window.RX3S && RX3S.recording) };
+    } else if (o.cmd === "stepsize") {                        // STEP: this receiver's own step
+      RX_STEP[id] = +o.hz || 12500;
+      try { localStorage.setItem("andysdr_rxstep", JSON.stringify(RX_STEP)); } catch (e) { /* */ }
+      renderLCD(); return;
+    } else if (o.cmd === "scan") {
+      toast("Memory SCAN runs on the RSP2 – switch RX to the RSP2 (use SRCH to search a range here)", "info"); return;
+    } else if (["bandwidth", "notch", "agc", "priority", "lockout_temp"].includes(o.cmd)) {
+      toast(`${({ bandwidth: "The bandwidth filter", notch: "The notch filter", agc: "AGC", priority: "PRI", lockout_temp: "Temporary lockout" })[o.cmd]} is on the RSP2 only – not on the ${nm}`, "info"); return;
+    }
+  }
+  if (o && !o.main && o.cmd === "recall" && typeof MEM !== "undefined" && MEM) {   // a memory channel plays on the receiver that suits it
+    const c = ((MEM.banks[o.bank] || {}).channels || {})[o.ch];
+    if (c && c.freq && (id === "discone" || (id === "lband" && S.hf_only && c.freq > 30e6))) {
+      if (id !== "discone") { setRxView("discone"); id = "discone"; toast("Above 30 MHz – using the discone (the RSP2 is HF only)", "info"); }
+      send({ cmd: "tune", freq: c.freq, mode: c.mode || "NFM" });
+      if (c.decoder) setTimeout(() => send({ cmd: "decoder", id: c.decoder }), 600);
+      return;
+    }
+  }
   if (id === "discone" && o && !o.main && (o.cmd === "skip" || o.cmd === "lockout")) {
     o = { cmd: "rx_cmd", id, action: o.cmd };              // SKIP / L/O act on the discone's search, not the RSP2's (12 Dec)
   }
@@ -188,13 +216,27 @@ function setFreqLock(on) {                            // dial lock: stop the fre
   const btn = $("qFlock"); if (btn) { btn.classList.toggle("on", freqLocked); btn.textContent = freqLocked ? "🔒 LOCKED" : "🔓 LOCK"; }
   if (typeof renderVfo === "function") renderVfo();
 }
+/* Step size of the receiver you view. The RSP2 keeps its own (S.step); the others had none and borrowed it - 100 Hz
+   from an HF session made the discone crawl across a 12.5 kHz channel plan (12 Dec). */
+const RX_STEP = {};
+try { Object.assign(RX_STEP, JSON.parse(localStorage.getItem("andysdr_rxstep") || "{}")); } catch (e) { /* */ }
+function viewStep() {
+  const id = window.RXID || "lband";
+  if (id === "lband") return S.step || 12500;
+  if (RX_STEP[id]) return RX_STEP[id];
+  const f = vfoFreq(), m = vfoMode();
+  if (m === "WFM") return 100000;
+  if (f >= 108e6 && f < 137e6) return 25000;             // airband
+  if (m === "USB" || m === "LSB" || m === "CW") return 100;
+  return 12500;
+}
 function wheelTune(dir) {                             // scroll tunes the receiver you are viewing, not always the main radio
   if (freqLocked) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
   const id = window.RXID || "lband";
   if (id === "lband") { send({ cmd: "step", dir }); return; }
-  const r = rxView(); if (!r) return;
-  const step = S.step || 12500;
-  send({ cmd: "tune", freq: Math.round((r.freq || 0) + dir * step) });   // send() routes this to the viewed receiver
+  const f0 = vfoFreq(); if (!(f0 > 0)) return;
+  const step = viewStep();
+  send({ cmd: "tune", freq: Math.round(f0 + dir * step) });   // send() routes this to the viewed receiver
 }
 function disconeLive() {                              // the discone's own status (pushed at once) - the receivers list is polled every 3 s,
   const d = window.RX3S;                                // so tuning it looked laggy: the VFO caught up seconds later (12 Dec)
@@ -282,7 +324,7 @@ function onJSON(m) {
     case "bias": renderBias(d); break;
     case "gps": renderGps(d); if ($("tab-rep").classList.contains("active")) repAskSoon(); break;
     case "devices": renderDevices(d); break;
-    case "decoder": decLine(d.text, d.t, d.decoder); break;
+    case "decoder": decLine(d.text, d.t, d.decoder, d.rx); break;
     case "decoders": decoders = d; renderDecoders(); break;
     case "image": addImage(d.file); break;
     case "ft8": onFt8(d); break;
@@ -464,7 +506,7 @@ function renderLCD() {
   const ch = S.channel ? String(S.channel.bank * 100 + S.channel.ch).padStart(3, "0") : "---";
   $("lcdCh").innerHTML = segText(ch, 3, 30);
   $("lcdMode").textContent = vfoMode();
-  const st = S.step || 0;
+  const st = viewStep() || 0;
   $("lcdStep").textContent = st >= 1000 ? (st / 1000).toString().replace(/\.0+$/, "") + "k" : st + "Hz";
   let tag = "";
   const viewing = (window.RXID || "lband") !== "lband";
@@ -489,9 +531,9 @@ function renderLCD() {
   flag("fMan", sc === "manual");
   flag("fPri", !!S.priority);
   flag("fLo", S.channel && S.channel.lockout);
-  flag("fAgc", S.agc);
-  flag("fRec", S.recording);
-  flag("fDec", !!S.decoder);
+  flag("fAgc", !viewing && S.agc);                           // the lights belong to the receiver you view
+  flag("fRec", viewing ? !!(r3 && r3.recording) : S.recording);
+  flag("fDec", viewing ? !!viewDecoder() : !!S.decoder);
   const chEntry = S.channel && MEM ? MEM.banks[S.channel.bank].channels[S.channel.ch] : null;
   flag("fDly", chEntry ? chEntry.delay !== false : true);
   // banks row
@@ -712,7 +754,7 @@ function key(k) {
       else toast("Recall a memory channel first, then press PRI", "warn");
       break;
     case "mode": send({ cmd: "mode", mode: MODES[(MODES.indexOf(S.mode) + 1) % MODES.length] }); break;
-    case "step": send({ cmd: "stepsize", hz: STEPS[(STEPS.indexOf(S.step) + 1) % STEPS.length] }); break;
+    case "step": send({ cmd: "stepsize", hz: STEPS[(STEPS.indexOf(viewStep()) + 1) % STEPS.length] }); break;
     case "bank":
       if (entry && /^\d$/.test(entry)) { toggleBank(+entry); entry = ""; }
       else bankMode = !bankMode;
@@ -725,8 +767,8 @@ function key(k) {
       break;
     case "rec": send({ cmd: "record", on: !S.recording }); break;
     case "dec": showTab("dec"); break;
-    case "up": send({ cmd: "step", dir: 1 }); break;
-    case "down": send({ cmd: "step", dir: -1 }); break;
+    case "up": wheelTune(1); break;                         // ▲ ▼ step the receiver you are viewing (they moved the RSP2, 12 Dec)
+    case "down": wheelTune(-1); break;
   }
   renderLCD();
 }
@@ -2012,7 +2054,27 @@ setInterval(() => { if ($("trunkBox") && $("trunkBox").open) send({ cmd: "trunk_
 $("decFetch").onclick = () => { decLine("Downloading missing decoder programs from GitHub …"); send({ cmd: "fetch_decoders" }); };
 $("dsdSub").onchange = () => { if (S.decoder === "dsd") send({ cmd: "decoder", id: "dsd", sub: $("dsdSub").value }); };
 let decLen = 0;
-function decLine(text, t, dec) {
+/* DSD-FME prints a line for every frame. The display shows what they add up to: "DMR · CC1 · idle", "DMR · CC1 · voice TS2",
+   "DMR · CC1 · data" - so a locked but quiet channel no longer looks like a dead decoder (12 Dec). */
+let dsdSt = { t: 0, txt: "" };
+function dsdPretty(text) {
+  const m = /Sync:\s*\+?([A-Za-z0-9]+)(.*)$/.exec(text);
+  if (!m) return Date.now() - dsdSt.t < 4000 ? null : (/no sync/i.test(text) ? "Digital · waiting for a signal" : null);
+  const sys = m[1].replace(/^P25p/i, "P25 P").toUpperCase(), rest = m[2];
+  const cc = /Color Code=(\d+)/i.exec(rest), nac = /NAC[:=]?\s*([0-9A-F]+)/i.exec(rest), ran = /RAN[:=]?\s*(\d+)/i.exec(rest);
+  const slot = /\[slot(\d)\]/i.exec(rest), last = (rest.split("|").pop() || "").trim().toUpperCase();
+  let st = "";
+  if (/IDLE/.test(last)) st = "idle";
+  else if (/^(VC|VLC|TLC|VOICE|LDU|HDU)/.test(last) || /VOICE/.test(rest.toUpperCase())) st = "voice" + (slot ? " TS" + slot[1] : "");
+  else if (/CSBK|DATA|R34|R12|RATE|MBC|USBD|PI\b|CACH/.test(last)) st = "data";
+  if (!st && Date.now() - dsdSt.t < 2500) return null;         // keep the last state through frames that say nothing new
+  const bits = [sys, cc ? "CC" + (+cc[1]) : nac ? "NAC " + nac[1] : ran ? "RAN " + ran[1] : "", st || "locked"].filter(Boolean);
+  const txt = bits.join(" · ");
+  if (st === "idle" && /voice/.test(dsdSt.txt) && Date.now() - dsdSt.t < 1500) return null;   // idle frames interleave with a call's other slot
+  dsdSt = { t: Date.now(), txt };
+  return txt;
+}
+function decLine(text, t, dec, rxTag) {
   const log = $("decLog");
   const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   const line = `[${t || new Date().toLocaleTimeString()}] ${text}\n`;
@@ -2025,8 +2087,10 @@ function decLine(text, t, dec) {
   // ... and the discone's "ADS-B: 7 aircraft" line showed on the RSP2's display while it was on WEFAX (9 Dec): a line
   // from the job the discone is doing (ADS-B, VDL2) belongs to the discone, everything else to the main receiver
   const dj = (typeof RXS !== "undefined" ? RXS : []).find((r) => r.id === "discone");
-  const owner = dec && dj && dj.mode === dec ? "discone" : "lband";
-  if ((window.RXID || "lband") === owner) lcdText($("lcdDecode"), text);
+  const owner = rxTag === "rx3" ? "discone" : (dec && dj && dj.mode === dec ? "discone" : "lband");   // the discone's own decoder lines
+  if ((window.RXID || "lband") !== owner) return;                                                       // (they showed on the RSP2's display)
+  if (dec === "dsd") { const p = dsdPretty(text); if (p) lcdText($("lcdDecode"), p); return; }   // a steady status, not every raw frame
+  lcdText($("lcdDecode"), text);
 }
 
 /* ----- pager messages ----- */
@@ -3620,8 +3684,11 @@ function bwInit() {
 function renderTop() {
   const set = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
   if (window.renderTopRx) renderTopRx();
-  set("tSpan", S.fs ? (S.fs / 1e6).toFixed(2) + " MS/s" : "–");
-  set("tBw", S.bw ? fmtBw(S.bw) + " " + S.mode : "–");
+  const other = (window.RXID || "lband") !== "lband";          // span / filter of the receiver you view (showed the RSP2's, 12 Dec)
+  const vfs = other ? (spec && spec.fs) : S.fs;
+  set("tSpan", vfs ? (vfs / 1e6).toFixed(2) + " MS/s" : "–");
+  set("tBw", other ? (vfoMode() || "–") : (S.bw ? fmtBw(S.bw) + " " + S.mode : "–"));
+  document.body.classList.toggle("rxv-other", other);
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
   const vr = (window.RXID || "lband") !== "lband" ? rxView() : null, vd = viewDecoder();
   set("tState", vr ? String(vr.doing || (vr.running ? "running" : "idle")).slice(0, 22).toUpperCase() : S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : st);

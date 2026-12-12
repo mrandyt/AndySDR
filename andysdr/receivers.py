@@ -237,6 +237,10 @@ class ReceiverHub:
                 rx.set_squelch(kw["value"])
             elif action == "decoder":
                 rx.set_decoder(kw.get("value") or "", kw.get("sub") or "auto")
+            elif action == "record":
+                if rid != "discone":
+                    raise NotImplementedError("REC on this receiver is not available")
+                self.radio.rx3.record(bool(kw.get("value")))
             elif action in ("skip", "lockout"):
                 if rid != "discone":
                     raise NotImplementedError("SKIP / L/O on this receiver: use the RSP2's scanner")

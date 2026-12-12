@@ -905,7 +905,10 @@ class Server:
             elif cmd == "recall":
                 r.recall(m["bank"], m["ch"])
             elif cmd == "store":
-                r.store(int(m["bank"]), m.get("ch"), m.get("name", ""))
+                fr = m.get("freq")
+                r.store(int(m["bank"]), m.get("ch"), m.get("name", ""),
+                        freq=int(fr) if fr and 1e5 <= float(fr) <= 2e9 else None,
+                        mode=str(m.get("mode") or "")[:6].upper() or None, decoder=str(m.get("decoder") or "")[:12] or None)
             elif cmd == "lockout":
                 r.lockout()
             elif cmd == "notch":

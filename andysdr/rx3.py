@@ -245,6 +245,8 @@ class Rx3:
     def manual_on(self, on):
         self.manual = bool(on)
         if not self.manual:
+            if getattr(self, "rec", None) is not None:
+                self.record(False)
             if self.cfg()["job"] != "scan":          # a search plays its stops: leaving hand-tuning used to mute it (12 Dec)
                 self.want_audio = False
             d = getattr(self, "decoders", None)
@@ -275,14 +277,40 @@ class Rx3:
                         self.m_mode = "AM"               # airband
                     elif 87.5e6 <= f <= 108e6 and self.m_mode in ("NFM", "FM", "AM"):
                         self.m_mode = "WFM"
-        elif mode and not self.m_freq:
-            # a MODE button changes the mode only - it used to jump to that mode's default frequency (12 Dec)
+        elif mode and (not self.m_freq or (mode == "WFM" and not 87.5e6 <= self.m_freq <= 108e6)):
+            # a MODE button changes the mode only - it used to jump to that mode's default frequency (12 Dec). The one
+            # jump kept: WFM chosen outside the broadcast band goes to 99 MHz, as broadcast FM is all WFM is for
             f = MAN_FREQS.get(mode)
             if f is not None and self._min_hz() <= f <= RTL_MAX_HZ:
                 self.m_freq = f
         self.manual = True
         self._auto_reset()
         self._retune = True
+        self._push()
+
+    def record(self, on):
+        """REC while viewing the discone: its own sound to a WAV in the recordings folder (it recorded the RSP2, 12 Dec)."""
+        import os
+        import wave
+        from .config import data_dir
+        rec = getattr(self, "rec", None)
+        if on and rec is None:
+            if not self.manual:
+                raise ValueError("Tune the discone to a frequency first - REC records what you are listening to")
+            d = os.path.join(data_dir(), "recordings")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, time.strftime("audio_%Y%m%d_%H%M%S_") + f"{self.m_freq / 1e6:.4f}MHz_discone.wav")
+            w = wave.open(path, "wb")
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+            self.rec = w
+            self._log(f"Receiver 3: recording to {path}")
+        elif not on and rec is not None:
+            self.rec = None
+            try:
+                rec.close()
+            except Exception:                            # noqa: BLE001
+                pass
+            self._log("Receiver 3: recording stopped")
         self._push()
 
     def _lockouts(self):
@@ -622,7 +650,7 @@ class Rx3:
                 d.feed(out)
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 decoder")
-        if self.want_audio:
+        if self.want_audio or getattr(self, "rec", None) is not None:
             audio = out["audio"]
             mute = self.s.get("mute_digital_audio", True)
             active = d.active if d is not None else None
@@ -636,7 +664,15 @@ class Rx3:
                 if v is not None:
                     audio = v * float(self.s.get("dsd_voice_gain", 1.0)) + (0 if mute else audio)
             pcm = np.clip(audio * 32767, -32767, 32767).astype("<i2").tobytes()
-            self.radio._emit("audio3", pcm)
+            if self.want_audio:
+                self.radio._emit("audio3", pcm)
+            rec = getattr(self, "rec", None)
+            if rec is not None:
+                try:
+                    rec.writeframes(pcm)
+                except Exception:                        # noqa: BLE001
+                    log.exception("rx3 recording")
+                    self.rec = None
 
     def _wf_bytes(self, db):
         """dB -> 0..255 for the waterfall. The colour scale follows the noise floor: the fixed -40..60 dB scale painted
@@ -1052,7 +1088,8 @@ class Rx3:
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
-                    beacons=self.beacons[:20], signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
+                    beacons=self.beacons[:20], recording=getattr(self, "rec", None) is not None,
+                    signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
     def _auto(self):

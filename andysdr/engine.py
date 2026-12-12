@@ -2102,18 +2102,23 @@ class Radio:
         elif dec and dec != self.decoders.active and self.s.get("auto_decoder", True):
             self.decoders.start(dec, "auto")
 
-    def store(self, bank, ch=None, name=""):
+    def store(self, bank, ch=None, name="", freq=None, mode=None, decoder=None):
+        """Store the main radio's frequency - or, with freq / mode given, another receiver's (the screen sends the
+        frequency of the receiver being viewed: PGM on the discone used to store the RSP2's, 12 Dec)."""
         def do():
             slot = ch if ch is not None else self.memory.free_slot(bank)
             if slot is None:
                 self._emit("event", {"level": "warn", "text": f"Bank {bank} is full"})
                 return
-            e = self.memory.store(bank, slot, {"freq": self.freq, "mode": self.mode, "name": name,
-                                               "decoder": self.decoders.active or ""})
+            other = freq is not None
+            f = int(freq) if other else self.freq
+            e = self.memory.store(bank, slot, {"freq": f, "mode": (mode or "NFM") if other else self.mode, "name": name,
+                                               "decoder": (decoder or "") if other else (self.decoders.active or "")})
             self._emit("memory", self.memory.all())
             self._emit("event", {"level": "info",
-                                 "text": f"Stored {self.freq / 1e6:.4f} MHz in bank {bank} ch {slot}"})
-            self.channel = (int(bank), slot, e)
+                                 "text": f"Stored {f / 1e6:.4f} MHz in bank {bank} ch {slot}"})
+            if not other:
+                self.channel = (int(bank), slot, e)
             self._push_state(True)
         self.call(do)
 

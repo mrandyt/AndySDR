@@ -370,7 +370,7 @@ class DecoderManager:
         threading.Thread(target=run, daemon=True).start()
 
     def log(self, text, kind="decoder"):
-        self.emit(kind, {"t": time.strftime("%H:%M:%S"), "text": text, "decoder": self.active})
+        self.emit(kind, {"t": time.strftime("%H:%M:%S"), "text": text, "decoder": self.active, "rx": getattr(self, "tag", "")})
         if kind == "decoder":
             (RECENT_DSD if self.active == "dsd" else RECENT).append(
                 time.strftime("%Y-%m-%d %H:%M:%S ") + "[" + str(self.active or "-") + "] " + str(text)[:300])

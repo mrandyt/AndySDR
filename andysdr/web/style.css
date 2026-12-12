@@ -2056,3 +2056,7 @@ body:not(.phone)[data-theme] .radio .radio-right .fkeys .key { min-height: 26px;
 body:not(.phone)[data-theme] .radio .radio-right .arrows { gap: 4px; }
 body:not(.phone)[data-theme] .radio .radio-right .arrows .key { min-height: 26px; padding: 2px; font-size: 11px; border-radius: 3px; }
 @media (pointer: coarse) { body:not(.phone)[data-theme] .radio .radio-right .fkeys .key, body:not(.phone)[data-theme] .radio .radio-right .arrows .key { min-height: 32px; } }
+
+/* Controls that only the RSP2 has are dimmed while you view another receiver (they silently changed the RSP2, 12 Dec). */
+body.rxv-other #bwSel, body.rxv-other #bwSug, body.rxv-other #notchMan, body.rxv-other #notchAuto, body.rxv-other #notchQ,
+body.rxv-other .notch-slide, body.rxv-other #gainAgc, body.rxv-other .key[data-k="pri"], body.rxv-other .key[data-t="agc"] { opacity: .35; }
