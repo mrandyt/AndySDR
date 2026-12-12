@@ -115,7 +115,14 @@ function mhzToHz(v) {                                 // typed frequency -> Hz. 
   return Math.round(v * 1e6);
 }
 function send(o) {
-  const id = window.RXID || "lband";
+  let id = window.RXID || "lband";
+  if (o && !o.main && id === "lband" && S.hf_only) {       // the RSP2 is HF only (12 Dec): above 30 MHz the discone takes over
+    const up = (o.cmd === "tune" && o.freq > 30e6) || (o.cmd === "search" && o.start >= 24e6 && o.stop > 30e6);
+    if (up) {
+      setRxView("discone"); id = "discone";
+      toast("Above 30 MHz – using the discone (the RSP2 is HF only)", "info");
+    }
+  }
   if (freqLocked && o && (o.cmd === "tune" || o.cmd === "step")) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
   if (o && !o.main) {                                        // each decoder starts on the receiver whose antenna suits it
     if (o.cmd === "adsb_start") o = { cmd: "decoder", id: "adsb" };
@@ -574,6 +581,7 @@ function renderState() {
   if ((window.RXID || "lband") !== "lband") rxGainKnob(); else knobs.gain.render();
   $("agcChk").checked = !!S.agc;
   $("autoGain").checked = !!S.auto_gain;
+  if ($("hfOnly")) $("hfOnly").checked = !!S.hf_only;
   $("autoGainInfo").textContent = S.auto_gain && S.gain_eff != null ? `Strong signal – gain eased to ${S.gain_eff} (your knob: ${S.gain})` : "";
   $("gainAgc").classList.toggle("on", !!S.agc); $("gainAgc").style.fontWeight = S.agc ? "700" : "400"; $("gainAgc").textContent = S.agc ? "AGC ON" : "AGC OFF";
   renderQuick(); renderTop(); renderBw(); renderNotch(); renderHotspot();
@@ -3122,6 +3130,7 @@ $("ppmSet").onclick = () => send({ cmd: "device_setting", key: "ppm", value: +$(
 $("gainAgc").onclick = () => send({ cmd: "agc", on: !$("agcChk").checked });
 $("agcChk").onchange = () => send({ cmd: "agc", on: $("agcChk").checked });
 $("autoGain").onchange = (e) => send({ cmd: "settings", values: { auto_gain: e.target.checked }, quiet: true });
+if ($("hfOnly")) $("hfOnly").onchange = (e) => send({ cmd: "settings", values: { rsp2_hf_only: e.target.checked }, quiet: true });
 
 /* ----- settings / remote ----- */
 ["setDelay", "setDwell", "setDeemph"].forEach((id) => ($(id).onchange = () => send({ cmd: "settings", values: { scan_delay: +$("setDelay").value, scan_dwell: +$("setDwell").value, deemphasis_us: +$("setDeemph").value } })));

@@ -2646,6 +2646,7 @@ class Radio:
             "priority": self.priority,
             "lockouts": self.lockout_info(),
             "auto_identify": bool(self.s.get("auto_identify", True)),
+            "hf_only": bool(self.s.get("rsp2_hf_only", False)),   # the RSP2 has only an HF aerial: VHF/UHF goes to the discone
             "mute_digital_audio": bool(self.s.get("mute_digital_audio", True)),
             "dsd_audio_via_andysdr": bool(self.s.get("dsd_audio_via_andysdr", True)),
             "dsd_gate": bool(self.s.get("dsd_gate", False)),

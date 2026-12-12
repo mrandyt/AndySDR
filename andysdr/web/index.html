@@ -1002,6 +1002,7 @@
       <label><input type="checkbox" id="agcChk"> Hardware AGC</label>
       <label title="Keeps RF GAIN as the most gain you want, and eases it down by itself when a signal is strong enough to distort (digital decoders will not lock on a distorted signal). Going to another frequency starts again from the knob."><input type="checkbox" id="autoGain"> Ease RF gain down on strong signals</label>
       <span class="muted small" id="autoGainInfo"></span>
+      <label title="The RSP2 has only an HF aerial (Port A). Tuning or searching above 30 MHz while viewing it switches to the discone instead."><input type="checkbox" id="hfOnly"> RSP2 is HF only – above 30 MHz use the discone</label>
     </div>
     <div class="card gcal-card" id="gcalCard" data-help="gaincal" data-find="automatic gain calibration best rf gain per band noise floor knee sweep optimum">
       <div class="row wrapline"><b>🎚 Find the best RF gain</b>
