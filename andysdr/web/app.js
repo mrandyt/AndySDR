@@ -1237,7 +1237,9 @@ function scopeFreq(e, c) {
   if (!spec) return null;
   const r = c.getBoundingClientRect(), V = viewOf(spec);
   const f = V.f0 + ((e.clientX - r.left) / r.width) * V.span;
-  const st = S.step || 12500;
+  // the step of the receiver you are looking at: clicking the discone's waterfall used the RSP2's step (100 Hz on HF),
+  // so it tuned 165.0931 instead of the 165.0875 channel next to it (12 Dec)
+  const st = (typeof viewStep === "function" && viewStep()) || S.step || 12500;
   return Math.round(f / st) * st;
 }
 ["scopeLo", "scopeHi"].forEach((id) => $(id).addEventListener("input", () => ($("scopeAuto").checked = false)));
