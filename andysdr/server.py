@@ -1479,6 +1479,10 @@ class Server:
             elif cmd == "rx_view":
                 rid = m.get("id")
                 c.view = rid if rid in r.receivers.ids() else None
+                if c.view == "discone" and getattr(r, "rx3", None) is not None:
+                    # a screen watching the discone wants its sound. After a restart the discone came back silent:
+                    # the screen re-sent its view on reconnecting but nothing turned the sound back on (12 Dec)
+                    r.rx3.want_audio = True
                 self._reply(c, "rx_view", {"id": c.view})
             elif cmd == "receivers":
                 self._reply(c, "receivers", r.receivers.list())

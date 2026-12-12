@@ -83,6 +83,7 @@ function connect() {
   ws.onopen = () => {
     setConn(true);
     if (window.RXID && window.RXID !== "lband") send({ cmd: "rx_view", id: window.RXID });   // the server forgets the view on reconnect
+    if (window.RXID === "discone") send({ cmd: "rx3_set", audio: true });                     // ... and the discone's sound
     send({ cmd: "receivers" });
     // after a dropped link (server restart, update, Wi-Fi blip) the server has forgotten this screen wants sound
     if (typeof player !== "undefined" && player.live() && $("myAudio").checked) send({ cmd: "audio", on: true });
