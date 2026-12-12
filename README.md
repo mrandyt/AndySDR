@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.20** – **One layout for every colour theme**: sliders, MODE / BAND drop-downs and flat panels everywhere; the themes only change colours. Themes trimmed to AndySDR, Graphite, Crimson, Midnight, Arctic, Mist and Soft light (a retired theme moves to the nearest one). Quick buttons compact (about 46 x 22). The L-band dongle shows as 'L-band · STD-C'.
+**Latest: 2.1.21** – **Discone search fixed**: SRCH, SKIP, L/O, Stop and the squelch now act on the receiver you are viewing (they went to the RSP2); L/O lockouts on the discone are remembered; the squelch changes live without restarting the dongle; search audio stays on. **Discone back to ADS-B after a Meteor pass** (retries while the pass still holds the dongle – it used to freeze). **WEFAX**: phasing lines in the middle of a chart start a new, aligned chart (two charts were glued, half shifted). **RTL-SDR Blog V4 / V4L**: bundled RTL-SDR Blog driver; HF 0.5–28.8 MHz on a V4 without direct sampling.
+
+2.1.20 – **One layout for every colour theme**: sliders, MODE / BAND drop-downs and flat panels everywhere; the themes only change colours. Themes trimmed to AndySDR, Graphite, Crimson, Midnight, Arctic, Mist and Soft light (a retired theme moves to the nearest one). Quick buttons compact (about 46 x 22). The L-band dongle shows as 'L-band · STD-C'.
 
 2.1.19 – The Receiver 1 box always shows the radio in use (an open RSP2 used to leave it blank). The ADS-B aircraft table scrolls inside its box instead of running off the page. The RX picker is a neat box with all four lights on one line. Receiver names match the aerials: RSP2 · HF loop, Discone · ADS-B.
 
