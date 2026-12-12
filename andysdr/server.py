@@ -112,8 +112,17 @@ class Client:
         self.audio = True
         self.view = None           # remaster: the receiver id this screen is watching (None = old screen, old frames)
 
+    # Waterfall and spectrum frames are dropped once this many frames are waiting for a screen. They used to be dropped
+    # only when the queue was full (120 frames): a screen that drew a little slower than the 20 rows a second it was
+    # sent sat permanently ~3 s behind - the waterfall, the "tuned" readout and every status line lagging the VFO
+    # (12 Dec, discone). A fresh picture a moment later is worth more than every picture late.
+    LIVE_MAX = 6
+
     def push(self, item, droppable=True):
         if not self.authed or not self.alive:
+            return
+        if droppable and self.q.qsize() >= self.LIVE_MAX:
+            self.dropped = getattr(self, "dropped", 0) + 1
             return
         if self.q.full():
             if droppable:
