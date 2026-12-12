@@ -135,6 +135,7 @@ class Rx3:
         self.want_audio = False
         self.m_freq = 99000000
         self.m_mode = "WFM"
+        self._restore_manual()           # back on the channel you were listening to before a restart / update (12 Dec)
         self.m_gain = None               # None = follow the auto gain; a number = manual gain
         self.m_sq = -60.0
         self.m_level = None
@@ -241,6 +242,13 @@ class Rx3:
             self.auto["owned"] = False                   # your choice: Auto ID will not swap or stop it
         self._log(f"Receiver 3: {dec_id} decoder started on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
         self._push()
+
+    def _restart_dec(self, dec_id, sub):
+        try:
+            if self.manual and not self.decoder_active():
+                self.decoder_start(dec_id, sub)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3: could not restart the %s decoder after the restart: %s", dec_id, e)
 
     def decoder_stop(self):
         d = getattr(self, "decoders", None)
@@ -579,6 +587,10 @@ class Rx3:
         return True
 
     def _manual_begin(self, dev):
+        rd = getattr(self, "_restore_dec", None)
+        if rd and rd[0] in DISCONE_DECODERS:
+            self._restore_dec = None
+            threading.Timer(1.5, lambda: self._restart_dec(*rd)).start()
         self.scan = None
         self.mrx = Receiver(FS)
         self.mrx.set_mode(self.m_mode if self.m_mode in MAN_MODES else "NFM")
@@ -1277,4 +1289,54 @@ class Rx3:
         try:
             self.radio._emit("rx3", self.status())
         except Exception:                                # noqa: BLE001
+            pass
+        self._remember_manual()
+
+    # ---------------------------------------------------------------- remembered listening
+    # The channel you listen to by hand (frequency, mode, and a decoder you picked yourself) is kept in the settings, so
+    # a restart or an update puts the discone straight back on it. It used to come back on its job (ADS-B) and you had to
+    # find the channel again (Andy, 12 Dec). A decoder Auto ID chose is not kept: Auto picks it again on the channel.
+    def _manual_state(self):
+        if not getattr(self, "manual", False):
+            return None
+        d = getattr(self, "decoders", None)
+        a = getattr(self, "auto", None)
+        dec = d.active if d is not None and d.active and not (a and a.get("owned")) else ""
+        return {"freq": int(self.m_freq), "mode": str(self.m_mode), "decoder": dec or "",
+                "sub": (getattr(d, "sub", None) or "auto") if dec else ""}
+
+    def _remember_manual(self):
+        try:
+            st = self._manual_state()
+            if st == self.s.get("rx3_listen"):
+                return
+            now = time.time()
+            if now - getattr(self, "_listen_saved_t", 0.0) < 3.0:      # tuning by hand: not a disk write per step
+                if not getattr(self, "_listen_timer", None):
+                    def later():
+                        self._listen_timer = None
+                        self._remember_manual()
+                    self._listen_timer = threading.Timer(3.0, later)
+                    self._listen_timer.daemon = True
+                    self._listen_timer.start()
+                return
+            self._listen_saved_t = now
+            self.s["rx3_listen"] = st
+            self.s.save()
+        except Exception:                                # noqa: BLE001 - never upset the receiver
+            log.exception("rx3 remember listening")
+
+    def _restore_manual(self):
+        st = self.s.get("rx3_listen") if hasattr(getattr(self, "s", None), "get") else None
+        if not isinstance(st, dict) or not st.get("freq"):
+            return
+        try:
+            self.m_freq = int(st["freq"])
+            if st.get("mode") in MAN_MODES:
+                self.m_mode = st["mode"]
+            self.manual = True
+            self.want_audio = True
+            self._restore_dec = (st.get("decoder") or "", st.get("sub") or "auto")
+            log.info("rx3: back on %.4f MHz %s, as before the restart", self.m_freq / 1e6, self.m_mode)
+        except (TypeError, ValueError):
             pass
