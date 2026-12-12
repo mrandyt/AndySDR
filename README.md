@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.29** – **Smooth tuning on the discone**: stepping, the wheel and dragging within about ±200 kHz now tune in software (each step used to retune the dongle and throw away 0.3 s, so the waterfall and sound froze while you tuned). **Dragging the waterfall** at full span slides the tuning with your hand instead of jumping to where you let go.
+**Latest: 2.1.30** – **Bigger frequency scale** under the spectrum (twice the size, drawn over the trace). **Tidier panels** like DECODE: no cut-off button labels, scanner keys in their own card, the Decoders tab grouped VOICE / DATA / PICTURES. **406 MHz beacon watch removed**: ADS-B is the discone's default job; meteor showers are their own job; ending a search goes back to ADS-B.
+
+**2.1.29** – **Smooth tuning on the discone**: stepping, the wheel and dragging within about ±200 kHz now tune in software (each step used to retune the dongle and throw away 0.3 s, so the waterfall and sound froze while you tuned). **Dragging the waterfall** at full span slides the tuning with your hand instead of jumping to where you let go.
 
 **2.1.28** – **No more lagging screen**: a screen that drew the waterfall a little slower than it arrived fell 2-3 seconds behind, with the frequency readouts and status lagging the VFO; waterfall rows are now skipped instead of queued. **Clicking a waterfall tunes to that receiver's channel step** (the discone used the RSP2's 100 Hz HF step, so clicks landed just off the channel).
 
