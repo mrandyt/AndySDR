@@ -776,7 +776,7 @@ class Rx3:
                 self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
                 self._log(f"Receiver 3 scan: signal on {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)")
             else:
-                self.detail = f"scanning {self.scan_freq/1e6:.3f} MHz"
+                self.detail = f"scanning {self.scan_freq/1e6:.4f} MHz"
                 self._scan_next()
         if now - getattr(self, "_spush", 0) > 2:
             self._spush = now

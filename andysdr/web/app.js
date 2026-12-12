@@ -212,7 +212,14 @@ function rxGainKnob() {                             // the gain knob's range and
   else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
 }
+const RX3_JOB_NAME = { adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", "406": "406 beacons", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
+function rxLabel(id) {                                  // the discone's name follows what it is doing (it said "ADS-B" while searching)
+  if (id === "discone" && window.RX3S && RX3S.mode) return "Discone \u00b7 " + (RX3_JOB_NAME[RX3S.mode] || String(RX3S.mode).toUpperCase());
+  return RX_NAMES[id];
+}
 function renderRxLights() {
+  const sel = $("tRxSel");
+  if (sel) sel.querySelectorAll("option").forEach((o) => { const t = rxLabel(o.value); if (t && o.textContent !== t) o.textContent = t; });
   const box = $("tRxLeds"); if (!box) return;
   box.innerHTML = (window.RXS || []).map((r) => {
     // red only means something is wrong: the dipole recording a pass shows green even before its decoder locks
