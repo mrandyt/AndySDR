@@ -1263,7 +1263,7 @@ for (const c of [specC, wfC]) {
   }, { passive: false });
   c.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.setPointerCapture(e.pointerId);
-    dragged = false; dragStart = { x: e.clientX, c: spec ? viewOf(spec).c : 0 };
+    dragged = false; dragStart = { x: e.clientX, c: spec ? viewOf(spec).c : 0, f: vfoFreq(), sent: 0, last: 0 };
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; dragged = true; }
   });
   c.addEventListener("pointermove", (e) => {
@@ -1272,6 +1272,17 @@ for (const c of [specC, wfC]) {
     if (pointers.size === 2 && pinch0) {               // two fingers: stretch = zoom in, pinch = zoom out
       const [a, b] = [...pointers.values()];
       setZoom(pinch0.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch0.d, ((a.x + b.x) / 2 - r.left) / r.width);
+      return;
+    }
+    if (pointers.size === 1 && dragStart && spec && zoom === 1 && dragStart.f > 0 && Math.abs(e.clientX - dragStart.x) > 5) {
+      // the whole span is showing, so there is no view to drag: drag the tuning with your hand instead. It used to do
+      // nothing while you pulled and then jump to wherever you let go (12 Dec). Sent at most ~15 times a second.
+      dragged = true;
+      const st = viewStep() || 12500;
+      const f = Math.round((dragStart.f + (e.clientX - dragStart.x) / r.width * viewOf(spec).span) / st) * st;
+      const now = performance.now();
+      if (f !== dragStart.last && now - dragStart.sent > 66) { dragStart.sent = now; dragStart.last = f; send({ cmd: "tune", freq: f }); }
+      dragStart.want = f;
       return;
     }
     if (pointers.size === 1 && dragStart && spec && zoom > 1 && Math.abs(e.clientX - dragStart.x) > 5) {   // one finger / button held: drag the view
@@ -1291,6 +1302,7 @@ for (const c of [specC, wfC]) {
   const up = (e) => {
     const wasPinch = pointers.size === 2;
     pointers.delete(e.pointerId); if (pointers.size < 2) pinch0 = null;
+    if (dragged && dragStart && dragStart.want && dragStart.want !== dragStart.last && !wasPinch) send({ cmd: "tune", freq: dragStart.want });   // where the drag ended
     if (explainOn || dragged || wasPinch || e.type === "pointercancel") { if (!pointers.size) dragStart = null; return; }
     dragStart = null;
     const f = scopeFreq(e, c); if (!f) return;
