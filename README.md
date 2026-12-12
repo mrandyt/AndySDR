@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.24** – **Discone fixes**: the mode follows the band (no more broadcast-FM on PMR channels), MODE changes the mode without jumping to another frequency, the waterfall stays calm while the search sweeps, search stops are identified (Auto ID). DECODER shows 'AUTO · listening' while Auto ID waits. The waterfall colour follows the theme again (it was always blue).
+**Latest: 2.1.25** – **Discone smoother**: the waterfall draws 20 rows a second (it was about 10, jerky), the sound stays within about 0.3 s of the picture (it could drift over a second behind), the SQUELCH slider shows the squelch of the receiver you are viewing (it showed the RSP2's), and a new channel drops Auto ID's digital demodulator back to NFM.
+
+2.1.24 – **Discone fixes**: the mode follows the band (no more broadcast-FM on PMR channels), MODE changes the mode without jumping to another frequency, the waterfall stays calm while the search sweeps, search stops are identified (Auto ID). DECODER shows 'AUTO · listening' while Auto ID waits. The waterfall colour follows the theme again (it was always blue).
 
 2.1.23 – **Auto ID on the discone**: listening on the discone now identifies the signal and starts its decoder (DMR, NXDN, POCSAG...) like the RSP2 does; a decoder you pick is never swapped. **RSP2 HF only** option: tuning or searching above 30 MHz while viewing the RSP2 switches to the discone.
 
