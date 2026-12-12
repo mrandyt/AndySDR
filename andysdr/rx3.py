@@ -268,9 +268,17 @@ class Rx3:
                           f"({lo / 1e6:g}–{RTL_MAX_HZ / 1e6:.0f} MHz)")
             else:
                 self.m_freq = f
-        elif mode:
+                if not mode:                             # no mode given: don't keep one that cannot suit this frequency
+                    if self.m_mode == "WFM" and not 87.5e6 <= f <= 108e6:
+                        self.m_mode = "NFM"              # (12 Dec: a PMR channel was being heard as broadcast FM)
+                    elif 108e6 <= f < 137e6 and self.m_mode in ("NFM", "FM", "WFM"):
+                        self.m_mode = "AM"               # airband
+                    elif 87.5e6 <= f <= 108e6 and self.m_mode in ("NFM", "FM", "AM"):
+                        self.m_mode = "WFM"
+        elif mode and not self.m_freq:
+            # a MODE button changes the mode only - it used to jump to that mode's default frequency (12 Dec)
             f = MAN_FREQS.get(mode)
-            if f is not None and self._min_hz() <= f <= RTL_MAX_HZ:   # CW / LSB defaults are HF - keep the current frequency
+            if f is not None and self._min_hz() <= f <= RTL_MAX_HZ:
                 self.m_freq = f
         self.manual = True
         self._auto_reset()
@@ -770,9 +778,14 @@ class Rx3:
                 time.sleep(0.02)
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
-        self._emit_wf(x, self.center, self.scan_freq)
         now = time.time()
-        if not self.scan_parked and getattr(self, "scan_windows", None):
+        sweeping = not self.scan_parked and getattr(self, "scan_windows", None)
+        if not sweeping or now - getattr(self, "_sweep_wf", 0.0) > 1.0:
+            # the sweep moves 0.8 MHz every 0.2 s: drawing each one made the waterfall a jumble. While sweeping it
+            # gets one row a second; on a stop it is drawn as normal (12 Dec)
+            self._sweep_wf = now
+            self._emit_wf(x, self.center, self.scan_freq)
+        if sweeping:
             self._scan_window(x, now)
             return
         out = self.mrx.process(x.astype(np.complex64), self.scan_freq - self.center)
@@ -815,6 +828,10 @@ class Rx3:
             self._scan_next()
             return
         if self.scan_parked:
+            try:
+                self._auto_feed(out, freq=self.scan_freq, label_only=True)   # ID the stop (decoders start on HOLD / manual)
+            except Exception:                            # noqa: BLE001
+                log.exception("rx3 auto-identify (search)")
             self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)"
             if self.want_audio:
                 pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
@@ -856,6 +873,7 @@ class Rx3:
             self.scan_hold = self.scan_since = now
             self._park_rel = rel
             self.scan_floor = None
+            self._auto_reset()
             self._scan_tune()                            # park: tune it properly (channel 250 kHz off the DC spike)
             self.scan_hits = ([{"freq": self.scan_freq, "t": now, "db": rel}] + self.scan_hits)[:30]
             self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
@@ -1020,7 +1038,7 @@ class Rx3:
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
-                    beacons=self.beacons[:20], signal=getattr(self, "signal", None) if self.manual else None)
+                    beacons=self.beacons[:20], signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
     def _auto(self):
@@ -1048,13 +1066,14 @@ class Rx3:
             a["owned"] = False
             self.decoder_stop()
 
-    def _auto_feed(self, out):
-        if not self.s.get("auto_identify", True) or self.m_mode == "WFM":
+    def _auto_feed(self, out, freq=None, label_only=False):
+        mode = self.cfg()["scan_mode"] if label_only else self.m_mode
+        if not self.s.get("auto_identify", True) or mode == "WFM":
             return
         a = self._auto()
         res, a["result"] = a["result"], None
         if res is not None and res[1] == a["gen"]:
-            self._auto_apply(a["cls"].decide(res[0]))
+            self._auto_apply(a["cls"].decide(res[0]), label_only=label_only)
         d = getattr(self, "decoders", None)
         active = d.active if d is not None else None
         if active and not a["owned"]:
@@ -1070,7 +1089,7 @@ class Rx3:
         got = a["cls"].collect(out)
         if got and not a["busy"]:
             try:
-                a["q"].put_nowait((got, self.m_mode, self.m_freq, a["gen"]))
+                a["q"].put_nowait((got, mode, int(freq or self.m_freq), a["gen"]))
                 a["busy"] = True
             except Exception:                            # noqa: BLE001
                 pass
@@ -1088,12 +1107,12 @@ class Rx3:
             if res is not None:
                 a["result"] = (res, gen)                 # applied on the radio thread, at its next block
 
-    def _auto_apply(self, r):
+    def _auto_apply(self, r, label_only=False):
         if not r:
             return
         a = self.auto
         self.signal = {k: r.get(k) for k in ("kind", "label", "stable", "decoder", "sub", "snr", "bw", "baud", "conf")}
-        if not r.get("stable"):
+        if not r.get("stable") or label_only:
             self._push()
             return
         dec, sub = r.get("decoder") or "", r.get("sub") or "auto"

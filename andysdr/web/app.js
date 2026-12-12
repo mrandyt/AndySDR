@@ -879,8 +879,10 @@ const WF_PALETTES = {
 function makePalette() {
   let pick = "auto";
   try { pick = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* private window */ }
-  if (!WF_PALETTES[pick]) pick = /^(modern|andysdr|midnight|graphite|arctic|nebula|ocean|crimson|mist)/.test(document.body.dataset.theme || "") ? "blue"
-    : "rainbow";
+  if (!WF_PALETTES[pick]) {                           // "Match the style": each colour theme its own waterfall (12 Dec: all were blue)
+    const th = document.body.dataset.theme || "andysdr";
+    pick = { andysdr: "blue", graphite: "grey", crimson: "magma", midnight: "purple", arctic: "ice", mist: "emerald", softlight: "rainbow" }[th] || "blue";
+  }
   const stops = WF_PALETTES[pick];
   palette = [];
   for (let i = 0; i < 256; i++) {
@@ -3606,7 +3608,9 @@ function renderTop() {
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
   const vr = (window.RXID || "lband") !== "lband" ? rxView() : null, vd = viewDecoder();
   set("tState", vr ? String(vr.doing || (vr.running ? "running" : "idle")).slice(0, 22).toUpperCase() : S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : st);
-  const dec = vd ? ((decoders.find((x) => x.id === vd) || {}).name || vd).replace(/\s*\(.*$/, "").slice(0, 18) : "OFF";
+  const autoOn = S.auto_identify !== false && ["lband", "discone"].includes(window.RXID || "lband");
+  const dec = vd ? ((decoders.find((x) => x.id === vd) || {}).name || vd).replace(/\s*\(.*$/, "").slice(0, 18)
+    : autoOn ? "AUTO · listening" : "OFF";              // 12 Dec: said OFF while Auto ID was on and waiting for a signal
   set("tDec", dec.toUpperCase());
   set("tLinks", String(S.listeners || 1));
   $("tState").parentElement.classList.toggle("hot", S.scan === "scan" || S.scan === "search" || S.scan === "hold");

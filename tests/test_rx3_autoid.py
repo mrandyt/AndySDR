@@ -58,3 +58,20 @@ def test_retune_resets():
 
 if __name__ == "__main__":
     test_auto_starts_and_respects_user(); test_unstable_only_labels(); test_retune_resets(); print("ok")
+
+
+def test_mode_follows_band():
+    r = make()
+    r._min_hz = lambda: 24e6
+    r.m_mode = "WFM"
+    r.manual_tune(freq=167_812_500)
+    assert r.m_mode == "NFM", r.m_mode                   # a PMR channel is not broadcast FM
+    r.manual_tune(freq=124_000_000)
+    assert r.m_mode == "AM", r.m_mode                    # airband
+    f = r.m_freq
+    r.manual_tune(mode="NFM")
+    assert r.m_freq == f                                 # a MODE press no longer jumps to 145.5 MHz
+
+
+if __name__ == "__main__":
+    test_mode_follows_band(); print("ok mode")
