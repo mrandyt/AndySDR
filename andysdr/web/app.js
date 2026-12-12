@@ -171,7 +171,8 @@ function send(o) {
     o = { cmd: "rx_cmd", id, action: o.cmd };              // SKIP / L/O act on the discone's search, not the RSP2's (12 Dec)
   }
   if (id === "discone" && o && !o.main && o.cmd === "manual" && window.RX3S && RX3S.job === "scan") {
-    o = { cmd: "rx3_cfg", job: "auto" };                      // stop the discone's search: back to its automatic jobs (ADS-B etc.)
+    o = { cmd: "rx3_cfg", job: "adsb" };                      // stop the discone's search: back to ADS-B, its idle job. It was "auto",
+                                                              // which is the 406-beacon / meteor job - ADS-B was lost after every search (12 Dec)
   }
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
