@@ -2060,3 +2060,11 @@ body:not(.phone)[data-theme] .radio .radio-right .arrows .key { min-height: 26px
 /* Controls that only the RSP2 has are dimmed while you view another receiver (they silently changed the RSP2, 12 Dec). */
 body.rxv-other #bwSel, body.rxv-other #bwSug, body.rxv-other #notchMan, body.rxv-other #notchAuto, body.rxv-other #notchQ,
 body.rxv-other .notch-slide, body.rxv-other #gainAgc, body.rxv-other .key[data-k="pri"], body.rxv-other .key[data-t="agc"] { opacity: .35; }
+
+/* Drop-downs in the quick-button rows: the compact 46 px grid squeezed them into one cell, so "Choose a band..." read as
+   "C" (Andy, 12 Dec 2026). A drop-down takes five cells; the digital-voice-band one takes the rest of its row. */
+body:not(.phone)[data-theme] .quick .q-row > select { grid-column: span 5; min-width: 0; width: 100%; }
+body:not(.phone)[data-theme] .quick .q-row > #notchQ { grid-column: span 2; }
+body:not(.phone)[data-theme] .quick .q-row.digi-row { grid-template-columns: minmax(0, 1fr) auto; }
+body:not(.phone)[data-theme] .quick .q-row.digi-row > select { grid-column: auto; }
+body:not(.phone)[data-theme] .quick .digi-row .key.q { overflow: visible; text-overflow: clip; padding: 2px 8px; }

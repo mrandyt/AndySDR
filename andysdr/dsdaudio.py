@@ -60,6 +60,7 @@ class DsdAudio:
         self._lock = threading.Lock()
         self._playing = False
         self._run = False
+        self.prebuffer = PREBUFFER       # a receiver that takes its sound in bigger, burstier blocks sets this higher
 
     def start(self):
         if self.sock is not None:
@@ -118,7 +119,7 @@ class DsdAudio:
         """n samples at 48 kHz for this audio block (silence while there is nothing, or while pre-buffering)."""
         with self._lock:
             if not self._playing:
-                if self._n < PREBUFFER:
+                if self._n < max(self.prebuffer, PREBUFFER):
                     return None
                 self._playing = True
             if self._n == 0:
