@@ -623,7 +623,19 @@ class Rx3:
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 decoder")
         if self.want_audio:
-            pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
+            audio = out["audio"]
+            mute = self.s.get("mute_digital_audio", True)
+            active = d.active if d is not None else None
+            if active in ("dsd", "tetra", "tetrapol", "pager", "data") and mute:
+                audio = np.zeros_like(audio)             # no coded noise while a digital decoder runs
+            da = getattr(d, "dsd_audio", None) if d is not None else None
+            if active == "dsd" and da is not None:
+                # the decoded voice from DSD-FME: the discone used to play only the raw digital signal ("tones"),
+                # the voice came back from the decoder and was never played (12 Dec)
+                v = da.take(len(audio))
+                if v is not None:
+                    audio = v * float(self.s.get("dsd_voice_gain", 1.0)) + (0 if mute else audio)
+            pcm = np.clip(audio * 32767, -32767, 32767).astype("<i2").tobytes()
             self.radio._emit("audio3", pcm)
 
     def _wf_bytes(self, db):
