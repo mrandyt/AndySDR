@@ -2048,3 +2048,11 @@ body:not(.phone)[data-theme] .tchip.rxchip { border-radius: 14px; align-items: c
 body:not(.phone)[data-theme] .quick .q-row { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; }
 body:not(.phone)[data-theme] .quick .key.q { min-height: 22px; padding: 2px 2px; font-size: 10px; letter-spacing: 0; line-height: 1.1; border-radius: 3px; }
 @media (pointer: coarse) { body:not(.phone)[data-theme] .quick .key.q { min-height: 28px; } }
+
+/* Function keys (SKIP, SCAN, MAN, SRCH ... and the arrows): compact like the quick buttons - they were left at the old
+   big size when the quick buttons shrank (Andy, 12 Dec 2026). Last in the file, and specific enough to beat the wide layout. */
+body:not(.phone)[data-theme] .radio .radio-right .fkeys { gap: 4px; }
+body:not(.phone)[data-theme] .radio .radio-right .fkeys .key { min-height: 26px; padding: 3px 4px; font-size: 11px; letter-spacing: .2px; line-height: 1.1; border-radius: 3px; }
+body:not(.phone)[data-theme] .radio .radio-right .arrows { gap: 4px; }
+body:not(.phone)[data-theme] .radio .radio-right .arrows .key { min-height: 26px; padding: 2px; font-size: 11px; border-radius: 3px; }
+@media (pointer: coarse) { body:not(.phone)[data-theme] .radio .radio-right .fkeys .key, body:not(.phone)[data-theme] .radio .radio-right .arrows .key { min-height: 32px; } }
