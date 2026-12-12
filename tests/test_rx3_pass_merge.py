@@ -105,6 +105,16 @@ def test_rx3_back_retries():
     assert r.calls == 3 and r.run
 
 
+# the discone is being listened to by hand (or is on a search you started): the pass must not take it
+for how in ("manual", "scan"):
+    log.clear(); sc = make(True, 45)
+    if how == "manual": sc.radio.rx3.manual = True
+    else: sc.radio.rx3.cfg = lambda: {"enabled": True, "device": "rtlsdr:DISCONE", "job": "scan"}
+    Sched.due = ("meteor_m24", None, "k9" + how, job(30), (now + dt.timedelta(minutes=8)).timestamp())
+    sc._tick_satrx(now)
+    check(f"discone in use ({how}): the pass leaves it alone", "rx3 stop" not in log and not any(l.startswith("rx3pass") for l in log)
+          and "rx2 begin" in log, log)
+
 test_rx3_back_retries()
 check("discone retries ADS-B after a pass until it opens", True, "")
 print("ALL OK" if not fails else "FAILED"); sys.exit(1 if fails else 0)

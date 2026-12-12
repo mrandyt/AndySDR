@@ -438,6 +438,13 @@ class Scheduler:
         p3, rx3 = getattr(self.radio, "passrx3", None), getattr(self.radio, "rx3", None)
         if p3 is None or rx3 is None or not self.running2 or not p3.wants(job) or not rx3.cfg()["enabled"]:
             return
+        # the discone only helps when it is on its automatic jobs. Listening to it by hand, or a search you started,
+        # comes first: a pass used to take the dongle away mid-listen, with nothing on screen to say why (12 Dec)
+        if getattr(rx3, "manual", False) or rx3.cfg().get("job") == "scan":
+            log.info("pass %s: the discone is in use (listening / searching) - the dipole records this pass alone", job["name"])
+            self.radio._emit("event", {"level": "info",
+                                       "text": f"{job['name']}: the discone is in use, so the dipole records this pass alone"})
+            return
         try:
             rx3.stop()
             j3 = dict(job, gain=p3.cfg()["gain"], gain_mode="fixed")
