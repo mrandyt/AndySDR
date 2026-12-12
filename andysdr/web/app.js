@@ -1472,8 +1472,8 @@ $("repMarks").onchange = () => { REPM.on = $("repMarks").checked; localStorage.s
 $("repMarksKm").onchange = () => { REPM.km = $("repMarksKm").value; localStorage.setItem("andysdr_repmarks_km", REPM.km); repMarksAsk(); };
 function drawVfoFlag(ctx, xf, top, W, freq, dpr) {
   const t = "VFO " + fmtMHz(freq, 5);
-  ctx.font = `bold ${13 * dpr}px Consolas, monospace`;
-  const w = ctx.measureText(t).width + 10 * dpr, h = 16 * dpr;
+  ctx.font = `bold ${26 * dpr}px Consolas, monospace`;          // twice the size (Andy, 12 Dec) - it was hard to read
+  const w = ctx.measureText(t).width + 16 * dpr, h = 32 * dpr;
   const x = Math.min(W - w, Math.max(0, xf - w / 2)), y = top + 3 * dpr + (BP_LABEL[bpSize] ? (BP_LABEL[bpSize] + 5) * dpr : 0) + (REPM.labels ? 14 * dpr : 0) + (CHM_ON ? 32 * dpr : 0);
   ctx.fillStyle = "#ff4040"; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(t, x + 5 * dpr, y + h / 2); ctx.textBaseline = "alphabetic";
