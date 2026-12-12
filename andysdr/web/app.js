@@ -644,7 +644,7 @@ function renderState() {
   document.querySelectorAll("[data-k=scan]").forEach((b) => b.classList.toggle("on", S.scan === "scan"));
   document.querySelectorAll("[data-k=srch]").forEach((b) => b.classList.toggle("on", S.scan === "search"));
   document.querySelectorAll("[data-k=rec]").forEach((b) => b.classList.toggle("on", S.recording));
-  document.querySelectorAll("#decBtns .btn").forEach((b) => b.classList.toggle("on", b.dataset.id === viewDecoder() || (DEC_RX[b.dataset.id] === "discone" && viewDecoder("discone") === b.dataset.id)));
+  document.querySelectorAll("#decBtns button").forEach((b) => b.classList.toggle("on", b.dataset.id === viewDecoder() || (DEC_RX[b.dataset.id] === "discone" && viewDecoder("discone") === b.dataset.id)));
   highlightMemRow();
   renderAero();
 }
@@ -2058,9 +2058,21 @@ function renderActivity(list) {
 }
 
 /* ----- decoders ----- */
+const DECTAB_GROUPS = [["VOICE", ["dsd", "tetra", "tetrapol"]],
+  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism"]],
+  ["PICTURES", ["wefax", "sstv", "lrpt", "metop", "goes"]]];
+const DECTAB_SHORT = { dsd: "DIGITAL VOICE", tetra: "TETRA", tetrapol: "TETRAPOL", pager: "PAGER", data: "APRS / DTMF", acars: "ACARS",
+  vdl2: "VDL2", aero: "AERO", adsb: "ADS-B", sonde: "SONDE", ft8: "FT8 / FT4", wspr: "WSPR", rtty: "RTTY", morse: "MORSE",
+  meshsdr: "MESHCORE", ism: "SENSORS", wefax: "WEFAX", sstv: "SSTV", lrpt: "METEOR LRPT", metop: "METOP", goes: "GOES" };
 function renderDecoders() {
-  $("decBtns").innerHTML = decoders.map((d) => `<button class="btn" data-id="${d.id}" title="${esc(d.help)}">${esc(d.name)}</button>`).join("");
+  // laid out like the DECODE panel (12 Dec): sections, short names on equal buttons, the full name in the tooltip
+  const groups = DECTAB_GROUPS.map(([h, ids]) => [h, ids.map((id) => decoders.find((d) => d.id === id)).filter(Boolean)]);
+  const seen = DECTAB_GROUPS.flatMap((g) => g[1]), other = decoders.filter((d) => !seen.includes(d.id));
+  if (other.length) groups.push(["OTHER", other]);
+  $("decBtns").innerHTML = groups.filter((g) => g[1].length).map(([h, ds]) => `<span class="q-sub">${h}</span>` +
+    ds.map((d) => `<button class="key q" data-id="${d.id}" title="${esc(d.name)} – ${esc(d.help)}">${esc(DECTAB_SHORT[d.id] || d.name)}</button>`).join("")).join("");
   $("decBtns").querySelectorAll("button").forEach((b) => b.onclick = () => send({ cmd: "decoder", id: b.dataset.id, sub: $("dsdSub").value }));
+  requestAnimationFrame(() => window.fitQuickKeys && window.fitQuickKeys());
   const nOk = decoders.filter((d) => d.ready).length, nMiss = decoders.length - nOk;
   $("decSummary").textContent = nMiss ? `⚠ ${nMiss} decoder program${nMiss > 1 ? "s" : ""} missing – open for details` : `Decoder programs: all ${nOk} ready`;
   $("decDetails").classList.toggle("warn", nMiss > 0);
@@ -3370,11 +3382,19 @@ function buildQuick() {
     "LOCK OUT|perm|Permanent lockout (same as the L/O key): a memory channel stays locked out until you untick L/O in the MEMORY tab; a searched frequency is ignored until UNSKIP.",
     "UNSKIP|clr|Stop ignoring everything you skipped or locked out while searching."]
     .map((x) => { const [l, k, t] = x.split("|"); return `<button class="key q ${k === "next" ? "" : "k-lock"}" data-l="${k}" title="${t}">${l}</button>`; }).join("");
-  $("qTog").innerHTML = ["AGC|agc|Automatic gain control on/off (turns RF GAIN to automatic)", "MUTE|mute|Silence the sound on this screen without changing the volume knob",
+  $("qTog").innerHTML = ["@SOUND", "AGC|agc|Automatic gain control on/off (turns RF GAIN to automatic)", "MUTE|mute|Silence the sound on this screen without changing the volume knob",
     "MONITOR|mon|Hold the squelch open to listen to the hiss/background – press again to go back to your squelch setting",
-    "STEP −|stepdn|Smaller tuning step", "STEP +|stepup|Larger tuning step",
+    "@TUNING", "STEP −|stepdn|Smaller tuning step", "STEP +|stepup|Larger tuning step",
     "🔓 LOCK|flock|Lock the frequency so it cannot be moved by accident (scroll, click, keypad). Tap again to unlock."]
-    .map((x) => { const [l, k, t] = x.split("|"); return `<button class="key q" data-t="${k}" title="${t}">${l}</button>`; }).join("");
+    .map((x) => { if (x[0] === "@") return `<span class="q-sub">${x.slice(1)}</span>`; const [l, k, t] = x.split("|"); return `<button class="key q" data-t="${k}" title="${t}">${l}</button>`; }).join("");
+  // a button whose longest word is wider than its cell takes two cells, so no label is cut off (12 Dec)
+  const fitQuickKeys = () => document.querySelectorAll("#quick .q-row > .key.q, #decBtns > .key.q").forEach((k) => {
+    if (!k.offsetParent) return;
+    k.classList.remove("span2");
+    if (k.scrollWidth > k.clientWidth + 1) k.classList.add("span2");
+  });
+  try { new ResizeObserver(() => requestAnimationFrame(fitQuickKeys)).observe($("quick")); } catch (e) { /* old browser */ }
+  window.fitQuickKeys = fitQuickKeys;
   $("quick").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b || explainOn) return;
     if (b.dataset.m) send({ cmd: "mode", mode: b.dataset.m });
@@ -3695,6 +3715,7 @@ function bwInit() {
   notchInit(); hotspotInit();
   const setPage = (pg) => {
     $("quick").dataset.page = pg;
+    requestAnimationFrame(() => window.fitQuickKeys && window.fitQuickKeys());
     $("qJump").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.pg === pg));
     try { localStorage.setItem("andysdr.qpage", pg); } catch (e) { /* storage can be unavailable */ }
   };

@@ -2068,3 +2068,32 @@ body:not(.phone)[data-theme] .quick .q-row > #notchQ { grid-column: span 2; }
 body:not(.phone)[data-theme] .quick .q-row.digi-row { grid-template-columns: minmax(0, 1fr) auto; }
 body:not(.phone)[data-theme] .quick .q-row.digi-row > select { grid-column: auto; }
 body:not(.phone)[data-theme] .quick .digi-row .key.q { overflow: visible; text-overflow: clip; padding: 2px 8px; }
+
+/* ===================================================================== tidy layout (12 Dec)
+   Every button panel looks like the DECODE panel: a light card with its heading, small section labels with a line under
+   them, equal-width buttons in neat rows, and full words on every button (they used to be cut off - "SKIP 10…",
+   "RECOR…", "STATI…"). A long label wraps onto a second line or, if a word is too long, takes two cells. */
+body:not(.phone)[data-theme] .quick .q-row > .key.q,
+body:not(.phone)[data-theme] .dec-grid > .key.q { white-space: normal; text-overflow: clip; overflow: hidden; line-height: 1.12; min-height: 24px; padding: 3px 3px; overflow-wrap: normal; }
+body:not(.phone)[data-theme] .quick .q-row > .key.q.span2 { grid-column: span 2; }
+/* My hotspot: the network on its own full-width row, then the three buttons the same size */
+body:not(.phone)[data-theme] .quick .q-row.hot-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+body:not(.phone)[data-theme] .quick .q-row.hot-row > select { grid-column: 1 / -1; order: -1; width: 100%; min-width: 0; }
+/* Scanner keys: the same card, heading and buttons as DECODE */
+body:not(.phone)[data-theme] .radio .radio-right .fkeys { background: var(--panel2); border-radius: 4px; padding: 7px 10px 9px; gap: 5px; align-content: start; }
+.fkeys > .fk-lab { grid-column: 1 / -1; font-size: 10px; letter-spacing: 1.4px; color: var(--muted); font-weight: 700; padding-bottom: 2px; }
+body.phone .fkeys > .fk-lab { display: none; }
+body:not(.phone)[data-theme] .radio .radio-right .fkeys .key { min-height: 24px; padding: 3px 3px; font-size: 10px; font-weight: 600; letter-spacing: normal; border-radius: 3px; }
+body:not(.phone)[data-theme] .radio .radio-right .fkeys .key-skip { font-weight: 700; letter-spacing: .6px; }
+/* Decoders tab: the same grid, wider buttons for the bigger space */
+.dec-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; width: 100%; margin-bottom: 8px; }
+.dec-grid > .key.q { font-size: 11px; font-weight: 600; min-height: 28px; }
+.dec-grid > .q-sub { grid-column: 1 / -1; font-size: 10px; letter-spacing: 1.4px; color: var(--muted); font-weight: 700; margin-top: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.dec-grid > .q-sub:first-child { margin-top: 0; }
+#tab-dec > .row[data-help="decoders"] { background: var(--panel2); border-radius: 6px; padding: 10px 12px; }
+/* Settings: every button in a card the same height and weight */
+#tab-set .card .btn { min-height: 30px; padding: 5px 12px; font-size: 12.5px; }
+#tab-set .card .btn.sm { min-height: 26px; padding: 3px 10px; font-size: 11.5px; }
+body:not(.phone)[data-theme] .radio .radio-right .fkeys .key-more { grid-column: 1 / -1; }   /* MORE: its own full row, not an orphan (like OFF) */
+#decBtns.dec-grid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)) !important; gap: 6px !important; }
+#decBtns.dec-grid > .key.q { white-space: nowrap; font-size: 11px; min-height: 28px; }
