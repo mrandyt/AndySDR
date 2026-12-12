@@ -995,9 +995,11 @@ class DecoderManager:
         self.dsd_t0 = time.time()
         self.dsd_sync_t = 0.0
         self.dsd_lock_t = 0.0
+        self.dsd_keep_t = 0.0
         self.dsd_saved = False
         self.dsd_flags = list(flags)
-        self.dsd_good = deque(maxlen=60)
+        self.dsd_good = deque(maxlen=400)
+        self.dsd_bad = deque(maxlen=400)                 # frames DSD-FME marked CRC / FEC ERR (see _dsd_clean)
         self.proc = _popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         _Reader(self.proc.stdout, self.log, self._dsd_filter).start()
         self.log("DSD-FME started: " + " ".join(os.path.basename(a) for a in argv))
@@ -1061,20 +1063,46 @@ class DecoderManager:
             return True
         return now - getattr(self, "dsd_open_t", 0.0) < self.DSD_GATE_HOLD_S
 
-    DSD_LOCK_FRAMES = 6         # this many clean frames ...
-    DSD_LOCK_WINDOW_S = 8.0     # ... within this time make a lock worth remembering
+    # Measured on 167.925 MHz, 12 Dec (RSP2, same signal): the right frame type (DMR) gave 82 clean frames and 5 failed
+    # in one burst of traffic; NXDN tried on it gave 26 clean and 14 failed in 36 s - a trickle, a third of it bad.
+    DSD_LOCK_FRAMES = 20        # this many clean frames ...
+    DSD_LOCK_WINDOW_S = 10.0    # ... within this time (and DSD_KEEP_CLEAN of all frames) make a lock worth remembering
+    DSD_STAY_FRAMES = 12        # ... and this many (DSD_STAY_CLEAN of all frames) earn the stay between calls
     DSD_HOLD_FRAMES = 3         # ... and this many within DSD_HOLD_WINDOW_S are a real lock (a single stray "sync" on noise is not)
     DSD_HOLD_WINDOW_S = 6.0
     DSD_STAY_S = 120.0          # after a real lock Auto stays on that frame type this long without hearing it again
 
+    # A real lock is nearly all clean frames (167.925 MHz DMR, 12 Dec: 1 error line in 711).  The wrong frame type on a
+    # real signal still "syncs" now and then - NXDN's sync word is short - but most of its frames fail their checks
+    # (same signal, NXDN tried on DMR: 23-40 % error lines).  Counting clean frames alone let such a false lock be held,
+    # then REMEMBERED for the frequency, so every later call there started on the wrong system: garbled voice.
+    DSD_HOLD_CLEAN = 0.80       # at least this share of the frames must be clean for a lock to be held ...
+    DSD_STAY_CLEAN = 0.85       # ... this share to stay on the frame type between calls ...
+    DSD_KEEP_CLEAN = 0.90       # ... and this share before the frame type is remembered for the frequency
+
+    def _dsd_clean(self, now, window):
+        """-> (clean frames, frames marked ERR) within the last `window` seconds."""
+        g = sum(1 for x in getattr(self, "dsd_good", ()) if now - x <= window)
+        b = sum(1 for x in getattr(self, "dsd_bad", ()) if now - x <= window)
+        return g, b
+
     def _dsd_sustained(self, now=None):
         now = now or time.time()
-        return sum(1 for x in getattr(self, "dsd_good", ()) if now - x <= self.DSD_LOCK_WINDOW_S) >= self.DSD_LOCK_FRAMES
+        g, b = self._dsd_clean(now, self.DSD_LOCK_WINDOW_S)
+        return g >= self.DSD_LOCK_FRAMES and g >= self.DSD_KEEP_CLEAN * (g + b)
+
+    def _dsd_solid(self, now=None):
+        """A lock good enough to wait on through the quiet spell between calls."""
+        now = now or time.time()
+        g, b = self._dsd_clean(now, self.DSD_LOCK_WINDOW_S)
+        return g >= self.DSD_STAY_FRAMES and g >= self.DSD_STAY_CLEAN * (g + b)
 
     def _dsd_holding(self, now=None):
-        """True while DSD-FME is giving a steady run of clean frames - a real signal, not one false sync on noise."""
+        """True while DSD-FME is giving a steady run of clean frames - a real signal, not one false sync on noise, and
+        not the wrong frame type scraping the odd frame through on somebody else's signal."""
         now = now or time.time()
-        return sum(1 for x in getattr(self, "dsd_good", ()) if now - x <= self.DSD_HOLD_WINDOW_S) >= self.DSD_HOLD_FRAMES
+        g, b = self._dsd_clean(now, self.DSD_HOLD_WINDOW_S)
+        return g >= self.DSD_HOLD_FRAMES and g >= self.DSD_HOLD_CLEAN * (g + b)
 
     def _dsd_remember(self):
         """Auto found the frame type that locks on this frequency: keep it, so the next call starts straight on it."""
@@ -1098,8 +1126,26 @@ class DecoderManager:
         except Exception:               # noqa: BLE001 - never upset the decoder
             swallowed(log, "decoders:959")
 
+    DSD_MEMORY_REV = 2          # 2: remembered only after a mostly-clean lock (12 Dec)
+
+    def _dsd_memory_check(self):
+        """Frame types remembered before false locks were told apart cannot be trusted (167.925 MHz DMR had been
+        remembered as NXDN): forget them once. The list rebuilds itself from real locks."""
+        try:
+            if int(self.settings.get("dsd_memory_rev") or 0) >= self.DSD_MEMORY_REV:
+                return
+            had = len(self.settings.get("dsd_memory") or {})
+            self.settings["dsd_memory_rev"] = self.DSD_MEMORY_REV      # (saved with the next change if nothing to forget)
+            if had:
+                self.settings["dsd_memory"] = {}
+                self.settings.save()
+                self.log(f"DSD-FME: forgot {had} remembered frame types (some were false locks) - they are learned again")
+        except Exception:               # noqa: BLE001 - never upset the decoder
+            swallowed(log, "decoders:dsd_memory_check")
+
     def _dsd_recall(self):
         """-> index into DSD_CYCLE of the frame type that locked here before, or None."""
+        self._dsd_memory_check()
         key = self._dsd_key()
         flags = (self.settings.get("dsd_memory") or {}).get(key) if key else None
         if flags in self.DSD_CYCLE:
@@ -1121,8 +1167,10 @@ class DecoderManager:
             if self._dsd_holding(now):
                 self.dsd_restarts = 0
                 continue
-            lock_t = getattr(self, "dsd_lock_t", 0.0)
-            if lock_t and now - lock_t < self.DSD_STAY_S:       # it locked a moment ago: quiet spell between calls
+            # a quiet spell between calls: stay on this frame type - but only after a lock good enough to remember.
+            # (It used to be any brief "lock": a few lucky frames on the wrong frame type held it for two minutes.)
+            keep_t = getattr(self, "dsd_keep_t", 0.0)
+            if keep_t and now - keep_t < self.DSD_STAY_S:
                 continue
             if now - self.dsd_t0 < self.DSD_TRY_S:
                 continue
@@ -1143,6 +1191,10 @@ class DecoderManager:
 
     def _dsd_filter(self, line):
         low = line.lower()
+        if "err" in low and ("sync" in low or "crc" in low or "fec" in low):
+            bad = getattr(self, "dsd_bad", None)
+            if bad is not None:
+                bad.append(time.time())
         if "err" not in low and (("sync:" in low and "no sync" not in low) or "voice" in low or " slot " in low
                                  or "tg:" in low or "nac:" in low):
             # only clean frames count as a lock: a line marked CRC ERR / FEC ERR is usually a false sync on noise
@@ -1153,6 +1205,8 @@ class DecoderManager:
                 good.append(now)
                 if self._dsd_holding(now):
                     self.dsd_lock_t = now
+                if self._dsd_solid(now):
+                    self.dsd_keep_t = now
                 if not getattr(self, "dsd_saved", True) and self._dsd_sustained(now):
                     self.dsd_saved = True
                     self._dsd_remember()

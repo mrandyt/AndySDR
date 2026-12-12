@@ -17,7 +17,7 @@ def mgr(freq=167_925_000):
     m = D.DecoderManager.__new__(D.DecoderManager)
     m.settings = S(); m.freq_fn = lambda: freq; m.emit = lambda *a: None; m.active = "dsd"; m.sub = "auto"
     m.dsd_try = 0; m.dsd_sync_t = 0.0; m.dsd_lock_t = 0.0; m.dsd_flags = ['-ft']
-    m.dsd_good = D.deque(maxlen=60); m.dsd_saved = False; m.on_dsd_line = None
+    m.dsd_good = D.deque(maxlen=400); m.dsd_saved = False; m.on_dsd_line = None
     return m
 
 m = mgr()
@@ -54,13 +54,15 @@ check("one stray clean sync is not a lock", f.dsd_sync_t > 0 and f.dsd_lock_t ==
 for _ in range(2): f._dsd_filter("18:11:16 Sync: NXDN48  RDCH V1+F2  RAN 01 PF X/4")
 check("three clean frames are a real lock but not yet worth remembering", f._dsd_holding() and f.dsd_lock_t > 0 and not f.dsd_saved and "dsd_memory" not in f.settings)
 for _ in range(3): f._dsd_filter("18:11:17 Sync: NXDN48  RDCH V1+F2  RAN 01 PF X/4")
-check("six clean frames in a few seconds are remembered", f.dsd_saved and f.settings["dsd_memory"] == {"167925": ["-fi"]}, f.settings)
+check("six clean frames are still not enough to remember (a wrong frame type manages that)", not f.dsd_saved and "dsd_memory" not in f.settings)
+for _ in range(14): f._dsd_filter("18:11:18 Sync: NXDN48  RDCH V1+F2  RAN 01 PF X/4")
+check("twenty clean frames in a few seconds are remembered", f.dsd_saved and f.settings["dsd_memory"] == {"167925": ["-fi"]}, f.settings)
 f2 = mgr(); f2.dsd_flags = ["-ft"]; f2.settings = f.settings
 f2.dsd_good.extend([time.time() - 30] * 10)
 f2._dsd_filter("18:11:17 Sync: +DMR  [slot1]  slot2  | Color Code=01 | IDLE")
 check("old frames do not add up to a lock", not f2.dsd_saved and f.settings["dsd_memory"] == {"167925": ["-fi"]})
 f3 = mgr(); f3.dsd_flags = ["-ft"]; f3.settings = f.settings
-for _ in range(8): f3._dsd_filter("18:12:52 Sync: +DMR   slot1  [slot2] | Color Code=01 | IDLE")
+for _ in range(22): f3._dsd_filter("18:12:52 Sync: +DMR   slot1  [slot2] | Color Code=01 | IDLE")
 check("a later sustained lock on another frame type replaces it", f.settings["dsd_memory"]["167925"] == ["-ft"])
 
 # recent lock
@@ -148,9 +150,12 @@ c = cyc()
 for _ in range(8): c._dsd_filter("10:08:01 Sync: +DMR  [slot1]  slot2  | Color Code=01 | IDLE")
 run_cycle(c)
 check("a steady DMR lock keeps its frame type (no rotating away)", not c.launched, c.launched)
-c = cyc(); c.dsd_lock_t = time.time() - 40; c.dsd_t0 = time.time() - 60       # locked 40 s ago, quiet since (between calls)
+c = cyc(); c.dsd_keep_t = c.dsd_lock_t = time.time() - 40; c.dsd_t0 = time.time() - 60   # solid lock 40 s ago, quiet since (between calls)
 run_cycle(c)
 check("a quiet spell after a real lock does not rotate away either", not c.launched, c.launched)
+c = cyc(); c.dsd_lock_t = time.time() - 40; c.dsd_t0 = time.time() - 60        # only a brief, weak "lock" (a few lucky frames) 40 s ago
+run_cycle(c)
+check("... but a brief weak lock earns no stay: Auto tries the next frame type", len(c.launched) >= 1, c.launched)
 c = cyc(); c.dsd_lock_t = time.time() - 400; c.dsd_t0 = time.time() - 500
 run_cycle(c)
 check("a very old lock no longer holds it", len(c.launched) >= 1)
@@ -188,6 +193,43 @@ check("... then the decoder gets silence", not g._dsd_gate_pass(False, 1001.6) a
 check("... until the squelch opens again", g._dsd_gate_pass(True, 1101.0) and g._dsd_gate_pass(False, 1102.0))
 g2 = mgr(); g2.settings["dsd_gate"] = True
 check("gate on with no signal since start: silence", not g2._dsd_gate_pass(False, 5.0))
+
+# 12 Dec: 167.925 MHz (DMR) had been remembered as NXDN after a false lock - every later call there was decoded with
+# the wrong system (garbled voice). The wrong frame type scrapes some clean frames through, but most fail their checks.
+GOOD_NX = "18:11:15 Sync: NXDN96  RDCH V1+F2  RAN 07 PF X/4"
+BAD_NX = "18:11:15 Sync: NXDN96  RTCH Data           UDCH (CRC ERR)"
+w = mgr(); w.dsd_flags = ["-fn"]; w.dsd_bad = D.deque(maxlen=240)
+for _ in range(3):
+    for _ in range(2): w._dsd_filter(GOOD_NX)
+    w._dsd_filter(BAD_NX)                       # 6 clean, 3 failed: 67 % clean
+check("wrong frame type (a third of the frames fail): not held as a lock", not w._dsd_holding())
+check("... and it earns no stay between calls", not getattr(w, "dsd_keep_t", 0.0))
+check("... and not remembered for the frequency", not w.dsd_saved and "167925" not in (w.settings.get("dsd_memory") or {}), w.settings)
+for _ in range(10): w._dsd_filter(BAD_NX)
+for _ in range(20): w._dsd_filter(GOOD_NX)      # 26 clean, 13 failed - the share measured on air
+check("... however many clean frames pile up beside the failures", not w._dsd_holding() and not w.dsd_saved)
+ok_ = mgr(); ok_.dsd_flags = ["-ft"]; ok_.dsd_bad = D.deque(maxlen=240)
+ok_._dsd_filter("18:11:10 Sync: +DMR  [slot1]  slot2  | CACH/Burst FEC ERR")       # one bad frame at the start of a call
+for _ in range(24): ok_._dsd_filter("18:12:52 Sync: +DMR   slot1  [slot2] | Color Code=01 | VLC")
+check("a real lock with the odd failed frame is held, kept between calls and remembered", ok_._dsd_holding() and ok_.dsd_saved and ok_.dsd_keep_t > 0
+      and ok_.settings["dsd_memory"] == {"167925": ["-ft"]}, ok_.settings)
+air = mgr(); air.dsd_flags = ["-ft"]; air.dsd_bad = D.deque(maxlen=400)
+for i in range(87): air._dsd_filter("18:11:10 Sync: +DMR  [slot1]  slot2  | CACH/Burst FEC ERR" if i % 17 == 3 else "18:12:52 Sync: +DMR   slot1  [slot2] | Color Code=01 | IDLE")
+check("the real burst measured on air (82 clean, 5 failed) is kept and remembered", air.dsd_saved and air.dsd_keep_t > 0 and air._dsd_holding())
+old = mgr(); old.dsd_bad = D.deque(maxlen=240)             # a manager made before the change has no failure list at all
+del old.dsd_bad
+for _ in range(20): old._dsd_filter("18:12:52 Sync: +DMR   slot1  [slot2] | Color Code=01 | VLC")
+check("no failure list (older object): behaves as before", old._dsd_holding() and old.dsd_saved)
+
+# what was remembered before the check existed is forgotten once
+said = []
+v = mgr(); v.log = said.append; v.settings["dsd_memory"] = {"167925": ["-fn"], "168000": ["-fi"]}
+check("old memory (no revision): nothing is recalled", v._dsd_recall() is None and v.settings["dsd_memory"] == {}
+      and v.settings["dsd_memory_rev"] == D.DecoderManager.DSD_MEMORY_REV and len(said) == 1, (v.settings, said))
+v.dsd_flags = ["-ft"]; v._dsd_remember()
+check("... and what is learned afterwards is kept", v._dsd_recall() == 0 and len(said) == 2)
+v2 = mgr(); v2.log = said.append; v2.settings = v.settings
+check("... across restarts (not forgotten twice)", v2._dsd_recall() == 0)
 
 print("ALL PASS" if not fails else "FAILED: " + "; ".join(fails))
 sys.exit(1 if fails else 0)
