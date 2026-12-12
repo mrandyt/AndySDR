@@ -78,6 +78,30 @@ def wanted_mode(s, now=None):
     return "406"
 
 
+
+def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN):
+    """Look at every channel in one dongle window at once (one FFT) instead of tuning each in turn.
+    Returns (hits, floor_db): hits = [(freq, dB above the window's median channel)] for channels at least
+    ``margin`` dB up, strongest first.  ~0.2 s a window instead of 0.3 s a channel (12 Dec)."""
+    if not len(chans) or len(x) < 1024:
+        return [], None
+    n = len(x)
+    w = np.hanning(n).astype(np.float32)
+    p = np.abs(np.fft.fftshift(np.fft.fft(x * w))) ** 2
+    f = centre + (np.arange(n) - n // 2) * (fs / n)
+    cs = np.concatenate(([0.0], np.cumsum(p)))
+    ch = np.asarray(chans, dtype=float)
+    a = np.searchsorted(f, ch - bw / 2)
+    b = np.searchsorted(f, ch + bw / 2)
+    b = np.maximum(b, a + 1)
+    pw = (cs[b] - cs[a]) / (b - a)
+    db = 10 * np.log10(pw + 1e-20)
+    floor = float(np.median(db))
+    rel = db - floor
+    idx = np.nonzero(rel >= margin)[0]
+    hits = sorted(((int(ch[i]), round(float(rel[i]), 1)) for i in idx), key=lambda h: -h[1])
+    return hits, floor
+
 class Rx3:
     def __init__(self, radio):
         self.radio = radio
@@ -652,8 +676,14 @@ class Rx3:
             self.scan_parked = False
             self.scan_hold = 0.0
             self.scan_hits = []
+            half = FS * 0.42                              # usable half-width of one window (edges roll off)
+            step = 2 * half - 50000
+            self.scan_windows = [float(c) for c in np.arange(c["scan_lo"] + half - 25000, c["scan_hi"] + half, step)] \
+                or [float(c["scan_lo"])]
+            self.scan_wi = 0
+            self.scan_pass = 0
             self.scan_freq = self.scan_centres[0]
-            self._scan_tune()
+            self._win_tune()
             self.detail = f"{c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz {c['scan_mode']}"
             self._log(f"Receiver 3: scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz")
             self._push()
@@ -698,7 +728,23 @@ class Rx3:
         self.dev.set_center(self.center)
         self.discard = 2
 
+    def _win_tune(self):
+        """Tune the next whole window (every channel in it is checked at once)."""
+        wins = self.scan_windows
+        off = (FS * 0.42 - 25000) if self.scan_pass % 2 else 0.0      # every other sweep shifted, so the DC gap moves
+        self.center = int(wins[self.scan_wi] + off)
+        self.dev.set_center(self.center)
+        self.scan_freq = int(self.center)
+        self.discard = 1
+
     def _scan_next(self):
+        if getattr(self, "scan_windows", None):
+            self.scan_wi += 1
+            if self.scan_wi >= len(self.scan_windows):
+                self.scan_wi = 0
+                self.scan_pass += 1
+            self._win_tune()
+            return
         self.scan_i = (self.scan_i + 1) % len(self.scan_centres)
         self.scan_freq = self.scan_centres[self.scan_i]
         self._scan_tune()
@@ -718,9 +764,14 @@ class Rx3:
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
         self._emit_wf(x, self.center, self.scan_freq)
-        out = self.mrx.process(x.astype(np.complex64), self.scan_freq - self.center)
         now = time.time()
+        if not self.scan_parked and getattr(self, "scan_windows", None):
+            self._scan_window(x, now)
+            return
+        out = self.mrx.process(x.astype(np.complex64), self.scan_freq - self.center)
         lv = float(out["level_db"])
+        if self.scan_parked and getattr(self, "scan_floor", None) is None:
+            self.scan_floor = lv - getattr(self, "_park_rel", SCAN_MARGIN)   # the window said how far up it is
         if not self.scan_parked:                         # learn the noise floor from the channels it steps over
             fl = getattr(self, "scan_floor", None)
             self.scan_floor = lv if fl is None else (fl + 0.3 * (lv - fl) if lv < fl else fl + 0.02 * (lv - fl))
@@ -778,6 +829,35 @@ class Rx3:
             else:
                 self.detail = f"scanning {self.scan_freq/1e6:.4f} MHz"
                 self._scan_next()
+        if now - getattr(self, "_spush", 0) > 2:
+            self._spush = now
+            self._push()
+
+    def _scan_window(self, x, now):
+        req, self._scan_req = getattr(self, "_scan_req", None), None   # SKIP between stops: nothing to skip
+        skip = getattr(self, "scan_skip", {})
+        lock = set(self._lockouts())
+        half = FS * 0.42
+        chans = [f for f in self.scan_centres
+                 if abs(f - self.center) <= half - 6000 and abs(f - self.center) > 15000
+                 and f not in lock and skip.get(f, 0) <= now]
+        hits, _ = scan_window_hits(x.astype(np.complex64), FS, self.center, chans)
+        if hits:
+            f, rel = hits[0]
+            self.scan_freq = int(f)
+            self.scan_parked = True
+            self.scan_hold = self.scan_since = now
+            self._park_rel = rel
+            self.scan_floor = None
+            self._scan_tune()                            # park: tune it properly (channel 250 kHz off the DC spike)
+            self.scan_hits = ([{"freq": self.scan_freq, "t": now, "db": rel}] + self.scan_hits)[:30]
+            self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
+            self._log(f"Receiver 3 scan: signal on {self.scan_freq/1e6:.4f} MHz ({rel:.0f} dB up)")
+            self._push()
+            return
+        c = self.cfg()
+        self.detail = f"scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz"
+        self._scan_next()
         if now - getattr(self, "_spush", 0) > 2:
             self._spush = now
             self._push()
