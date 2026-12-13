@@ -16,6 +16,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}   # every test finds the andysdr package (test_rtty / test_morse / test_rate10m failed without it, 13 Dec)
     defaults:
       run:
         shell: bash -el {0}
@@ -214,7 +216,7 @@ jobs:
         shell: msys2 {0}
         run: |
           RB=81c394da3c97542734d16899d8b34c2fb62d76ba      # rtlsdrblog/rtl-sdr-blog master, 10 Dec 2026 (V4L support from 19 Mar 2026)
-          pacman -S --noconfirm --needed mingw-w64-x86_64-libusb
+          pacman -Sy --noconfirm --needed mingw-w64-x86_64-libusb mingw-w64-x86_64-gcc   # -y: refresh the package list first ("target not found: mingw-w64-x86_64-libusb" - the V4L driver was never built, 13 Dec)
           git init -q /tmp/rtlblog && cd /tmp/rtlblog && git fetch -q --depth 1 https://github.com/rtlsdrblog/rtl-sdr-blog.git $RB && git checkout -q FETCH_HEAD
           # one self-contained rtlsdr.dll: libusb and winpthreads linked in, same exports as the osmocom build
           gcc -O2 -w -shared -Iinclude -I/mingw64/include/libusb-1.0 -o /tmp/rtlsdr-blog.dll \
