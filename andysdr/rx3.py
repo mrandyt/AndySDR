@@ -1111,6 +1111,7 @@ class Rx3:
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     recording=getattr(self, "rec", None) is not None,
+                    voice=self._voice_stats(),
                     signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
@@ -1181,6 +1182,15 @@ class Rx3:
             a["busy"] = False
             if res is not None:
                 a["result"] = (res, gen)                 # applied on the radio thread, at its next block
+
+    def _voice_stats(self):
+        """Seconds of decoded digital voice received from the decoder and played out, and how long since the last."""
+        d = getattr(self, "decoders", None)
+        da = getattr(d, "dsd_audio", None) if d is not None else None
+        if da is None:
+            return None
+        return {"got_s": round(getattr(da, "got_s", 0.0), 1), "played_s": round(getattr(da, "played_s", 0.0), 1),
+                "ago_s": round(time.time() - da.last_rx, 1) if getattr(da, "last_rx", 0) else None}
 
     def _dsd_known_here(self):
         try:

@@ -12,6 +12,7 @@ Stereo is the two DMR timeslots; they are added together.
 import logging
 import socket
 import threading
+import time
 from collections import deque
 
 import numpy as np
@@ -61,6 +62,9 @@ class DsdAudio:
         self._playing = False
         self._run = False
         self.prebuffer = PREBUFFER       # a receiver that takes its sound in bigger, burstier blocks sets this higher
+        self.got_s = 0.0                 # seconds of decoded voice received from DSD-FME / played out (for checking, 13 Dec)
+        self.played_s = 0.0
+        self.last_rx = 0.0
 
     def start(self):
         if self.sock is not None:
@@ -99,6 +103,8 @@ class DsdAudio:
         with self._lock:
             self._buf.append(y)
             self._n += len(y)
+            self.got_s += len(y) / 48000.0
+            self.last_rx = time.time()
             while self._n > MAX_BUF and self._buf:
                 self._n -= len(self._buf.popleft())
 
@@ -137,6 +143,7 @@ class DsdAudio:
                 else:
                     self._buf[0] = a[m:]
             self._n -= k
+            self.played_s += k / 48000.0
             if self._n <= 0:
                 self._n = 0
                 self._playing = False
