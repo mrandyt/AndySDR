@@ -362,6 +362,8 @@ class Updater:
 
     def install(self):
         """Run the downloaded update, then quit so the new version can replace this one."""
+        if self.state == "installing":
+            return                                       # a second press while it is already installing (13 Dec: an error in the log)
         if self.state != "ready" or not self.file or not os.path.exists(self.file):
             raise RuntimeError("No downloaded update is ready")
         if os.name != "nt":

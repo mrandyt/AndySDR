@@ -120,3 +120,14 @@ _g.auto["t_started"] = _t.time() - 60
 _g._auto_apply({"kind": "NXDN / dPMR", "label": "NXDN", "stable": True, "decoder": "dsd", "sub": "nxdn48"})
 assert _g.decoders.active == "dsd" and getattr(_g.decoders, "sub", "auto") == "auto", "an NXDN guess does not restart it"
 print("ok known channel keeps digital voice")
+
+# 13 Dec: pressing DMR while DMR already ran restarted it (4 restarts in 15 s on 167.925)
+_h = make(); _h.m_freq = 167925000
+_n = {"c": 0}; _orig = _h.decoders.start
+def _cnt(d, sub): _n["c"] += 1; return _orig(d, sub)
+_h.decoders.start = _cnt
+_h.decoder_start("dsd", "dmr"); _h.decoder_start("dsd", "dmr"); _h.decoder_start("dsd", "dmr")
+assert _n["c"] == 1, f"the running decoder is not restarted by pressing it again ({_n['c']} starts)"
+_h.decoder_start("dsd", "nxdn48")
+assert _n["c"] == 2, "a different type still switches"
+print("ok same decoder press keeps it running")

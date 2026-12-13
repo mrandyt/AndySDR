@@ -242,6 +242,14 @@ class Rx3:
         main = getattr(self.radio, "decoders", None)
         if dec_id == "dsd" and main is not None and main.active == "dsd":
             raise ValueError("The digital voice decoder is already running on the L-band receiver - stop it there first")
+        d = getattr(self, "decoders", None)
+        if d is not None and d.active == dec_id and (dec_id != "dsd" or (getattr(d, "sub", None) or "auto") == (sub or "auto")):
+            # pressing the decoder that is already running restarted it - DMR on 167.925 restarted 4 times in 15 s
+            # (13 Dec) and each restart drops a moment of the call. Same decoder, same type: leave it running.
+            if not auto and getattr(self, "auto", None) is not None:
+                self.auto["owned"] = False
+            self._push()
+            return
         if dec_id in DEC_MODE:
             self.m_mode = DEC_MODE[dec_id]
         elif dec_id in ("ft8", "wspr", "rtty", "wefax", "sstv") and self.m_mode not in ("USB", "LSB"):

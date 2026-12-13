@@ -184,7 +184,7 @@
     <div class="radio-right">
       <div class="fkeys"><span class="fk-lab">SCANNER</span>
         <button class="key key-skip" data-k="skip" data-help="k_skip">SKIP ▸ next channel</button>
-        <button class="key key-mon" data-k="mon" title="MONITOR: open the squelch to hear the background hiss. Press again to go back to your squelch.">MON</button>
+        <button class="key key-mon" data-k="mon" data-help="k_mon" title="MONITOR: open the squelch to hear the background hiss. Press again to go back to your squelch.">MON</button>
         <button class="key k-go" data-k="scan" data-help="k_scan">SCAN</button>
         <button class="key" data-k="man" data-help="k_man">MAN</button>
         <button class="key k-go" data-k="srch" data-help="k_srch">SRCH</button>
@@ -234,7 +234,7 @@
   <canvas id="spec"></canvas>
   <div id="splitter" class="splitter" data-help="wfsize" title="Drag up or down to make the spectrum taller or shorter (double-click to reset both boxes)"><i></i></div>
   <canvas id="wf"></canvas>
-  <div id="scopeSide" class="scope-side" title="Zoom, and the top / bottom of the level scale (like SDR++)">
+  <div id="scopeSide" class="scope-side" data-help="scopeside" title="Zoom, and the top / bottom of the level scale (like SDR++)">
     <label><span>Zoom</span><input type="range" id="sideZoom" min="0" max="100" value="0" title="Zoom in on the tuned frequency (top = most)"></label>
     <label><span>Max</span><input type="range" id="sideMax" min="-80" max="0" value="-25" title="Top of the scale: lower it to make signals brighter and the trace taller"></label>
     <label><span>Min</span><input type="range" id="sideMin" min="-140" max="-40" value="-115" title="Bottom of the scale: raise it to hide the background noise"></label>
@@ -1092,7 +1092,7 @@
           <div id="rx4Stat" class="muted" style="margin-top:4px">Off</div>
         </details>
       </div>
-        <div class="card wide" id="hsFindCard" data-find="hotspot dongle bluedv com port serial mmdvm waydtel freedmr usb find">
+        <div class="card wide" id="hsFindCard" data-help="hsfind" data-find="hotspot dongle bluedv com port serial mmdvm waydtel freedmr usb find">
           <h3>Hotspot dongle (BlueDV / FreeDMR)</h3>
           <p class="small muted">Windows gives the dongle a new COM number when it goes in another USB socket, and then BlueDV cannot find it. <b>Find</b> checks every COM port and shows which one the dongle is on. Set that port in BlueDV, or press <b>Use</b> for AndySDR's own FreeDMR hotspot.</p>
           <div class="row wrapline"><button class="btn" id="hsFind">🔍 Find the dongle</button><span class="small" id="hsFindMsg"></span></div>

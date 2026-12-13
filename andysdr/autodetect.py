@@ -326,6 +326,10 @@ class SignalClassifier:
         # an idle carrier (nobody talking) says nothing about FM or AM and leaves the mode alone.
         ana = self._analogue(x, d, env_cv, snr)
         ct = self._ctcss(d) if ana != "SSB" else None
+        if 118e6 <= float(freq or 0) <= 137e6 and ana not in ("USB", "LSB"):
+            # civil airband speech is always AM: an AM carrier a few kHz off tune reads as "FM" from its discriminator,
+            # and the airband search showed "Analogue FM voice" on every stop (13 Dec)
+            return R("AM voice", "AM voice (airband)", dmode="AM", conf=0.85)
         if ana in ("USB", "LSB"):
             return R("SSB voice", f"Single-sideband voice ({ana})", dmode=ana, conf=0.8)
         if ana == "AM":

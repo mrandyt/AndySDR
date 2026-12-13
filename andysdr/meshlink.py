@@ -533,8 +533,15 @@ class MeshLink:
 
     def stop(self):
         self._want_connected = False
+        if self.mc is None:
+            # no MeshCore board connected: nothing to close. Waiting on the loop here timed out and printed a
+            # TimeoutError traceback into the log at every close and update (13 Dec)
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            return
         try:
             self._submit(self._disconnect()).result(timeout=3)
+        except TimeoutError:
+            log.info("MeshCore: the board did not answer the disconnect in 3 s - closing anyway")
         except Exception:  # noqa: BLE001
             swallowed(log, "meshlink:538")
         self.loop.call_soon_threadsafe(self.loop.stop)
