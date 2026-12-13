@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.36** – **Search now stops and decodes**: when a discone search finds a steady digital transmission (DMR, TETRA, P25, NXDN, pager…) it holds there, starts the right decoder and plays the audio, then carries on searching from the next window after 5 s of quiet. The **MAN** key now reads **HOLD** while searching (press it to stay on the current channel) and **STOP** when you are held (press it to go back to ADS-B). The discone status also counts decoded voice received and played, to show where voice goes missing.
+**Latest: 2.1.37** – **Bandwidth filter on the discone**: the BW drop-down now works on the discone as well as the RSP2. It follows the receiver you are viewing, remembers a width for each mode (NFM, AM, DIG…), and the top bar shows the width in use. Choose Default to go back to the mode's normal width.
+
+**2.1.36** – **Search now stops and decodes**: when a discone search finds a steady digital transmission (DMR, TETRA, P25, NXDN, pager…) it holds there, starts the right decoder and plays the audio, then carries on searching from the next window after 5 s of quiet. The **MAN** key now reads **HOLD** while searching (press it to stay on the current channel) and **STOP** when you are held (press it to go back to ADS-B). The discone status also counts decoded voice received and played, to show where voice goes missing.
 
 **2.1.35** – **Auto ID stops flip-flopping on the discone**: a decoder it starts is kept at least 45 s, and never swapped away from a channel whose digital voice has locked there before (453.100 MHz switched DMR <-> TETRA every few seconds, so nothing was heard).
 

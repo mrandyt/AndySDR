@@ -157,6 +157,8 @@ function send(o) {
       renderLCD(); return;
     } else if (o.cmd === "scan") {
       toast("Memory SCAN runs on the RSP2 – switch RX to the RSP2 (use SRCH to search a range here)", "info"); return;
+    } else if (o.cmd === "bandwidth" && id === "discone") {   // BW filter on the discone too (13 Dec: RSP2 only)
+      o = { cmd: "rx_cmd", id, action: "bandwidth", value: o.auto ? 0 : (+o.bw || 0) };
     } else if (["bandwidth", "notch", "agc", "priority", "lockout_temp"].includes(o.cmd)) {
       toast(`${({ bandwidth: "The bandwidth filter", notch: "The notch filter", agc: "AGC", priority: "PRI", lockout_temp: "Temporary lockout" })[o.cmd]} is on the RSP2 only – not on the ${nm}`, "info"); return;
     }
@@ -276,7 +278,7 @@ function setRxView(id) {
   spec = null; lcdText($("lcdDecode"), ""); scopeIdle(); clearTimeout(setRxView.t); setRxView.t = setTimeout(scopeIdle, 1500);
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
-  renderTopRx(); if (typeof renderLCD === "function") renderLCD();
+  renderTopRx(); if (typeof renderLCD === "function") renderLCD(); if (typeof renderBw === "function") renderBw();
   send({ cmd: "receivers" }); rxGainKnob();
 }
 function rxGainKnob() {                             // the gain knob's range and value follow the viewed receiver
@@ -388,7 +390,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); } window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -3678,14 +3680,17 @@ function notchInit() {
 let bwLastAuto = { hz: 0, t: 0 };
 function renderBw() {
   const sel = $("bwSel"); if (!sel) return;
-  const mode = S.mode, list = BWS[mode] || [];
-  const sug = suggestBw();
-  const cur = S.bw || 0;
-  const auto = S.bw_auto !== false;
-  const key = mode + "|" + (sug ? sug.hz : 0) + "|" + cur + "|" + auto;
+  const dis = (window.RXID || "lband") === "discone" && window.RX3S;   // the discone's own filter when you view it
+  const dm = dis ? String(RX3S.m_mode || "NFM").toUpperCase() : "";
+  const mode = dis ? (dm === "FM" ? "NFM" : dm) : S.mode, list = BWS[mode] || [];
+  const sug = dis ? null : suggestBw();
+  const cur = dis ? (+RX3S.m_bw_set || 0) : (S.bw || 0);
+  const auto = dis ? !cur : S.bw_auto !== false;
+  const key = (dis ? "d|" : "") + mode + "|" + (sug ? sug.hz : 0) + "|" + cur + "|" + auto;
   if (sel.dataset.k !== key) {
     sel.dataset.k = key;
-    let html = `<option value="auto" ${auto ? "selected" : ""}>Auto – ${sug ? fmtBw(sug.hz) : "default"} (suggested)</option>`;
+    let html = dis ? `<option value="auto" ${auto ? "selected" : ""}>Default – ${((list.find((x) => /default/.test(x[1])) || [])[1]) || "this mode's normal width"}</option>`
+      : `<option value="auto" ${auto ? "selected" : ""}>Auto – ${sug ? fmtBw(sug.hz) : "default"} (suggested)</option>`;
     html += list.map(([hz, lab]) => `<option value="${hz}" ${!auto && hz === cur ? "selected" : ""}>${sug && hz === sug.hz ? "★ " : ""}${lab}</option>`).join("");
     sel.innerHTML = html;
     sel.disabled = mode === "WFM";
@@ -3696,7 +3701,7 @@ function renderBw() {
     $("bwWhy").textContent = sug ? `★ ${fmtBw(sug.hz)} – ${sug.why}` : "";
   }
   // Auto: keep the radio on the suggestion (the first screen to notice sends it; the rest see the new state)
-  if (auto && sug && sug.hz !== cur && !(bwLastAuto.hz === sug.hz && Date.now() - bwLastAuto.t < 1500)) {
+  if (!dis && auto && sug && sug.hz !== cur && !(bwLastAuto.hz === sug.hz && Date.now() - bwLastAuto.t < 1500)) {
     bwLastAuto = { hz: sug.hz, t: Date.now() };
     send({ cmd: "bandwidth", bw: sug.hz, auto: true });
   }
@@ -3772,7 +3777,8 @@ function renderTop() {
   const other = (window.RXID || "lband") !== "lband";          // span / filter of the receiver you view (showed the RSP2's, 12 Dec)
   const vfs = other ? (spec && spec.fs) : S.fs;
   set("tSpan", vfs ? (vfs / 1e6).toFixed(2) + " MS/s" : "–");
-  set("tBw", other ? (vfoMode() || "–") : (S.bw ? fmtBw(S.bw) + " " + S.mode : "–"));
+  const dbw = (window.RXID === "discone" && window.RX3S && RX3S.manual && +RX3S.m_bw) ? fmtBw(+RX3S.m_bw) + " " : "";
+  set("tBw", other ? (dbw + (vfoMode() || "–")) : (S.bw ? fmtBw(S.bw) + " " + S.mode : "–"));
   document.body.classList.toggle("rxv-other", other);
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
   const vr = (window.RXID || "lband") !== "lband" ? rxView() : null, vd = viewDecoder();

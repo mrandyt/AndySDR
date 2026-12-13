@@ -241,6 +241,10 @@ class ReceiverHub:
                 if rid != "discone":
                     raise NotImplementedError("REC on this receiver is not available")
                 self.radio.rx3.record(bool(kw.get("value")))
+            elif action == "bandwidth":
+                if rid != "discone":
+                    raise NotImplementedError("The bandwidth filter on this receiver is not available")
+                self.radio.rx3.set_bandwidth(int(kw.get("value") or 0))
             elif action in ("skip", "lockout"):
                 if rid != "discone":
                     raise NotImplementedError("SKIP / L/O on this receiver: use the RSP2's scanner")

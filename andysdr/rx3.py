@@ -598,7 +598,9 @@ class Rx3:
             threading.Timer(1.5, lambda: self._restart_dec(*rd)).start()
         self.scan = None
         self.mrx = Receiver(FS)
+        self.mrx.bw_lookup = self._bw_for                # the width you chose for each mode (13 Dec: RSP2 only before)
         self.mrx.set_mode(self.m_mode if self.m_mode in MAN_MODES else "NFM")
+        self.mrx.set_bandwidth(self._bw_for(self.mrx.mode))
         self.mrx.squelch_db = self.m_sq
         self.mspec = Spectrum(4096)
         self._man_apply_tune(dev)
@@ -1117,7 +1119,7 @@ class Rx3:
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
                     decoder=self.decoder_active() or "", manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
-                    m_gain=self.m_gain, m_squelch=self.m_sq, m_level=self.m_level, audio=self.want_audio,
+                    m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
@@ -1392,6 +1394,40 @@ class Rx3:
     # The channel you listen to by hand (frequency, mode, and a decoder you picked yourself) is kept in the settings, so
     # a restart or an update puts the discone straight back on it. It used to come back on its job (ADS-B) and you had to
     # find the channel again (Andy, 12 Dec). A decoder Auto ID chose is not kept: Auto picks it again on the channel.
+    def _bw_mode(self):
+        mr = getattr(self, "mrx", None)
+        return mr.mode if mr is not None and getattr(self, "manual", False) else ("NFM" if self.m_mode == "FM" else self.m_mode)
+
+    def _bw_now(self):
+        mr = getattr(self, "mrx", None)
+        try:
+            return int(mr.bandwidth()) if mr is not None and getattr(self, "manual", False) else 0
+        except Exception:                                # noqa: BLE001
+            return 0
+
+    def _bw_for(self, mode):
+        """The channel width chosen by hand for this mode on the discone (0 = the mode's default)."""
+        try:
+            return int(((self.s.get("rx3_bw_modes") or {}) if hasattr(getattr(self, "s", None), "get") else {}).get(mode, 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def set_bandwidth(self, hz):
+        """BW filter on the discone: the channel width for the mode you are listening in, remembered per mode
+        like the RSP2's. 0 = the mode's default."""
+        hz = int(hz or 0)
+        mr = getattr(self, "mrx", None)
+        mode = self._bw_mode()
+        m = dict(self.s.get("rx3_bw_modes") or {})
+        if hz:
+            m[mode] = hz
+        else:
+            m.pop(mode, None)
+        self.s["rx3_bw_modes"] = m
+        if mr is not None:
+            mr.set_bandwidth(hz)
+        self._push()
+
     def _manual_state(self):
         if not getattr(self, "manual", False) or getattr(self, "_auto_hold", 0.0):
             return None                                  # (a search's short hold is not "your channel")
