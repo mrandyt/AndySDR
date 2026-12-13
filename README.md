@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.40** – **The discone keeps your gain**: the gain you set by hand comes back after a restart or update. If none was saved it starts at 29 dB, instead of following the job gain or showing 50. **Volume starts at 50%** every time AndySDR opens.
+**Latest: 2.1.41** – **MON key** beside SKIP: it opens the squelch to hear the background hiss on the receiver you are viewing, and a second press goes back to your squelch. **Zoom / Max / Min sliders** down the right of the spectrum and waterfall, like SDR++: lower Max to make signals stand out, raise Min to hide the noise. AUTO sets them automatically, and your levels are remembered.
+
+**2.1.40** – **The discone keeps your gain**: the gain you set by hand comes back after a restart or update. If none was saved it starts at 29 dB, instead of following the job gain or showing 50. **Volume starts at 50%** every time AndySDR opens.
 
 **2.1.39** – **Digital voice on the discone fixed**: the RSP2 and the discone each have their own decoder audio port. They shared one, so the discone's DMR decoder could be fed the RSP2's HF noise, with voice only now and again. The HF-only RSP2 no longer runs VHF decoders. **Weak calls decode under a high squelch**: a signal clearly above the channel's noise floor reaches the decoder whatever the squelch is set to. **The DECODE buttons light up** for the receiver that is decoding. **Find the hotspot dongle**: Settings > Receivers checks every COM port and shows which one the BlueDV dongle is on.
 
