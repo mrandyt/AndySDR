@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.42** – **Auto ID keeps DMR on known channels**: on a channel where digital voice has locked before (such as 453.100 MHz), a burst that reads as TETRA or NXDN no longer swaps the DMR decoder out. It had been switching DMR to TETRA about a dozen times in 20 minutes there, losing calls.
+**Latest: 2.1.43** – **Mixed analogue / digital audio on the discone**: with the DMR decoder on, FM speech is heard when no digital signal is found (analogue repeaters were silent). When DMR or NXDN locks, you hear the decoded voice and the digital hiss is muted again.
+
+**2.1.42** – **Auto ID keeps DMR on known channels**: on a channel where digital voice has locked before (such as 453.100 MHz), a burst that reads as TETRA or NXDN no longer swaps the DMR decoder out. It had been switching DMR to TETRA about a dozen times in 20 minutes there, losing calls.
 
 **2.1.41** – **MON key** beside SKIP: it opens the squelch to hear the background hiss on the receiver you are viewing, and a second press goes back to your squelch. **Zoom / Max / Min sliders** down the right of the spectrum and waterfall, like SDR++: lower Max to make signals stand out, raise Min to hide the noise. AUTO sets them automatically, and your levels are remembered.
 
