@@ -290,6 +290,24 @@ class TcpAudioServer(threading.Thread):
                 pass
 
 
+LRPT_RETRY_BELOW_BYTES = 2_000_000   # ~30 s of 72k LRPT frames: less than this, also try the 80k pipeline
+LRPT_GOOD_BYTES = 8_000_000          # ~2 min of frames: a pass worth keeping only as pictures
+LRPT_KEEP_RECORDINGS = 6             # newest raw 137 MHz recordings kept (each is 0.2-0.5 GB)
+
+
+def _prune_lrpt_recordings(folder, keep=LRPT_KEEP_RECORDINGS):
+    """Only the newest few raw LRPT recordings stay, so keeping poor passes cannot fill the disk."""
+    try:
+        fs = sorted(glob.glob(os.path.join(folder, "lrpt_*.wav")), key=os.path.getmtime, reverse=True)
+        for f in fs[keep:]:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 class DecoderManager:
     def __init__(self, settings, emit, tag=""):
         self.settings = settings
@@ -1394,12 +1412,40 @@ class DecoderManager:
                              + ("" if c is None else f", centred {c:+.0f} kHz from the tuned frequency"))
             except Exception:                                # noqa: BLE001
                 swallowed(log, "decoders:1147")
-            lines = []
-            p = _popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            for raw in iter(p.stdout.readline, b""):
-                lines.append(raw.decode("utf-8", "replace").rstrip())
-                del lines[:-400]
-            p.wait()
+            def run_pipe(a):
+                got = []
+                pr = _popen(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                for raw in iter(pr.stdout.readline, b""):
+                    got.append(raw.decode("utf-8", "replace").rstrip())
+                    del got[:-400]
+                pr.wait()
+                return got
+
+            def cadu_bytes(d):
+                try:
+                    return sum(os.path.getsize(f) for f in glob.glob(os.path.join(d, "*.cadu")))
+                except OSError:
+                    return 0
+
+            lines = run_pipe(args)
+            # Meteor-M N2-4 has switched between 72k and 80k LRPT before, and AndySDR only ever decoded 72k: a pass with a
+            # good signal but no lock (13:38, 13 Dec) may simply be the other rate. Under ~30 s of frames at 72k -> try 80k
+            # on the same recording and keep whichever recovered more.
+            if cadu_bytes(out) < LRPT_RETRY_BELOW_BYTES:
+                alt = out + "_80k"
+                shutil.rmtree(alt, ignore_errors=True)
+                a80 = list(args)
+                a80[1], a80[4] = "meteor_m2-x_lrpt_80k", alt
+                self.log("Few frames at 72k – trying the same recording at 80k")
+                l80 = run_pipe(a80)
+                b72, b80 = cadu_bytes(out), cadu_bytes(alt)
+                if b80 > b72:
+                    shutil.rmtree(out, ignore_errors=True)
+                    shutil.move(alt, out)
+                    lines = l80
+                    self.log(f"80k decoded more ({b80 // 1024} KB of frames against {b72 // 1024} KB) – using it")
+                else:
+                    shutil.rmtree(alt, ignore_errors=True)
             try:                                             # what SatDump said, kept with the pictures for diagnosing a pass with none
                 os.makedirs(out, exist_ok=True)
                 with open(os.path.join(out, "satdump.log"), "w", encoding="utf-8") as fh:
@@ -1446,13 +1492,18 @@ class DecoderManager:
                 if fill:
                     self.log(f"Picture fill: {fill['pct']}% of the scan lines between the first and last have data")
                 self.pass_done(pkey, shown, len(pngs), "", out, fill)
-            # the pictures are the product: drop the huge raw IQ recording once SatDump has made them
-            if pngs and not self.settings.get("keep_iq", False):
+            # the pictures are the product: drop the huge raw IQ recording once SatDump has made GOOD ones. A thin strip
+            # (20:03, 13 Dec: 272 lines of a 64 deg pass) kept nothing to work on - a poor pass now keeps its recording
+            good = cadu_bytes(out) >= LRPT_GOOD_BYTES
+            if pngs and good and not self.settings.get("keep_iq", False):
                 try:
                     os.remove(path)
                     self.log("Raw IQ recording deleted (pictures are kept)")
                 except OSError:
                     pass
+            elif pngs and not good:
+                self.log("Few frames decoded – the raw recording is kept so the pass can be looked at again")
+            _prune_lrpt_recordings(os.path.dirname(path))
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------------

@@ -21,6 +21,29 @@ from scipy import ndimage, signal
 FS = 48000
 
 
+def noise_tail(img, win=24, min_run=40):
+    """How many lines at the bottom of a fax picture are just noise. When the stop tone is missed the capture keeps
+    drawing static until the job ends - the 16:00 Northwood chart on 13 Dec was half chart, half snow. A chart line
+    is mostly paper and smooth along the line; a noise line is greyer and changes from pixel to pixel - about twice as
+    busy as the top of the same chart and clearly darker or lighter (13 Dec chart: raw 0.10 / 0.64 against 0.21 / 0.44)."""
+    a = np.asarray(img, dtype=np.float32) / 255.0
+    n = len(a)
+    if n < min_run + win:
+        return 0
+    busy = np.abs(np.diff(a, axis=1)).mean(axis=1)
+    level = a.mean(axis=1)
+    top = slice(0, max(win, n // 4))                     # the chart itself, as it looks near the top
+    ref_busy, ref_level = float(np.median(busy[top])), float(np.median(level[top]))
+    noisy = (busy > 1.6 * ref_busy + 0.01) & (np.abs(level - ref_level) > 0.1)
+    pad = np.pad(noisy.astype(np.float32), (win // 2, win - 1 - win // 2), mode="edge")   # no fade-out at the ends
+    frac = np.convolve(pad, np.ones(win) / win, mode="valid")
+    k = n
+    while k > 0 and frac[k - 1] > 0.6:
+        k -= 1
+    tail = n - k
+    return tail if tail >= min_run else 0
+
+
 def despeckle(img):
     """Clean a noisy fax chart: a 3x3 median removes the salt-and-pepper grain, a 5-line vertical median removes
     thin horizontal streaks (single bad lines), then the levels are stretched so the paper comes out white and the
@@ -258,6 +281,10 @@ class WefaxDecoder:
         if final and len(img) >= 50:
             try:
                 write_png(self.path[:-4] + "_raw.png", img)
+                cut = noise_tail(img)
+                if cut and len(img) - cut >= 50:
+                    img = img[:len(img) - cut]
+                    self.on_event("wefax", f"{cut} lines of noise after the end of the chart trimmed off")
                 img = despeckle(img)
             except Exception:
                 pass
