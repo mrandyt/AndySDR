@@ -1251,7 +1251,10 @@ function drawScope(ts) {
     sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, H); sctx.stroke();
     if (x > 40 * dpr) axisLabels.push([fmtMHz(f, nice < 1e5 ? 4 : 2), x + 3 * dpr, H - 5 * dpr, 22]);   // twice the old 11 px (Andy, 12 Dec)
   }
-  const bw = S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000);
+  // the filter of the receiver you view: it always drew the RSP2's, so changing the discone's BW changed nothing on screen (13 Dec)
+  const vid = window.RXID || "lband";
+  const bw = vid === "lband" ? (S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000))
+    : (vid === "discone" && window.RX3S && RX3S.manual && +RX3S.m_bw ? RX3S.m_bw / 2 : (MODE_BW[vfoMode()] || 6000));
   const xf = (freq - f0) / span * W, xb = bw / span * W;
   sctx.fillStyle = "rgba(255,60,60,0.16)"; sctx.fillRect(xf - xb, 0, xb * 2, H);
   const y = (v) => H - (v - lo) / (hi - lo) * H;
@@ -1342,7 +1345,7 @@ for (const c of [specC, wfC]) {
       const ch = !rp && c === specC ? chanNear(c, e) : null;
       c.title = ch ? `${ch[3]} · ${fmtMHz(ch[0], 4)} MHz · ${ch[2]} – click to tune`
         : rp ? `${rp.call}${rp.where ? " · " + rp.where : ""} · ${rp.out.toFixed(4)} MHz · ${rp.modes.join(" / ") || "FM"}${rp.tone ? " · tone " + rp.tone + " Hz" : ""} – click to tune`
-        : fmtMHz(f, 4) + " MHz" + (b ? " · " + b.name : "") + " – click to tune · scroll to move · pinch or Ctrl+scroll to zoom";
+        : fmtMHz(f, 4) + " MHz" + (b ? " · " + b.name : "") + " – click to tune · double-click a signal to centre on it · scroll to move · pinch or Ctrl+scroll to zoom";
     }
   });
   const up = (e) => {
@@ -1365,7 +1368,38 @@ for (const c of [specC, wfC]) {
   };
   c.addEventListener("pointerup", up);
   c.addEventListener("pointercancel", up);
+  // double-click a signal: tune to its exact centre. Clicks snap to the channel step (12.5 kHz on the discone), so a
+  // carrier sitting between steps could not be centred (13 Dec). Averages ~0.6 s of the spectrum, then takes the
+  // power-weighted middle of what is within 8 dB of the peak, to the nearest 100 Hz.
+  c.addEventListener("dblclick", (e) => {
+    if (!spec || freqLocked) return;
+    const r = c.getBoundingClientRect(), V = viewOf(spec);
+    const fc = V.f0 + ((e.clientX - r.left) / r.width) * V.span;
+    centreOn(fc, Math.max(6250, (viewStep() || 12500) * 0.75));
+  });
 }
+async function centreOn(fc, half) {
+  const acc = [], t0 = Date.now(); let last = null, meta = null;
+  while (Date.now() - t0 < 650) {
+    if (spec && spec.data && spec !== last && spec.data.length) {   // a new frame is a new spec (its data array is reused)
+      last = spec; meta = { c: spec.center, fs: spec.fs, n: spec.data.length };
+      if (!acc.length || acc[0].length === spec.data.length) acc.push(Array.from(spec.data));
+    }
+    await new Promise((res) => setTimeout(res, 40));
+  }
+  if (!acc.length || !meta) return;
+  const bin = meta.fs / meta.n, k0 = Math.max(0, Math.floor((fc - half - (meta.c - meta.fs / 2)) / bin)),
+    k1 = Math.min(meta.n - 1, Math.ceil((fc + half - (meta.c - meta.fs / 2)) / bin));
+  const avg = []; for (let k = k0; k <= k1; k++) { let v = 0; for (const a of acc) v += a[k]; avg.push(v / acc.length); }
+  const sorted = [...avg].sort((a, b) => a - b), floor = sorted[Math.floor(sorted.length * 0.2)] || 0, pk = Math.max(...avg);
+  const unit = 255 / 100;                      // the frame bytes span about 100 dB
+  if (pk - floor < 6 * unit) { toast("No clear signal there to centre on", "info"); return; }
+  let w = 0, sw = 0; avg.forEach((v, i) => { if (v >= pk - 8 * unit) { const p = Math.pow(10, (v - floor) / unit / 10); w += p; sw += p * i; } });
+  const f = Math.round((meta.c - meta.fs / 2 + (k0 + sw / w) * bin) / 100) * 100;
+  send({ cmd: "tune", freq: f });
+  toast(`Centred on ${fmtMHz(f, 5)} MHz`, "info");
+}
+window.centreOn = centreOn;
 
 /* ======================================================= UK band plan + VFO */
 const BP_STRIP = [0, 14, 38, 66, 100];     // band strip height on the spectrum (CSS px) for Off/Small/Medium/Large/Extra large
@@ -2129,7 +2163,12 @@ let decLen = 0;
 /* DSD-FME prints a line for every frame. The display shows what they add up to: "DMR · CC1 · idle", "DMR · CC1 · voice TS2",
    "DMR · CC1 · data" - so a locked but quiet channel no longer looks like a dead decoder (12 Dec). */
 let dsdSt = { t: 0, txt: "" };
+const dsdEnc = {};   // slot -> when DSD-FME last said that slot's call is encrypted
 function dsdPretty(text) {
+  // an encrypted call: the display said "voice TS1" and you heard nothing - no way to tell it apart from a broken
+  // voice path (13 Dec, 453.025 MHz). DSD-FME says it on its own line: "SLOT 1 TGT=… Group Encrypted Call", "ALG ID"
+  const em = /SLOT\s*(\d)\b.*Encrypted|(?:^|\s)(?:ALG ID|ALGID|Key ID)\b.*?(?:SLOT|TS)\s*(\d)?/i.exec(text);
+  if (em) { dsdEnc[em[1] || em[2] || "*"] = Date.now(); return null; }
   if (/no sync/i.test(text)) return Date.now() - dsdSt.t < 4000 ? null : "Digital · waiting for a signal";   // "Sync: no sync" read as system "NO"
   const m = /Sync:\s*\+?([A-Za-z0-9]+)(.*)$/.exec(text);
   if (!m) return null;
@@ -2143,7 +2182,11 @@ function dsdPretty(text) {
   const slot = /\[slot(\d)\]/i.exec(rest), last = (rest.split("|").pop() || "").trim().toUpperCase();
   let st = "";
   if (/IDLE/.test(last)) st = "idle";
-  else if (/^(VC|VLC|TLC|VOICE|LDU|HDU)/.test(last) || /VOICE/.test(rest.toUpperCase())) st = "voice" + (slot ? " TS" + slot[1] : "");
+  else if (/^(VC|VLC|TLC|VOICE|LDU|HDU)/.test(last) || /VOICE/.test(rest.toUpperCase())) {
+    st = "voice" + (slot ? " TS" + slot[1] : "");
+    const et = Math.max(dsdEnc[slot ? slot[1] : "*"] || 0, dsdEnc["*"] || 0);
+    if (Date.now() - et < 4000) st += " · ENCRYPTED – no audio";
+  }
   else if (/CSBK|DATA|R34|R12|RATE|MBC|USBD|PI\b|CACH/.test(last)) st = "data";
   if (!st && Date.now() - dsdSt.t < 2500) return null;         // keep the last state through frames that say nothing new
   const bits = [sys, cc ? "CC" + (+cc[1]) : nac ? "NAC " + nac[1] : ran ? "RAN " + ran[1] : "", st || "locked"].filter(Boolean);
