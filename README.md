@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.34** – **All VHF/UHF decoding on the discone**: DMR, TETRA, TETRAPOL, PAGER, APRS, ACARS, SONDE, ADS-B and VDL2 run on the discone whichever receiver you are viewing (the RSP2 is kept for HF); the discone can now run TETRA and TETRAPOL. Auto ID no longer starts HF modes (SSTV, WEFAX, FT8 ...) above 30 MHz - on 454.100 it had switched the discone to USB for "SSTV".
+**Latest: 2.1.35** – **Auto ID stops flip-flopping on the discone**: a decoder it starts is kept at least 45 s, and never swapped away from a channel whose digital voice has locked there before (453.100 MHz switched DMR <-> TETRA every few seconds, so nothing was heard).
+
+**2.1.34** – **All VHF/UHF decoding on the discone**: DMR, TETRA, TETRAPOL, PAGER, APRS, ACARS, SONDE, ADS-B and VDL2 run on the discone whichever receiver you are viewing (the RSP2 is kept for HF); the discone can now run TETRA and TETRAPOL. Auto ID no longer starts HF modes (SSTV, WEFAX, FT8 ...) above 30 MHz - on 454.100 it had switched the discone to USB for "SSTV".
 
 **2.1.33** – **The discone goes back to your channel after a restart or update**: the frequency and mode you were hand-tuned to, with the sound on, and a decoder you picked yourself.
 
