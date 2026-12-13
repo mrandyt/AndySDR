@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.39** – **Digital voice on the discone fixed**: the RSP2 and the discone each have their own decoder audio port. They shared one, so the discone's DMR decoder could be fed the RSP2's HF noise, with voice only now and again. The HF-only RSP2 no longer runs VHF decoders. **Weak calls decode under a high squelch**: a signal clearly above the channel's noise floor reaches the decoder whatever the squelch is set to. **The DECODE buttons light up** for the receiver that is decoding. **Find the hotspot dongle**: Settings > Receivers checks every COM port and shows which one the BlueDV dongle is on.
+**Latest: 2.1.40** – **The discone keeps your gain**: the gain you set by hand comes back after a restart or update. If none was saved it starts at 29 dB, instead of following the job gain or showing 50. **Volume starts at 50%** every time AndySDR opens.
+
+**2.1.39** – **Digital voice on the discone fixed**: the RSP2 and the discone each have their own decoder audio port. They shared one, so the discone's DMR decoder could be fed the RSP2's HF noise, with voice only now and again. The HF-only RSP2 no longer runs VHF decoders. **Weak calls decode under a high squelch**: a signal clearly above the channel's noise floor reaches the decoder whatever the squelch is set to. **The DECODE buttons light up** for the receiver that is decoding. **Find the hotspot dongle**: Settings > Receivers checks every COM port and shows which one the BlueDV dongle is on.
 
 **2.1.38** – **Centre on a signal**: double-click a signal on the waterfall or spectrum to tune to its exact centre (to 100 Hz). Single clicks still snap to the channel step. **The waterfall shows the discone's own filter width**, so changing BW is visible. **Encrypted digital calls say so**: the display reads "voice TS1 · ENCRYPTED – no audio" instead of plain "voice".
 
