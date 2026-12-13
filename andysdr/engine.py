@@ -1949,7 +1949,21 @@ class Radio:
         self.set_decoder(r["decoder"], r.get("sub") or "auto")
         self._emit("event", {"level": "info", "text": f"Started again after the restart: {r['decoder'].upper()} ({r.get('sub')}) on {r['freq'] / 1e6:.3f} MHz"})
 
+    # decoders for VHF / UHF signals: with only the HF loop on the RSP2 they belong on the discone
+    VHF_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde")
+
     def set_decoder(self, dec_id, sub="auto"):
+        if dec_id in self.VHF_DECODERS and self.s.get("rsp2_hf_only", False) and self.freq < 30e6:
+            # the RSP2 ran a DMR decoder on 9 MHz (13 Dec) - nothing to decode, and a second DSD-FME next to the discone's
+            log.info("decoder %s asked of the HF-only RSP2: started on the discone instead", dec_id)
+            try:
+                if not self.rx3.decoder_active():        # (a restart's resume must not replace what the discone runs)
+                    self.rx3.decoder_start(dec_id, sub)
+            except Exception as e:                       # noqa: BLE001
+                log.warning("could not start %s on the discone: %s", dec_id, e)
+            if self.decoders.active in self.VHF_DECODERS:
+                self.call(lambda: self.decoders.stop())
+            return
         def do():
             if dec_id == "adsb":
                 self._begin_adsb()

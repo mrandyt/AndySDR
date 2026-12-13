@@ -390,7 +390,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -3542,11 +3542,19 @@ function renderQuick() {
   const f = (vfoFreq() || 0) / 1e6;
   $("qMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.m === vfoMode()));
   $("qBand").querySelectorAll("button").forEach((b) => { const r = Q_BANDS[+b.dataset.b][4]; b.classList.toggle("on", f >= r[0] && f <= r[1]); });
+  // the decoder of the receiver that runs it: the buttons followed the RSP2 only, so with decoding on the discone DMR never
+  // lit and OFF always did - no way to see what was selected (13 Dec)
+  const decOf = (id) => { if (id === "lband") return [S.decoder || "", S.decoder_sub || ""];
+    const r = (window.RXS || []).find((x) => x.id === id) || {}; const x = id === "discone" && window.RX3S ? RX3S : {};
+    return [r.decoder || x.decoder || "", x.decoder_sub || r.decoder_sub || ""]; };
+  const vid = window.RXID || "lband", vdec = decOf(vid), ddec = decOf("discone");
+  const runs = (id, sub) => { const [a, s] = (vid === "lband" && S.hf_only && DEC_DISCONE_WHEN_HF.includes(id) && !S.decoder) ? ddec : vdec;
+    return a === id && (id !== "dsd" || !sub || s === sub); };
   $("qDec").querySelectorAll("button").forEach((b) => {
     const d = b.dataset.d;
     if (d === "autoid") b.classList.toggle("on", S.auto_identify !== false);
-    else if (d === "off") b.classList.toggle("on", !S.decoder);
-    else { const q = Q_DECS[+d]; b.classList.toggle("on", S.decoder === q[1] && (q[1] !== "dsd" || S.decoder_sub === q[2]));
+    else if (d === "off") b.classList.toggle("on", !vdec[0] && !(vid === "lband" && S.hf_only && ddec[0]));
+    else { const q = Q_DECS[+d]; b.classList.toggle("on", runs(q[1], q[2]));
       const info = decoders.find((x) => x.id === q[1]); b.classList.toggle("na", !!info && !info.ready); }
   });
   const lo = S.lockouts || { count: 0, list: [] };

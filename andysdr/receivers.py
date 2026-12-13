@@ -143,7 +143,8 @@ class DisconeReceiver(Receiver):
                 "squelch": _num(s.get("scan_sq") if mode == "scan" else s.get("m_squelch")),
                 "level": _num(s.get("m_level") if s.get("manual") and s.get("m_level") is not None else s.get("level")),
                 "rds": s.get("rds"),
-                "error": s.get("error") or "", "decoder": s.get("decoder") or (mode if mode in ("adsb", "vdl2") else "")}
+                "error": s.get("error") or "", "decoder": s.get("decoder") or (mode if mode in ("adsb", "vdl2") else ""),
+                "decoder_sub": s.get("decoder_sub") or ""}
 
     def set_decoder(self, dec_id, sub="auto"):
         """Decoders on the discone: ADS-B and VDL2 are its built-in jobs, the rest run on its own decoder manager."""

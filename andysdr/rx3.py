@@ -609,6 +609,9 @@ class Rx3:
         self._log(f"Receiver 3: manual radio on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
 
     def _man_apply_tune(self, dev):
+        d = getattr(self, "decoders", None)
+        if d is not None:
+            d.dsd_floor = None                           # a new channel has its own noise floor
         if getattr(self, "rds", None) is not None and int(self.m_freq) != getattr(self, "_rds_f", None):
             self.rds.reset()                             # a new station: forget the old name and text
         self._rds_f = int(self.m_freq)
@@ -1117,7 +1120,7 @@ class Rx3:
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
                     pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
-                    decoder=self.decoder_active() or "", manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
+                    decoder=self.decoder_active() or "", decoder_sub=self._dec_sub(), manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
@@ -1394,6 +1397,11 @@ class Rx3:
     # The channel you listen to by hand (frequency, mode, and a decoder you picked yourself) is kept in the settings, so
     # a restart or an update puts the discone straight back on it. It used to come back on its job (ADS-B) and you had to
     # find the channel again (Andy, 12 Dec). A decoder Auto ID chose is not kept: Auto picks it again on the channel.
+    def _dec_sub(self):
+        """The decoder's variant (dmr / p25 / nxdn ... for digital voice), so the screen can light the right button."""
+        d = getattr(self, "decoders", None)
+        return (getattr(d, "sub", None) or "") if d is not None and d.active else ""
+
     def _bw_mode(self):
         mr = getattr(self, "mrx", None)
         return mr.mode if mr is not None and getattr(self, "manual", False) else ("NFM" if self.m_mode == "FM" else self.m_mode)

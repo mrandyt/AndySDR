@@ -233,9 +233,25 @@ class TcpAudioServer(threading.Thread):
         self.port = port
         self.clients = []
         self.backlog = []            # audio that arrived before the decoder connected (its start-up takes a second or two)
-        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.srv.bind(("127.0.0.1", port))
+        # Each decoder manager gets a port of its OWN. Both receivers (RSP2 and discone) bound 7355 with SO_REUSEADDR,
+        # which Windows allows twice over - so a decoder could connect to the other receiver's audio: the discone's
+        # DMR decoder fed the RSP2's HF noise, voice "every now and again" (13 Dec). 7355 is kept when it is free
+        # (so dsd-fme -i tcp:127.0.0.1:7355 by hand still works); otherwise Windows picks a free one.
+        self.srv = None
+        for p in ([port, 0] if port else [0]):
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                srv.bind(("127.0.0.1", p))
+            except OSError:
+                srv.close()
+                continue
+            self.srv = srv
+            break
+        if self.srv is None:
+            raise OSError("no free port for the decoder's audio")
+        self.port = self.srv.getsockname()[1]
         self.srv.listen(4)
         self.running = True
 
@@ -977,7 +993,7 @@ class DecoderManager:
         flags = args if args is not None else DSD_MODES.get(sub, ["-ft"])
         if args is None and sub in DSD_TRUNK:
             flags = self._trunk_flags(sub)
-        argv = [self.dsd_exe, "-i", "tcp:127.0.0.1:7355"] + flags
+        argv = [self.dsd_exe, "-i", f"tcp:127.0.0.1:{self.tcp.port}"] + flags
         if self.settings.get("dsd_audio_via_andysdr", True):
             # the decoded voice comes back to AndySDR (VOLUME knob, remote listeners, mute) instead of the sound card
             if self.dsd_audio is None:
@@ -1053,6 +1069,27 @@ class DecoderManager:
         return str(int(round(f / 1000.0))) if f else ""
 
     DSD_GATE_HOLD_S = 1.5       # keep feeding the decoder this long after the squelch closes (call endings, brief fades)
+
+    DSD_FLOOR_MARGIN_DB = 5.0   # a signal this far above the channel's own noise floor reaches the decoder, squelch or not
+    DSD_FLOOR_RISE = 0.0003     # the floor follows a rising level this slowly (a held carrier is not mistaken for noise)
+
+    def _dsd_above_floor(self, out):
+        """True when the channel is clearly above its noise floor. The gate used the squelch alone, so a call you could
+        see on the waterfall but just under a high squelch (-52 dB on the discone, 13 Dec) reached the decoder only in the
+        moments it peaked over it - "it only decodes every now and again"."""
+        try:
+            lv = float(out.get("level_db"))
+        except (TypeError, ValueError):
+            return False
+        if not np.isfinite(lv):
+            return False
+        f = getattr(self, "dsd_floor", None)
+        if f is None or lv < f:
+            f = lv                                       # noise between bursts pulls it straight down
+        else:
+            f += (lv - f) * self.DSD_FLOOR_RISE
+        self.dsd_floor = f
+        return lv > f + self.DSD_FLOOR_MARGIN_DB
 
     def _dsd_gate_pass(self, squelch_open, now):
         """Optional (setting dsd_gate): False when the squelch has been closed for a while, i.e. there is only noise."""
@@ -1493,7 +1530,7 @@ class DecoderManager:
                 if self.settings.get("dsd_dc_remove", True) and getattr(self, "dsd_cond", None):
                     d = self.dsd_cond.process(d, bool(out.get("squelch_open", True)))
                 gain = float(self.settings.get("dsd_gain", 6000) or 6000)
-                if not self._dsd_gate_pass(bool(out.get("squelch_open", True)), time.time()):
+                if not self._dsd_gate_pass(bool(out.get("squelch_open", True)) or self._dsd_above_floor(out), time.time()):
                     d = np.zeros_like(d)                  # squelch closed: only noise - give the decoder silence so it cannot "lock" on it
                 pcm = np.clip(d * gain, -32767, 32767).astype("<i2").tobytes()
                 self.dsd_ring.append(pcm)
