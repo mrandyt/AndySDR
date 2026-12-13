@@ -140,7 +140,13 @@ class Rx3:
         self.m_freq = 99000000
         self.m_mode = "WFM"
         self._restore_manual()           # back on the channel you were listening to before a restart / update (12 Dec)
-        self.m_gain = None               # None = follow the auto gain; a number = manual gain
+        # the gain you set by hand, kept over restarts (13 Dec: it started at 50 / the job's gain each time; above ~30 dB
+        # the discone's dongle gets worse, Andy keeps it at 28-30). None = follow the auto gain.
+        try:
+            g0 = self.s.get("rx3_m_gain", 29.0) if hasattr(getattr(self, "s", None), "get") else 29.0
+            self.m_gain = None if g0 in (None, "", "auto") else max(0.0, min(50.0, float(g0)))
+        except (TypeError, ValueError):
+            self.m_gain = 29.0
         self.m_sq = -60.0
         self.m_level = None
         self.mrx = None
@@ -381,6 +387,11 @@ class Rx3:
             if g != self.m_gain:                         # the same gain again must not retune (it drops samples)
                 self.m_gain = g
                 self._retune = True          # re-apply the new gain to the dongle next block (manual mode never did this - the knob did nothing)
+                try:
+                    self.s["rx3_m_gain"] = "auto" if g is None else g      # remembered for the next start
+                    self.s.save()
+                except Exception:                        # noqa: BLE001
+                    pass
         if "squelch" in kw:
             self.m_sq = max(-120.0, min(0.0, float(kw["squelch"])))
             if self.mrx:

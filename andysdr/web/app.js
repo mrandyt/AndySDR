@@ -746,7 +746,8 @@ class Knob {
   }
 }
 const knobs = {
-  vol: new Knob($("kVol"), $("oVol"), { min: 0, max: 100, step: 2, def: 70, value: +(localStorage.getItem("andysdr_vol") || 70),
+  // always 50 % when AndySDR opens (13 Dec: it came back at the last level, or 70 %, and was too loud)
+  vol: new Knob($("kVol"), $("oVol"), { min: 0, max: 100, step: 2, def: 50, value: 50,
     fmt: (v) => v + "%", onChange: (v) => { localStorage.setItem("andysdr_vol", v); player.setVolume(v / 100); } }),
   sq: new Knob($("kSq"), $("oSq"), { min: -120, max: -10, step: 1, def: -60, value: -60,
     fmt: (v) => (v <= -119 ? "OPEN" : v + "dB"), onChange: (v) => { send({ cmd: "squelch", value: v }); hotRemember(); } }),
