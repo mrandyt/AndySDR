@@ -786,6 +786,7 @@ function key(k) {
       entry = ""; break;
     }
     case "skip": send({ cmd: "skip" }); break;
+    case "mon": monToggle(); break;
     case "lo": send({ cmd: "lockout" }); break;
     case "pri":
       if (S.priority) send({ cmd: "priority" });
@@ -1294,6 +1295,44 @@ function scopeFreq(e, c) {
   return Math.round(f / st) * st;
 }
 ["scopeLo", "scopeHi"].forEach((id) => $(id).addEventListener("input", () => ($("scopeAuto").checked = false)));
+/* ----- side strip: Zoom / Max / Min sliders beside the spectrum and waterfall, like SDR++ (13 Dec) ----- */
+(function sideStrip() {
+  const side = $("scopeSide"); if (!side) return;
+  const sec = specC.parentElement; if (getComputedStyle(sec).position === "static") sec.style.position = "relative";
+  const place = () => {                                   // span the spectrum and waterfall, whatever their sizes
+    const top = specC.offsetTop, bot = wfC.offsetTop + wfC.offsetHeight;
+    if (!wfC.offsetHeight) { side.style.display = "none"; return; }
+    side.style.display = ""; side.style.top = (top + 4) + "px"; side.style.height = Math.max(120, bot - top - 8) + "px";
+    side.style.left = (wfC.offsetLeft + wfC.offsetWidth - 54) + "px";      // inside the waterfall's right edge
+  };
+  window.addEventListener("resize", place);
+  if (window.ResizeObserver) { const ro = new ResizeObserver(place); ro.observe(wfC); ro.observe(specC); }
+  setTimeout(place, 300);
+  const save = () => { try { localStorage.setItem("andysdr_scope_lv", JSON.stringify({ auto: $("scopeAuto").checked, lo: +$("scopeLo").value, hi: +$("scopeHi").value })); } catch (e) { /* */ } };
+  try {                                                     // your levels come back after a restart
+    const v = JSON.parse(localStorage.getItem("andysdr_scope_lv") || "null");
+    if (v && !v.auto) { $("scopeAuto").checked = false; $("scopeLo").value = v.lo; $("scopeHi").value = v.hi; }
+  } catch (e) { /* */ }
+  const sync = () => {
+    if (document.activeElement !== $("sideMax")) $("sideMax").value = $("scopeHi").value;
+    if (document.activeElement !== $("sideMin")) $("sideMin").value = $("scopeLo").value;
+    if (document.activeElement !== $("sideZoom")) $("sideZoom").value = Math.round(Math.log(Math.max(1, zoom)) / Math.log(32) * 100);
+    $("sideAuto").classList.toggle("on", $("scopeAuto").checked);
+  };
+  setInterval(sync, 400); sync();
+  $("sideMax").addEventListener("input", () => {
+    $("scopeAuto").checked = false;
+    $("scopeHi").value = Math.max(+$("sideMax").value, +$("scopeLo").value + 10); save(); queueDraw(); sync();
+  });
+  $("sideMin").addEventListener("input", () => {
+    $("scopeAuto").checked = false;
+    $("scopeLo").value = Math.min(+$("sideMin").value, +$("scopeHi").value - 10); save(); queueDraw(); sync();
+  });
+  $("sideZoom").addEventListener("input", () => setZoom(Math.pow(32, +$("sideZoom").value / 100)));
+  $("sideAuto").onclick = () => { $("scopeAuto").checked = !$("scopeAuto").checked; save(); queueDraw(); sync(); };
+  $("scopeAuto").addEventListener("change", save);
+  ["scopeLo", "scopeHi"].forEach((id) => $(id).addEventListener("change", save));
+})();
 /* mouse / touchpad / touch:  wheel or two-finger scroll = move the view left/right,  pinch / stretch (or Ctrl+wheel) = zoom,
    drag = pan,  click = tune,  Shift+wheel = step the tuning frequency as before */
 const pointers = new Map();
@@ -3500,9 +3539,7 @@ function buildQuick() {
     else if (b.dataset.t === "flock") setFreqLock(!freqLocked);
     else if (b.dataset.t === "agc") send({ cmd: "agc", on: !S.agc });
     else if (b.dataset.t === "mute") toggleSound();
-    else if (b.dataset.t === "mon") {
-      if (S.squelch > -119) { sqPrev = S.squelch; send({ cmd: "squelch", value: -120 }); } else send({ cmd: "squelch", value: sqPrev });
-    }
+    else if (b.dataset.t === "mon") monToggle();
     else if (b.dataset.t === "stepdn" || b.dataset.t === "stepup") {
       const i = STEPS.indexOf(S.step), j = Math.max(0, Math.min(STEPS.length - 1, (i < 0 ? STEPS.findIndex((x) => x >= S.step) : i) + (b.dataset.t === "stepup" ? 1 : -1)));
       send({ cmd: "stepsize", hz: STEPS[j] });
@@ -3568,7 +3605,7 @@ function renderQuick() {
     const t = b.dataset.t;
     if (t === "agc") b.classList.toggle("on", !!S.agc);
     else if (t === "mute") b.classList.toggle("on", !player.live());
-    else if (t === "mon") b.classList.toggle("on", S.squelch <= -119);
+    else if (t === "mon") b.classList.toggle("on", viewSquelch() <= -119);
     else if (t === "flock") { b.classList.toggle("on", freqLocked); b.textContent = freqLocked ? "🔒 LOCKED" : "🔓 LOCK"; }
   });
 }
@@ -6050,3 +6087,20 @@ if ($("hsFind")) $("hsFind").onclick = () => {
   send({ cmd: "hotspot_find" });
   setTimeout(() => { $("hsFind").disabled = false; }, 30000);
 };
+
+/* ----- MONITOR on the receiver you are viewing (13 Dec: it only worked on the RSP2, and sat in the Tools page) ----- */
+function viewSquelch() {
+  const id = window.RXID || "lband";
+  if (id === "lband") return S.squelch;
+  if (id === "discone" && window.RX3S) return RX3S.manual ? RX3S.m_squelch : RX3S.scan_sq;
+  const r = (window.RXS || []).find((x) => x.id === id); return r && r.squelch != null ? r.squelch : -60;
+}
+const monPrev = {};
+function monToggle() {
+  const id = window.RXID || "lband", cur = viewSquelch();
+  if (cur > -119) { monPrev[id] = cur; send({ cmd: "squelch", value: -120 }); toast("MONITOR on – squelch open", "info"); }
+  else { const v = monPrev[id] != null ? monPrev[id] : -60; send({ cmd: "squelch", value: v }); toast(`MONITOR off – squelch back to ${v} dB`, "info"); }
+  setTimeout(renderMonKey, 600);
+}
+function renderMonKey() { const k = document.querySelector('.fkeys [data-k="mon"]'); if (k) k.classList.toggle("on", viewSquelch() <= -119); }
+setInterval(renderMonKey, 1000);

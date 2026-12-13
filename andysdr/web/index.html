@@ -184,6 +184,7 @@
     <div class="radio-right">
       <div class="fkeys"><span class="fk-lab">SCANNER</span>
         <button class="key key-skip" data-k="skip" data-help="k_skip">SKIP ▸ next channel</button>
+        <button class="key key-mon" data-k="mon" title="MONITOR: open the squelch to hear the background hiss. Press again to go back to your squelch.">MON</button>
         <button class="key k-go" data-k="scan" data-help="k_scan">SCAN</button>
         <button class="key" data-k="man" data-help="k_man">MAN</button>
         <button class="key k-go" data-k="srch" data-help="k_srch">SRCH</button>
@@ -233,6 +234,12 @@
   <canvas id="spec"></canvas>
   <div id="splitter" class="splitter" data-help="wfsize" title="Drag up or down to make the spectrum taller or shorter (double-click to reset both boxes)"><i></i></div>
   <canvas id="wf"></canvas>
+  <div id="scopeSide" class="scope-side" title="Zoom, and the top / bottom of the level scale (like SDR++)">
+    <label><span>Zoom</span><input type="range" id="sideZoom" min="0" max="100" value="0" title="Zoom in on the tuned frequency (top = most)"></label>
+    <label><span>Max</span><input type="range" id="sideMax" min="-80" max="0" value="-25" title="Top of the scale: lower it to make signals brighter and the trace taller"></label>
+    <label><span>Min</span><input type="range" id="sideMin" min="-140" max="-40" value="-115" title="Bottom of the scale: raise it to hide the background noise"></label>
+    <button class="btn mini" id="sideAuto" title="Set Max and Min automatically from the noise floor">AUTO</button>
+  </div>
   <div id="splitter2" class="splitter splitter-end" data-help="wfsize" title="Drag up or down to make the waterfall taller or shorter (double-click to reset both boxes)"><i></i></div>
   <div id="snrPeakBox" hidden>
     <div class="snrpeak-head"><b>Signal meter</b> <span class="muted small">SNR of the tuned signal — park on it and move/swap the aerial</span>
