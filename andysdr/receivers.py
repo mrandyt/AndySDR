@@ -152,7 +152,7 @@ class DisconeReceiver(Receiver):
         if not dec_id or dec_id == "off":
             rx.decoder_stop()
             if rx.status().get("job") in ("adsb", "vdl2"):
-                rx.configure(job="auto")
+                rx.configure(job="adsb")      # "auto" was the removed 406 job
         elif dec_id in ("adsb", "vdl2"):
             rx.decoder_stop()
             rx.manual_on(False)

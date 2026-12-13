@@ -44,6 +44,7 @@ NAMES = {"sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto never starts these above 30 MHz
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 # TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
@@ -1189,6 +1190,11 @@ class Rx3:
             self._push()
             return
         dec, sub = r.get("decoder") or "", r.get("sub") or "auto"
+        if dec in HF_ONLY_DECODERS and self.m_freq > 30e6:
+            # sideband picture / data modes live on HF. On 454.100 MHz (13 Dec) Auto took a burst for SSTV, started
+            # it and switched the radio to USB - after that the channel's real (FM / digital) traffic was lost
+            self._push()
+            return
         d = getattr(self, "decoders", None)
         active = d.active if d is not None else None
         if active and not a["owned"]:

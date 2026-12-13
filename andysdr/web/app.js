@@ -129,7 +129,9 @@ function send(o) {
     if (o.cmd === "adsb_start") o = { cmd: "decoder", id: "adsb" };
     else if (o.cmd === "adsb_stop" && viewDecoder("discone") === "adsb") o = { cmd: "rx_cmd", id: "discone", action: "decoder", value: "" };
     if (o.cmd === "decoder") {
-      const to = DEC_RX[o.id] || id;
+      let to = DEC_RX[o.id] || id;
+      if (S.hf_only && DEC_DISCONE_WHEN_HF.includes(o.id)) to = "discone";
+      if (to === "discone" && id !== "discone" && o.id) { setRxView("discone"); toast("Decoding on the discone (the RSP2 is kept for HF)", "info"); }
       if (to !== "lband") o = { cmd: "rx_cmd", id: to, action: "decoder", value: o.id || "", sub: o.sub || "auto" };
     }
   }
@@ -199,7 +201,10 @@ function send(o) {
 }
 const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
 // which receiver a decoder belongs on, whatever you are viewing; every other decoder starts on the receiver you are viewing
-const DEC_RX = { adsb: "discone", vdl2: "discone", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "lband", tetrapol: "lband" };
+const DEC_RX = { adsb: "discone", vdl2: "discone", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "discone", tetrapol: "discone" };
+// with the RSP2 kept for HF (Andy, 12-13 Dec) every VHF / UHF decoder runs on the discone, whichever receiver you are viewing;
+// the HF ones (WEFAX, FT8, WSPR, RTTY, MORSE, SSTV) stay on the RSP2 and its loop
+const DEC_DISCONE_WHEN_HF = ["dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "adsb", "vdl2"];
 function viewDecoder(id) {                            // the decoder running on a receiver ("" = none)
   id = id || window.RXID || "lband";
   if (id === "lband") return S.decoder || "";

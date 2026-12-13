@@ -86,3 +86,13 @@ _r = _Rx(960000); _r.set_mode("DIG25")
 _o = _r.process((_np.random.randn(96000) + 1j * _np.random.randn(96000)).astype(_np.complex64) * 0.01, 100000)
 assert _o.get("iq48") is not None and len(_o["iq48"]) > 0, "the discone's receiver gives the TETRA decoder its 48 kS/s samples"
 print("ok tetra on the discone")
+
+# 13 Dec: on 454.100 MHz Auto took a burst for SSTV, started it and switched the discone to USB
+_r = make(); _r.m_freq = 454100000; _r.m_mode = "NFM"
+_r._auto_apply({"kind": "SSTV", "label": "SSTV picture", "stable": True, "decoder": "sstv", "sub": ""})
+assert _r.decoders.active is None and _r.m_mode == "NFM", "no SSTV (or other HF mode) started by Auto on UHF"
+assert _r.signal and _r.signal["kind"] == "SSTV", "... it is still shown as what Auto heard"
+_r2 = make(); _r2.m_freq = 28680000; _r2.m_mode = "USB"
+_r2._auto_apply({"kind": "SSTV", "label": "SSTV picture", "stable": True, "decoder": "sstv", "sub": ""})
+assert _r2.decoders.active == "sstv", "on 10 m (below 30 MHz) Auto still starts SSTV"
+print("ok no HF modes on UHF")

@@ -112,7 +112,7 @@ def test_decoder_routing():
     r.set_decoder = lambda d, sub="auto": r.calls.append(("main dec", d, sub))
     hub = receivers.ReceiverHub(r)
     assert hub.command("discone", "decoder", value="adsb")[0] and ("rx3 cfg", {"job": "adsb"}) in r.calls
-    assert hub.command("discone", "decoder", value="")[0] and job["job"] == "auto"      # stop hands ADS-B back
+    assert hub.command("discone", "decoder", value="")[0] and job["job"] == "adsb"      # stop: back to its idle job, ADS-B (the "auto" 406 job is gone)
     assert hub.command("discone", "decoder", value="dsd", sub="dmr")[0] and ("rx3 dec", "dsd", "dmr") in r.calls
     ok, err = hub.command("discone", "decoder", value="aero")
     assert not ok and "L-band" in err
