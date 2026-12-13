@@ -10,6 +10,23 @@ VERSION = "2.1.43"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
+def exact_step(step):
+    """The real spacing for a tuning / search step. Airband 8.33 kHz channels are 25 kHz / 3 = 8333.33 Hz apart, but the
+    step is stored as 8330: stepping 118.000 MHz upwards in 8330s drifted ~7 kHz off the channels by 135 MHz, so the
+    search parked beside every carrier (13 Dec). Any step of 8.33 kHz means the exact 25000/3."""
+    try:
+        st = float(step)
+    except (TypeError, ValueError):
+        return 12500.0
+    return 25000.0 / 3.0 if 8300 <= st <= 8340 else st
+
+
+def on_grid(freq, step):
+    """freq snapped to the channel grid of `step` (exact for 8.33 kHz, whose grid lines up with 25 kHz)."""
+    st = exact_step(step)
+    return int(round(round(float(freq) / st) * st))
+
+
 def app_dir():
     """Folder that holds the program (exe folder when frozen)."""
     if getattr(sys, "frozen", False):

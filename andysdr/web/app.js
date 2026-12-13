@@ -242,6 +242,8 @@ function setFreqLock(on) {                            // dial lock: stop the fre
    from an HF session made the discone crawl across a 12.5 kHz channel plan (12 Dec). */
 const RX_STEP = {};
 try { Object.assign(RX_STEP, JSON.parse(localStorage.getItem("andysdr_rxstep") || "{}")); } catch (e) { /* */ }
+// 8.33 kHz airband channels are 25000/3 Hz apart; stored as 8330, which drifted off the channels (13 Dec)
+function exactStep(st) { st = +st || 12500; return st >= 8300 && st <= 8340 ? 25000 / 3 : st; }
 function viewStep() {
   const id = window.RXID || "lband";
   if (id === "lband") return S.step || 12500;
@@ -257,8 +259,8 @@ function wheelTune(dir) {                             // scroll tunes the receiv
   const id = window.RXID || "lband";
   if (id === "lband") { send({ cmd: "step", dir }); return; }
   const f0 = vfoFreq(); if (!(f0 > 0)) return;
-  const step = viewStep();
-  send({ cmd: "tune", freq: Math.round(f0 + dir * step) });   // send() routes this to the viewed receiver
+  const step = exactStep(viewStep());
+  send({ cmd: "tune", freq: Math.round(Math.round((f0 + dir * step) / step) * step) });   // on the channel grid; routed to the viewed receiver
 }
 function disconeLive() {                              // the discone's own status (pushed at once) - the receivers list is polled every 3 s,
   const d = window.RX3S;                                // so tuning it looked laggy: the VFO caught up seconds later (12 Dec)
@@ -1291,8 +1293,8 @@ function scopeFreq(e, c) {
   const f = V.f0 + ((e.clientX - r.left) / r.width) * V.span;
   // the step of the receiver you are looking at: clicking the discone's waterfall used the RSP2's step (100 Hz on HF),
   // so it tuned 165.0931 instead of the 165.0875 channel next to it (12 Dec)
-  const st = (typeof viewStep === "function" && viewStep()) || S.step || 12500;
-  return Math.round(f / st) * st;
+  const st = exactStep((typeof viewStep === "function" && viewStep()) || S.step || 12500);
+  return Math.round(Math.round(f / st) * st);
 }
 ["scopeLo", "scopeHi"].forEach((id) => $(id).addEventListener("input", () => ($("scopeAuto").checked = false)));
 /* ----- side strip: Zoom / Max / Min sliders beside the spectrum and waterfall, like SDR++ (13 Dec) ----- */
@@ -1368,8 +1370,8 @@ for (const c of [specC, wfC]) {
       // the whole span is showing, so there is no view to drag: drag the tuning with your hand instead. It used to do
       // nothing while you pulled and then jump to wherever you let go (12 Dec). Sent at most ~15 times a second.
       dragged = true;
-      const st = viewStep() || 12500;
-      const f = Math.round((dragStart.f + (e.clientX - dragStart.x) / r.width * viewOf(spec).span) / st) * st;
+      const st = exactStep(viewStep() || 12500);
+      const f = Math.round(Math.round((dragStart.f + (e.clientX - dragStart.x) / r.width * viewOf(spec).span) / st) * st);
       const now = performance.now();
       if (f !== dragStart.last && now - dragStart.sent > 66) { dragStart.sent = now; dragStart.last = f; send({ cmd: "tune", freq: f }); }
       dragStart.want = f;
@@ -1692,9 +1694,9 @@ bandmapC.addEventListener("click", (e) => {
   else send({ cmd: "tune", freq: Math.round(f / 1000) * 1000 });
 });
 function tuneBand(b, f) {
-  const st = b.step || 12500;
+  const st = exactStep(b.step || 12500);
   f = f ?? (b.point ? b.start : b.start + (b.stop - b.start) / 2);
-  f = b.point ? b.start : Math.min(b.stop, Math.max(b.start, Math.round(f / st) * st));
+  f = b.point ? b.start : Math.min(b.stop, Math.max(b.start, Math.round(Math.round(f / st) * st)));
   send({ cmd: "tune", freq: f, mode: b.mode });
   if (STEPS.includes(b.step) && b.step !== S.step) send({ cmd: "stepsize", hz: b.step });
 }

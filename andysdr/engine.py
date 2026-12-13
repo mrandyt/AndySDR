@@ -20,7 +20,7 @@ from .dmrdb import DmrDb
 from .repeaters import Repeaters
 from .lastheard import LastHeard
 from .autodetect import SignalClassifier, UNSETTLED
-from .config import DEFAULTS as SETTINGS_DEFAULTS, data_dir
+from .config import DEFAULTS as SETTINGS_DEFAULTS, data_dir, exact_step, on_grid
 from .decoders import DecoderManager, find_exe
 from .pager import PagerStore
 from .dsp import (AUDIO_RATE, BLOCK_SECONDS, MODES, Receiver, Spectrum, find_peaks_db,
@@ -1451,7 +1451,8 @@ class Radio:
                     self.scan["state"] = self.scan.get("prev", "scan")
                 return
             self.channel = None
-            self._tune(self.freq + direction * int(self.s["step"]))
+            st = exact_step(self.s["step"])
+            self._tune(on_grid(self.freq + direction * st, st) if st != float(self.s["step"]) else self.freq + direction * int(self.s["step"]))
             self._push_state(True)
         self.call(do)
 
@@ -2597,7 +2598,7 @@ class Radio:
             step = max(1, int(self.s["search_step"]))
             hits = []
             for f, lvl in peaks:
-                f = int(round(f / step) * step)
+                f = on_grid(f, step)                     # exact 8.33 kHz grid (25000/3), not multiples of 8330
                 if sc["lo"] <= f <= sc["hi"] and f not in self.search_lockouts and \
                         not (self.temp_lock and self._temp_locked_freq(f, now, max(2500, step // 2))):
                     hits.append((f, lvl))

@@ -18,6 +18,7 @@ import numpy as np
 from scipy import signal as sps
 
 from . import devices, showers
+from .config import exact_step, on_grid
 from .dsp import Receiver, Spectrum
 from .radiosonde import RadiosondeDecoder
 
@@ -319,7 +320,7 @@ class Rx3:
         """REC while viewing the discone: its own sound to a WAV in the recordings folder (it recorded the RSP2, 12 Dec)."""
         import os
         import wave
-        from .config import data_dir
+        from .config import data_dir, exact_step, on_grid
         rec = getattr(self, "rec", None)
         if on and rec is None:
             if not self.manual:
@@ -814,7 +815,12 @@ class Rx3:
             self.mrx = Receiver(FS)
             self.mrx.set_mode(c["scan_mode"] if c["scan_mode"] in ("WFM", "NFM", "AM", "FM") else "NFM")
             self.mrx.squelch_db = c["scan_sq"]
-            self.scan_centres = [int(f) for f in np.arange(c["scan_lo"], c["scan_hi"] + 1, c["scan_step"])] or [int(c["scan_lo"])]
+            st = exact_step(c["scan_step"])              # 8.33 kHz = 25000/3 exactly; the channel grid, not lo + n x 8330
+            first = on_grid(c["scan_lo"], st)
+            if first < c["scan_lo"]:
+                first = int(round(first + st))
+            n = max(0, int((c["scan_hi"] - first) // st))
+            self.scan_centres = [int(round(first + k * st)) for k in range(n + 1)] or [int(c["scan_lo"])]
             self.scan_i = 0
             self.scan_parked = False
             self.scan_hold = 0.0
