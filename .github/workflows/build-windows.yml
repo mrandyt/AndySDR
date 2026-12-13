@@ -215,25 +215,35 @@ jobs:
         continue-on-error: true            # if this fails the osmocom rtlsdr.dll stays: V4 works, V4L does not
         shell: msys2 {0}
         run: |
+          OUT="$PWD/build-rtlblog"; mkdir -p "$OUT"   # in the checkout, shared with the next step (its /tmp is a different folder)
           RB=81c394da3c97542734d16899d8b34c2fb62d76ba      # rtlsdrblog/rtl-sdr-blog master, 10 Dec 2026 (V4L support from 19 Mar 2026)
-          pacman -Sy --noconfirm --needed mingw-w64-x86_64-libusb mingw-w64-x86_64-gcc   # -y: refresh the package list first ("target not found: mingw-w64-x86_64-libusb" - the V4L driver was never built, 13 Dec)
+          # libusb: MSYS2's MINGW64 repo no longer has it ("target not found: mingw-w64-x86_64-libusb" - the V4L driver was
+          # never built, 13 Dec), so take the official libusb release (it ships a MinGW64 static library + header)
+          pacman -S --noconfirm --needed p7zip >/dev/null
+          LU=1.0.27
+          curl -fsSL -o /tmp/libusb.7z "https://github.com/libusb/libusb/releases/download/v$LU/libusb-$LU.7z"
+          mkdir -p /tmp/libusb && (cd /tmp/libusb && 7z x -y ../libusb.7z >/dev/null)
+          UINC=$(dirname "$(find /tmp/libusb -name libusb.h | head -1)")
+          ULIB=$(dirname "$(find /tmp/libusb -ipath '*mingw64*' -name 'libusb-1.0.a' | head -1)")
+          echo "libusb header in $UINC, static library in $ULIB"
           git init -q /tmp/rtlblog && cd /tmp/rtlblog && git fetch -q --depth 1 https://github.com/rtlsdrblog/rtl-sdr-blog.git $RB && git checkout -q FETCH_HEAD
           # one self-contained rtlsdr.dll: libusb and winpthreads linked in, same exports as the osmocom build
-          gcc -O2 -w -shared -Iinclude -I/mingw64/include/libusb-1.0 -o /tmp/rtlsdr-blog.dll \
+          gcc -O2 -w -shared -Iinclude -I"$UINC" -L"$ULIB" -o "$OUT/rtlsdr-blog.dll" \
               src/librtlsdr.c src/tuner_e4k.c src/tuner_fc0012.c src/tuner_fc0013.c src/tuner_fc2580.c src/tuner_r82xx.c \
               -static-libgcc -Wl,-Bstatic -lusb-1.0 -lwinpthread -Wl,-Bdynamic
-          grep -aq "Blog V4L" /tmp/rtlsdr-blog.dll && echo "built with V4L support"
-          cp COPYING /tmp/rtlsdr-blog-COPYING.txt
+          grep -aq "Blog V4L" "$OUT/rtlsdr-blog.dll" && echo "built with V4L support"
+          cp COPYING "$OUT/rtlsdr-blog-COPYING.txt"
       - name: Use the RTL-SDR Blog driver
         continue-on-error: true
         run: |
-          [ -f /tmp/rtlsdr-blog.dll ] || { echo "::warning::RTL-SDR Blog driver not built - keeping the osmocom rtlsdr.dll (no V4L)"; exit 0; }
-          T=$(cygpath -w /tmp/rtlsdr-blog.dll 2>/dev/null || echo /tmp/rtlsdr-blog.dll)
+          OUT=build-rtlblog                        # the checkout folder, where the build step left it
+          [ -f "$OUT/rtlsdr-blog.dll" ] || { echo "::warning::RTL-SDR Blog driver not built - keeping the osmocom rtlsdr.dll (no V4L)"; exit 0; }
+          T=$(cygpath -w "$OUT/rtlsdr-blog.dll" 2>/dev/null || echo "$OUT/rtlsdr-blog.dll")
           python -c "import ctypes,sys; l=ctypes.CDLL(sys.argv[1]); print('loads, dongles seen:', l.rtlsdr_get_device_count())" "$T" || { echo "::warning::RTL-SDR Blog driver does not load - keeping the osmocom one"; exit 0; }
           for f in dist/AndySDR/_internal/soapy/bin/rtlsdr.dll dist/AndySDR/_internal/rtlsdr.dll; do
-            [ -f "$f" ] && cp /tmp/rtlsdr-blog.dll "$f" && echo "replaced $f"
+            [ -f "$f" ] && cp "$OUT/rtlsdr-blog.dll" "$f" && echo "replaced $f"
           done
-          cp /tmp/rtlsdr-blog-COPYING.txt dist/AndySDR/_internal/soapy/bin/LICENSE-rtl-sdr-blog-GPL-2.0.txt
+          cp "$OUT/rtlsdr-blog-COPYING.txt" dist/AndySDR/_internal/soapy/bin/LICENSE-rtl-sdr-blog-GPL-2.0.txt
           echo "::notice::RTL-SDR Blog driver bundled (Blog V4 + V4L)"
       - name: Visual C++ runtime for the installer
         continue-on-error: true
