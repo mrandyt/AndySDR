@@ -708,7 +708,7 @@ class Rx3:
             audio = out["audio"]
             mute = self.s.get("mute_digital_audio", True)
             active = d.active if d is not None else None
-            if active in ("dsd", "tetra", "tetrapol", "pager", "data") and mute:
+            if active in ("dsd", "tetra", "tetrapol", "pager", "data") and mute and not self._analogue_through(out, d, active):
                 audio = np.zeros_like(audio)             # no coded noise while a digital decoder runs
             da = getattr(d, "dsd_audio", None) if d is not None else None
             if active == "dsd" and da is not None:
@@ -727,6 +727,28 @@ class Rx3:
                 except Exception:                        # noqa: BLE001
                     log.exception("rx3 recording")
                     self.rec = None
+
+    ANALOGUE_AFTER_S = 0.6   # an open squelch with no digital sync for this long = an FM signal: let it be heard
+    DIGITAL_HOLD_S = 2.0     # ... unless digital was locked this recently (the gap between DMR bursts / overs)
+
+    def _analogue_through(self, out, d, active):
+        """True when the channel carries FM speech, not digital: with the DMR decoder running, the FM audio was muted
+        always, so analogue repeaters and FM users were silent (13 Dec, 70 cm repeaters). Like a scanner's mixed mode:
+        squelch open, and DSD-FME has found no sync for a moment -> the FM audio plays; a sync mutes it again."""
+        if active != "dsd":
+            return False
+        now = time.time()
+        if not out.get("squelch_open"):
+            self._ana_t0 = None
+            return False
+        if now - float(getattr(d, "dsd_sync_t", 0.0) or 0.0) < self.DIGITAL_HOLD_S:
+            self._ana_t0 = None
+            return False
+        t0 = getattr(self, "_ana_t0", None)
+        if t0 is None:
+            self._ana_t0 = now
+            return False
+        return now - t0 >= self.ANALOGUE_AFTER_S
 
     def _wf_bytes(self, db):
         """dB -> 0..255 for the waterfall. The colour scale follows the noise floor: the fixed -40..60 dB scale painted
