@@ -111,3 +111,12 @@ _f.s["dsd_memory"] = {}
 _f._auto_apply({"kind": "TETRA", "label": "TETRA", "stable": True, "decoder": "tetra", "sub": "auto"})
 assert _f.decoders.active == "tetra", "an unknown channel can still change decoder after the hold time"
 print("ok no flip-flopping")
+
+# 13 Dec (later): with the decoder OFF between calls, the next burst on known-DMR 453.100 read as TETRA and started TETRA
+_g = make(); _g.m_freq = 453100000; _g.s["dsd_memory"] = {"453100": ["-ft"]}
+_g._auto_apply({"kind": "TETRA", "label": "TETRA", "stable": True, "decoder": "tetra", "sub": "auto"})
+assert _g.decoders.active == "dsd", "a known digital-voice channel starts its DMR decoder, not TETRA"
+_g.auto["t_started"] = _t.time() - 60
+_g._auto_apply({"kind": "NXDN / dPMR", "label": "NXDN", "stable": True, "decoder": "dsd", "sub": "nxdn48"})
+assert _g.decoders.active == "dsd" and getattr(_g.decoders, "sub", "auto") == "auto", "an NXDN guess does not restart it"
+print("ok known channel keeps digital voice")

@@ -1295,6 +1295,14 @@ class Rx3:
         active = d.active if d is not None else None
         if active and not a["owned"]:
             return
+        if self._dsd_known_here():
+            # a channel whose digital voice has locked here before (DMR on 453.100): its bursts sometimes read as TETRA or
+            # NXDN. Auto still swapped DMR -> TETRA a dozen times in 20 minutes there (13 Dec) - each time the decoder was
+            # off between calls the next burst started TETRA, and 45 s later DMR again. Known channel: digital voice stays.
+            if dec in ("tetra", "tetrapol"):
+                dec, sub = "dsd", "auto"
+            if dec == "dsd" and active == "dsd":
+                return
         if dec and dec in DISCONE_DECODERS and dec not in a["failed"]:
             if active == dec and (dec != "dsd" or d.sub == sub):
                 return
