@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.38** – **Centre on a signal**: double-click a signal on the waterfall or spectrum to tune to its exact centre (to 100 Hz). Single clicks still snap to the channel step. **The waterfall shows the discone's own filter width**, so changing BW is visible. **Encrypted digital calls say so**: the display reads "voice TS1 · ENCRYPTED – no audio" instead of plain "voice".
+**Latest: 2.1.39** – **Digital voice on the discone fixed**: the RSP2 and the discone each have their own decoder audio port. They shared one, so the discone's DMR decoder could be fed the RSP2's HF noise, with voice only now and again. The HF-only RSP2 no longer runs VHF decoders. **Weak calls decode under a high squelch**: a signal clearly above the channel's noise floor reaches the decoder whatever the squelch is set to. **The DECODE buttons light up** for the receiver that is decoding. **Find the hotspot dongle**: Settings > Receivers checks every COM port and shows which one the BlueDV dongle is on.
+
+**2.1.38** – **Centre on a signal**: double-click a signal on the waterfall or spectrum to tune to its exact centre (to 100 Hz). Single clicks still snap to the channel step. **The waterfall shows the discone's own filter width**, so changing BW is visible. **Encrypted digital calls say so**: the display reads "voice TS1 · ENCRYPTED – no audio" instead of plain "voice".
 
 **2.1.37** – **Bandwidth filter on the discone**: the BW drop-down now works on the discone as well as the RSP2. It follows the receiver you are viewing, remembers a width for each mode (NFM, AM, DIG…), and the top bar shows the width in use. Choose Default to go back to the mode's normal width.
 
