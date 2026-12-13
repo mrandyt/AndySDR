@@ -344,6 +344,7 @@ function onJSON(m) {
     case "activity": renderActivity(d); break;
     case "device": DEV = d; renderDevice(); break;
     case "bias": renderBias(d); break;
+    case "hotspot_ports": renderHsPorts(d); break;
     case "gps": renderGps(d); if ($("tab-rep").classList.contains("active")) repAskSoon(); break;
     case "devices": renderDevices(d); break;
     case "decoder": decLine(d.text, d.t, d.decoder, d.rx); break;
@@ -6023,3 +6024,28 @@ $("stdcExport").onclick = () => {
   toast(`Saved ${name} – look in this device's Downloads`);
 };
 
+
+/* ----- Settings > Receivers: find which COM port the hotspot dongle is on (13 Dec: it moved from COM9 to COM12) ----- */
+function renderHsPorts(d) {
+  const ports = (d && d.ports) || [], saved = String((d && d.saved) || "").toUpperCase();
+  $("hsFind").disabled = false;
+  const KIND = { modem: "✔ hotspot dongle", busy: "in use", likely: "possibly the dongle", other: "", andysdr: "" };
+  const modem = ports.find((p) => p.kind === "modem"), busy = ports.filter((p) => p.kind === "busy");
+  $("hsFindMsg").textContent = modem ? `Found it on ${modem.port}${saved && saved !== modem.port.toUpperCase() ? ` (AndySDR had ${saved})` : ""}.`
+    : busy.length ? `${busy.map((p) => p.port).join(", ")} ${busy.length > 1 ? "are" : "is"} open in another program – if BlueDV is running and working, that is the dongle. Close BlueDV and press Find again to be sure.`
+    : ports.length ? "No hotspot dongle answered. Check it is plugged in (its light on), then try again." : "No COM ports found.";
+  $("hsFindList").innerHTML = ports.length ? `<table class="mini"><tr><th>Port</th><th>Device</th><th>What is on it</th><th></th></tr>` +
+    ports.map((p) => `<tr${p.kind === "modem" ? ' class="ok"' : ""}><td><b>${esc(p.port)}</b>${p.port.toUpperCase() === saved ? " (saved)" : ""}</td><td>${esc(p.desc)}</td>
+      <td>${esc([KIND[p.kind], p.detail].filter(Boolean).join(" – "))}</td>
+      <td>${["modem", "busy", "likely"].includes(p.kind) ? `<button class="btn sm" data-hsuse="${esc(p.port)}">Use</button>` : ""}</td></tr>`).join("") + "</table>" : "";
+  $("hsFindList").querySelectorAll("[data-hsuse]").forEach((b) => b.onclick = () => {
+    send({ cmd: "settings", values: { hotspot_modem_port: b.dataset.hsuse } });
+    if ($("hsPort")) $("hsPort").value = b.dataset.hsuse;
+    toast(`Hotspot dongle port set to ${b.dataset.hsuse} in AndySDR. In BlueDV choose ${b.dataset.hsuse} too (BlueDV's Setup, port).`, "info");
+  });
+}
+if ($("hsFind")) $("hsFind").onclick = () => {
+  $("hsFind").disabled = true; $("hsFindMsg").textContent = "Checking each COM port … (a few seconds each)"; $("hsFindList").innerHTML = "";
+  send({ cmd: "hotspot_find" });
+  setTimeout(() => { $("hsFind").disabled = false; }, 30000);
+};

@@ -1085,6 +1085,12 @@
           <div id="rx4Stat" class="muted" style="margin-top:4px">Off</div>
         </details>
       </div>
+        <div class="card wide" id="hsFindCard" data-find="hotspot dongle bluedv com port serial mmdvm waydtel freedmr usb find">
+          <h3>Hotspot dongle (BlueDV / FreeDMR)</h3>
+          <p class="small muted">Windows gives the dongle a new COM number when it goes in another USB socket, and then BlueDV cannot find it. <b>Find</b> checks every COM port and shows which one the dongle is on. Set that port in BlueDV, or press <b>Use</b> for AndySDR's own FreeDMR hotspot.</p>
+          <div class="row wrapline"><button class="btn" id="hsFind">🔍 Find the dongle</button><span class="small" id="hsFindMsg"></span></div>
+          <div id="hsFindList" class="small" style="margin-top:6px"></div>
+        </div>
       </div>
     </section>
     <section class="set-cat" data-cat="audio" data-icon="🔊" data-title="Audio &amp; squelch" data-sub="Sound output and noise handling.">

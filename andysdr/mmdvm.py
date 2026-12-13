@@ -258,3 +258,72 @@ class Modem:
             self.mode = MODE_DMR
         self.last_tx = time.time()
         self._write(frame(DMR_DATA2, b"\x00" + fix_burst(data33, ftype, dtype, self.cc)))
+
+
+# ---------------------------------------------------------------------- finding the dongle (13 Dec)
+def find_dongles(skip=(), opener=None, list_fn=None, wait=1.6):
+    """Every COM port, with what is on it: a hotspot modem (answers MMDVM's GET_VERSION), a port another program has
+    open (BlueDV, a programming tool ...), or something else. Windows renumbers the dongle when it moves to another USB
+    socket (COM9 -> COM12, 13 Dec), and BlueDV / AndySDR then cannot find it.
+
+    Opening a modem's port restarts it, which is harmless. Ports AndySDR itself is using (GPS, MeshCore) are skipped."""
+    if list_fn is None:
+        try:
+            from serial.tools import list_ports as lp
+        except Exception:                                # noqa: BLE001
+            return []
+        list_fn = lp.comports
+    if opener is None:
+        def opener(port):
+            import serial
+            return serial.Serial(port, 115200, timeout=0.05)
+    skip = {str(s).upper() for s in skip if s}
+    out = []
+    for p in list_fn():
+        dev = p.device
+        desc = " ".join(x for x in (p.description, getattr(p, "manufacturer", "") or "") if x and x != "n/a").strip() or dev
+        hw = (getattr(p, "hwid", "") or "").upper()
+        e = {"port": dev, "desc": desc, "kind": "other", "detail": ""}
+        if "0483:5740" in hw or "VID:PID=0483" in hw:  # STM32 USB serial - what MMDVM hotspot boards show as
+            e["kind"] = "likely"
+        if dev.upper() in skip:
+            e["kind"], e["detail"] = "andysdr", "used by AndySDR (GPS / MeshCore)"
+            out.append(e)
+            continue
+        try:
+            ser = opener(dev)
+        except Exception as ex:                          # noqa: BLE001
+            s = str(ex).lower()
+            busy = any(k in s for k in ("access", "denied", "busy", "in use", "permission"))
+            e["kind"] = "busy" if busy else e["kind"]
+            e["detail"] = "open in another program (BlueDV?)" if busy else "could not be opened"
+            out.append(e)
+            continue
+        try:
+            time.sleep(min(wait, 2.0))                   # the modem restarts when its port opens
+            buf = b""
+            for _ in range(3):
+                ser.write(frame(GET_VERSION))
+                end = time.time() + 0.6
+                while time.time() < end:
+                    buf += ser.read(256) or b""
+                    i = buf.find(bytes([START]))
+                    if i >= 0 and len(buf) >= i + 3 and buf[i + 2] == GET_VERSION and len(buf) >= i + buf[i + 1]:
+                        v = buf[i:i + buf[i + 1]]
+                        name = (v[23:] if len(v) > 4 and v[3] == 2 else v[4:]).split(b"\x00")[0]
+                        e["kind"], e["detail"] = "modem", name.decode("ascii", "replace").strip() or "hotspot modem"
+                        break
+                    time.sleep(0.02)
+                if e["kind"] == "modem":
+                    break
+        except Exception:                                # noqa: BLE001
+            swallowed(log, "mmdvm:find")
+        finally:
+            try:
+                ser.close()
+            except Exception:                            # noqa: BLE001
+                pass
+        out.append(e)
+    order = {"modem": 0, "busy": 1, "likely": 2, "other": 3, "andysdr": 4}
+    out.sort(key=lambda d: (order.get(d["kind"], 9), d["port"]))
+    return out

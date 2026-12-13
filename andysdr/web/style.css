@@ -2120,3 +2120,7 @@ body:not(.phone)[data-theme] .radio .radio-right .fkeys .key-more { grid-column:
 /* RX box: the receiver lights kept clear of the rounded corner - "L-band" ran into the edge (Andy, 12 Dec) */
 body:not(.phone)[data-theme] .tchip.rxchip { padding-right: 14px; padding-left: 14px; }
 [data-theme] .tchip.rxchip .rxleds { flex-wrap: wrap; justify-content: flex-start; gap: 4px 12px; font-size: 12.5px; min-width: 0; }
+/* hotspot dongle finder (Settings > Receivers) */
+#hsFindList table.mini { border-collapse: collapse; width: 100%; }
+#hsFindList table.mini th, #hsFindList table.mini td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+#hsFindList table.mini tr.ok td { color: var(--ok, #2e9d55); font-weight: 600; }

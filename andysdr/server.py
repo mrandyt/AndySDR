@@ -966,6 +966,19 @@ class Server:
                 r.set_device(m["key"])
             elif cmd == "gps_set":
                 r.gps.configure(enabled=m.get("enabled"), port=m.get("port"), baud=m.get("baud"), hours=m.get("hours"))
+            elif cmd == "hotspot_find":                 # Settings > Receivers: which COM port the hotspot dongle is on
+                from .mmdvm import find_dongles
+                skip = []
+                try:
+                    if r.s.get("gps_enabled"):
+                        skip.append((r.gps.state or {}).get("port") or "")
+                except Exception:                        # noqa: BLE001
+                    pass
+                dm = getattr(getattr(r, "decoders", None), "netdmr", None)
+                if dm is not None and getattr(dm, "modem", None) is not None:
+                    skip.append(dm.modem_port())             # AndySDR's own FreeDMR hotspot has it open
+                ports = await asyncio.get_running_loop().run_in_executor(None, lambda: find_dongles(skip))
+                self._reply(c, "hotspot_ports", {"ports": ports, "saved": r.s.get("hotspot_modem_port") or ""})
             elif cmd == "gps_ports":
                 r._emit("gps", r.gps.snapshot(with_ports=True))
             elif cmd == "bias_test":
