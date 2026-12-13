@@ -174,8 +174,21 @@ function send(o) {
     o = { cmd: "rx_cmd", id, action: o.cmd };              // SKIP / L/O act on the discone's search, not the RSP2's (12 Dec)
   }
   if (id === "discone" && o && !o.main && o.cmd === "manual" && window.RX3S && RX3S.job === "scan") {
-    o = { cmd: "rx3_cfg", job: "adsb" };                      // stop the discone's search: back to ADS-B, its idle job. It was "auto",
-                                                              // which was the old 406-beacon / meteor job - ADS-B was lost after every search (12 Dec)
+    if (RX3S.manual && RX3S.auto_hold) {                       // the search stopped by itself to decode: HOLD keeps it here
+      o = { cmd: "rx_cmd", id, action: "tune", freq: +RX3S.m_freq, mode: RX3S.m_mode };
+      toast(`HOLD on ${(RX3S.m_freq / 1e6).toFixed(4)} MHz – SRCH to carry on searching, MAN again to stop the search`, "info");
+    } else if (!RX3S.manual) {
+      // HOLD (13 Dec): while the discone searches, MAN holds it on the frequency it is on - the decoders start there and
+      // you hear it decoded. SRCH carries the search on; MAN again ends the search (back to ADS-B).
+      const f = +RX3S.scan_freq || +RX3S.m_freq;
+      if (!f) return;
+      o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: ["NFM", "FM", "AM", "WFM"].includes(RX3S.scan_mode) ? RX3S.scan_mode : "NFM" };
+      toast(`HOLD on ${(f / 1e6).toFixed(4)} MHz – SRCH to carry on searching, MAN again to stop the search`, "info");
+    } else {
+      send({ cmd: "rx3_manual", on: false });
+      o = { cmd: "rx3_cfg", job: "adsb" };                    // end the search: back to ADS-B, the discone's idle job
+      toast("Search stopped – the discone is back on ADS-B", "info");
+    }
   }
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
@@ -534,7 +547,16 @@ function renderLCD() {
   if (Date.now() > ONAIR.until) { lcdText($("lcdTag"), tag); $("lcdTag").classList.remove("onair"); }   // a call in progress keeps its caller / talkgroup
   const flag = (id, on) => $(id).classList.toggle("on", !!on);
   const r3 = viewing && window.RXID === "discone" ? (window.RX3S || {}) : null;   // the keys light for the receiver you view (12 Dec:
-  const sc = viewing ? (r3 && r3.mode === "scan" ? (r3.scan_parked ? "hold" : "search") : (r3 && r3.manual ? "manual" : "")) : S.scan;
+  const sc = viewing ? (r3 && r3.job === "scan" && r3.manual ? (r3.auto_hold ? "search" : "hold")
+    : r3 && r3.mode === "scan" ? (r3.scan_parked ? "hold" : "search") : (r3 && r3.manual ? "manual" : "")) : S.scan;
+  // the MAN key reads HOLD while a search or scan is running - that is what it does then (Andy, 13 Dec: "can't find hold button")
+  const manKey = document.querySelector('.fkeys .key[data-k="man"]');
+  if (manKey) {
+    const searching = viewing ? !!(r3 && ((r3.mode === "scan" && !r3.manual) || (r3.manual && r3.auto_hold))) : ["scan", "search", "hold"].includes(S.scan);   // RSP2: MAN stops on the channel
+    const held = viewing ? !!(r3 && r3.job === "scan" && r3.manual && !r3.auto_hold) : false;
+    manKey.textContent = searching ? "HOLD" : held ? "STOP" : "MAN";
+    manKey.title = searching ? "Hold on this frequency (decoders start here)" : held ? "Stop searching (SRCH carries on instead)" : "Manual: tune by hand";
+  }
   const scPrev = viewing ? "search" : S.scan_prev;                                  // MAN stayed lit while the discone searched)
   flag("fScan", sc === "scan" || (sc === "hold" && scPrev === "scan"));
   flag("fSrch", sc === "search" || (sc === "hold" && scPrev === "search"));

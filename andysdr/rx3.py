@@ -44,6 +44,7 @@ NAMES = {"sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+SCAN_RESUME_S = 5.0         # a search holding on a digital channel carries on after this long quiet (scanner "delay")
 AUTO_HOLD_S = 45.0          # a decoder Auto started is kept at least this long before Auto may swap it for another
 HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto never starts these above 30 MHz
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
@@ -274,6 +275,7 @@ class Rx3:
         self._push()
 
     def manual_tune(self, freq=None, mode=None):
+        self._auto_hold = 0.0                            # tuned (or HOLD pressed) by hand: stay here
         mode = (mode or "").upper()
         if mode == "FM":
             mode = "NFM"
@@ -669,6 +671,7 @@ class Rx3:
         except Exception:                                # noqa: BLE001
             log.exception("rx3 auto-identify")
         self.m_level = round(float(out["level_db"]), 1)
+        self._scan_hold_check(out)
         if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
             try:
                 if getattr(self, "rds", None) is None:
@@ -777,13 +780,19 @@ class Rx3:
             self.scan_i = 0
             self.scan_parked = False
             self.scan_hold = 0.0
-            self.scan_hits = []
+            back = getattr(self, "_resume_from", None)    # coming back from a hold: carry on from there, keep the hits
+            self._resume_from = None
+            if not back:
+                self.scan_hits = []
             half = FS * 0.42                              # usable half-width of one window (edges roll off)
             step = 2 * half - 50000
             self.scan_windows = [float(c) for c in np.arange(c["scan_lo"] + half - 25000, c["scan_hi"] + half, step)] \
                 or [float(c["scan_lo"])]
             self.scan_wi = 0
             self.scan_pass = 0
+            if back:
+                nxt = [i for i, w in enumerate(self.scan_windows) if w - half > back]
+                self.scan_wi = nxt[0] if nxt else 0
             self.scan_freq = self.scan_centres[0]
             self._win_tune()
             self.detail = f"{c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz {c['scan_mode']}"
@@ -913,9 +922,11 @@ class Rx3:
             return
         if self.scan_parked:
             try:
-                self._auto_feed(out, freq=self.scan_freq, label_only=True)   # ID the stop (decoders start on HOLD / manual)
+                self._auto_feed(out, freq=self.scan_freq, label_only=True)   # ID the stop
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 auto-identify (search)")
+            if self._scan_autohold():                    # digital: hold here and decode it (Andy, 13 Dec)
+                return
             self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)"
             if self.want_audio:
                 pcm = np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes()
@@ -1111,7 +1122,7 @@ class Rx3:
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     recording=getattr(self, "rec", None) is not None,
-                    voice=self._voice_stats(),
+                    voice=self._voice_stats(), auto_hold=bool(getattr(self, "_auto_hold", 0.0)),
                     signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
@@ -1182,6 +1193,58 @@ class Rx3:
             a["busy"] = False
             if res is not None:
                 a["result"] = (res, gen)                 # applied on the radio thread, at its next block
+
+    # ---------------------------------------------------------------- search: hold and decode
+    # A search that stops on a digital transmission (DMR, NXDN, TETRA, a pager ...) holds there and starts the decoder, so
+    # you hear the voice or see the messages, then carries on searching once the channel has been quiet for
+    # SCAN_RESUME_S. It used to only name the signal and play its raw buzz (Andy, 13 Dec: "need it to decode when
+    # searching and finds a transmission"). Analogue speech plays as before without holding. HOLD makes it stay for good.
+    def _scan_autohold(self):
+        sig = getattr(self, "signal", None) or {}
+        dec = sig.get("decoder") or ""
+        if not sig.get("stable") or not dec or dec not in DISCONE_DECODERS or dec in HF_ONLY_DECODERS:
+            return False
+        if not self.s.get("auto_identify", True) or dec in getattr(self, "auto", {}).get("failed", ()):
+            return False
+        try:
+            self.m_freq = int(self.scan_freq)
+            self.m_mode = DEC_MODE.get(dec, self.cfg()["scan_mode"] if self.cfg()["scan_mode"] in MAN_MODES else "NFM")
+            self.m_sq = self.cfg()["scan_sq"]
+            self.manual = True
+            self._retune = True
+            self._auto_hold = time.time()
+            self._hold_act = time.time()
+            self.scan_parked = False
+            self.decoder_start(dec, sig.get("sub") or "auto", auto=True)
+            a = getattr(self, "auto", None)
+            if a is not None:
+                a["owned"], a["t_started"] = True, time.time()
+            self._log(f"Receiver 3 search: holding on {self.m_freq / 1e6:.4f} MHz to decode {sig.get('label') or dec}")
+            return True
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3 search hold: %s", e)
+            self._auto_hold = 0.0
+            return False
+
+    def _scan_hold_check(self, out):
+        """While the search holds on a digital channel: back to searching once it has been quiet long enough."""
+        if not getattr(self, "_auto_hold", 0.0) or self.cfg()["job"] != "scan":
+            return
+        now = time.time()
+        d = getattr(self, "decoders", None)
+        busy = float(out.get("level_db", -200)) > self.cfg()["scan_sq"]
+        try:
+            if d is not None and d.active == "dsd" and d.dsd_recent_sync(2):
+                busy = True
+        except Exception:                                # noqa: BLE001
+            pass
+        if busy:
+            self._hold_act = now
+        elif now - getattr(self, "_hold_act", now) > SCAN_RESUME_S:
+            self._auto_hold = 0.0
+            self._log(f"Receiver 3 search: {self.m_freq / 1e6:.4f} MHz quiet - searching again")
+            self._resume_from = float(self.m_freq)
+            self.manual_on(False)                        # stops the decoder; the search carries on from here
 
     def _voice_stats(self):
         """Seconds of decoded digital voice received from the decoder and played out, and how long since the last."""
@@ -1330,8 +1393,8 @@ class Rx3:
     # a restart or an update puts the discone straight back on it. It used to come back on its job (ADS-B) and you had to
     # find the channel again (Andy, 12 Dec). A decoder Auto ID chose is not kept: Auto picks it again on the channel.
     def _manual_state(self):
-        if not getattr(self, "manual", False):
-            return None
+        if not getattr(self, "manual", False) or getattr(self, "_auto_hold", 0.0):
+            return None                                  # (a search's short hold is not "your channel")
         d = getattr(self, "decoders", None)
         a = getattr(self, "auto", None)
         dec = d.active if d is not None and d.active and not (a and a.get("owned")) else ""
