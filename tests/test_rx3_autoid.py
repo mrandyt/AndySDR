@@ -75,3 +75,14 @@ def test_mode_follows_band():
 
 if __name__ == "__main__":
     test_mode_follows_band(); print("ok mode")
+
+# 13 Dec: Auto ID named a TETRA carrier on the discone (453.700 MHz) but the discone could not run the TETRA decoder
+from andysdr import rx3 as _R
+assert "tetra" in _R.DISCONE_DECODERS and _R.DEC_MODE["tetra"] == "DIG25", "TETRA decodes on the discone, in the 25 kHz mode"
+assert "tetrapol" in _R.DISCONE_DECODERS
+from andysdr.dsp import Receiver as _Rx
+import numpy as _np
+_r = _Rx(960000); _r.set_mode("DIG25")
+_o = _r.process((_np.random.randn(96000) + 1j * _np.random.randn(96000)).astype(_np.complex64) * 0.01, 100000)
+assert _o.get("iq48") is not None and len(_o["iq48"]) > 0, "the discone's receiver gives the TETRA decoder its 48 kS/s samples"
+print("ok tetra on the discone")

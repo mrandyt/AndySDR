@@ -46,8 +46,9 @@ NAMES = {"sonde": "weather balloons 400-406 MHz",
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
-DISCONE_DECODERS = ("dsd", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
-DEC_MODE = {"dsd": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
+# TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
+DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
+DEC_MODE = {"dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
 JOBS = ("adsb", "showers", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
