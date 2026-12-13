@@ -190,7 +190,15 @@ class Rx3:
                     self.dev.set_gain(self.s["rx3_gain"])
                 except Exception:   # noqa: BLE001
                     pass
+        if kw.get("job") == "back":
+            # ending a search: back to the job the discone had before it (13 Dec: STOP always went to ADS-B, so the
+            # Meteor-showers job - GRAVES at 21:30 - would not have run after an evening airband search)
+            prev = self.s.get("rx3_job_prev")
+            kw["job"] = prev if prev in JOBS and prev != "scan" else "adsb"
         if "job" in kw and kw["job"] in JOBS:
+            old = self.s.get("rx3_job")
+            if kw["job"] == "scan" and old in JOBS and old != "scan":
+                self.s["rx3_job_prev"] = old
             self.s["rx3_job"] = kw["job"]
         for k, lo, hi in (("scan_lo", 24e6, 1700e6), ("scan_hi", 24e6, 1700e6), ("scan_step", 1000, 500000), ("scan_sq", -120, 0)):
             if k in kw:

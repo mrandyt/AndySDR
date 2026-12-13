@@ -188,8 +188,8 @@ function send(o) {
       toast(`HOLD on ${(f / 1e6).toFixed(4)} MHz – SRCH to carry on searching, MAN again to stop the search`, "info");
     } else {
       send({ cmd: "rx3_manual", on: false });
-      o = { cmd: "rx3_cfg", job: "adsb" };                    // end the search: back to ADS-B, the discone's idle job
-      toast("Search stopped – the discone is back on ADS-B", "info");
+      o = { cmd: "rx3_cfg", job: "back" };                    // end the search: back to the job it had before (ADS-B, meteor showers …)
+      toast("Search stopped – the discone is back on its usual job", "info");
     }
   }
   if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
