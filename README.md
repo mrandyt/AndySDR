@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.33** – **The discone goes back to your channel after a restart or update**: the frequency and mode you were hand-tuned to, with the sound on, and a decoder you picked yourself.
+**Latest: 2.1.34** – **All VHF/UHF decoding on the discone**: DMR, TETRA, TETRAPOL, PAGER, APRS, ACARS, SONDE, ADS-B and VDL2 run on the discone whichever receiver you are viewing (the RSP2 is kept for HF); the discone can now run TETRA and TETRAPOL. Auto ID no longer starts HF modes (SSTV, WEFAX, FT8 ...) above 30 MHz - on 454.100 it had switched the discone to USB for "SSTV".
+
+**2.1.33** – **The discone goes back to your channel after a restart or update**: the frequency and mode you were hand-tuned to, with the sound on, and a decoder you picked yourself.
 
 **2.1.32** – **Discone sound comes back by itself** after a restart or update (it stayed silent). **Digital voice Auto stays on a channel's known system** between calls (it drifted to NXDN in quiet spells, so the next DMR call met the wrong decoder). RX box: "L-band" no longer runs into the edge.
 
