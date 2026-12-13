@@ -44,6 +44,7 @@ NAMES = {"sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
          "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
+AUTO_HOLD_S = 45.0          # a decoder Auto started is kept at least this long before Auto may swap it for another
 HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto never starts these above 30 MHz
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
@@ -1181,6 +1182,12 @@ class Rx3:
             if res is not None:
                 a["result"] = (res, gen)                 # applied on the radio thread, at its next block
 
+    def _dsd_known_here(self):
+        try:
+            return str(int(round(self.m_freq / 1000.0))) in (self.s.get("dsd_memory") or {})
+        except Exception:                                # noqa: BLE001
+            return False
+
     def _auto_apply(self, r, label_only=False):
         if not r:
             return
@@ -1204,6 +1211,14 @@ class Rx3:
                 return
             if active == "dsd" and d.dsd_recent_sync(30):
                 return                                   # locked onto digital voice: don't swap it for one odd second
+            if active and active != dec:
+                # 453.100 MHz, 13 Dec: Auto flipped DMR <-> TETRA every few seconds on a DMR channel, restarting the
+                # decoder each time, so nothing was ever heard. A decoder Auto started is kept at least AUTO_HOLD_S, and
+                # never swapped away from a channel whose digital-voice system is already known (it locked here before).
+                if time.time() - a.get("t_started", 0.0) < AUTO_HOLD_S:
+                    return
+                if active == "dsd" and self._dsd_known_here():
+                    return
             try:
                 self.decoder_start(dec, sub, auto=True)
             except Exception as e:                       # noqa: BLE001
@@ -1211,6 +1226,7 @@ class Rx3:
                 self._log(f"Receiver 3: Auto found {r.get('label')} but could not start its decoder ({e})")
                 return
             a["owned"] = True
+            a["t_started"] = time.time()
             if dec in ("dsd", "pager", "data") and self.decoders is not None:
                 for past in list(a["pre"]):              # what was heard while it was being identified
                     try:

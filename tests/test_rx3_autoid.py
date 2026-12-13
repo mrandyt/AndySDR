@@ -96,3 +96,18 @@ _r2 = make(); _r2.m_freq = 28680000; _r2.m_mode = "USB"
 _r2._auto_apply({"kind": "SSTV", "label": "SSTV picture", "stable": True, "decoder": "sstv", "sub": ""})
 assert _r2.decoders.active == "sstv", "on 10 m (below 30 MHz) Auto still starts SSTV"
 print("ok no HF modes on UHF")
+
+# 13 Dec, 453.100 MHz: Auto flipped DMR <-> TETRA every few seconds, restarting the decoder each time (nothing heard)
+import time as _t
+_f = make(); _f.m_freq = 453100000
+_f._auto_apply({"kind": "P25 / DMR", "label": "DMR", "stable": True, "decoder": "dsd", "sub": "auto"})
+_f._auto_apply({"kind": "TETRA", "label": "TETRA", "stable": True, "decoder": "tetra", "sub": "auto"})
+assert _f.decoders.active == "dsd", "a moment later a different guess does not swap the decoder"
+_f.auto["t_started"] = _t.time() - 60
+_f.s["dsd_memory"] = {"453100": ["-fs"]}
+_f._auto_apply({"kind": "TETRA", "label": "TETRA", "stable": True, "decoder": "tetra", "sub": "auto"})
+assert _f.decoders.active == "dsd", "a channel whose digital voice locked here before keeps its decoder"
+_f.s["dsd_memory"] = {}
+_f._auto_apply({"kind": "TETRA", "label": "TETRA", "stable": True, "decoder": "tetra", "sub": "auto"})
+assert _f.decoders.active == "tetra", "an unknown channel can still change decoder after the hold time"
+print("ok no flip-flopping")
