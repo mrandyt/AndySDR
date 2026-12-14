@@ -2154,3 +2154,13 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .topbar .pill, [data-theme] .topbar .pill { padding: 2px 9px; font-size: 10.5px; }
 .topbar-mid { font-size: 12.5px; }
 .topbar .set-btn, .topbar .help-btn, [data-theme] .topbar .help-btn { padding: 5px 14px; font-size: 12.5px; }
+/* ADS-B table stays inside its box (14 Dec: Hdg onwards ran off the right edge): a little more room than the map,
+   tighter cells, and it scrolls sideways itself if the window is still too narrow */
+.adsb-wrap { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+.tablewrap.adsbtab, [data-theme] .tablewrap.adsbtab { overflow-x: auto; overflow-y: auto; max-width: 100%; }
+#adsbTable th, #adsbTable td { padding-left: 5px; padding-right: 5px; }
+#adsbTable td:nth-child(5) { max-width: 11em; overflow: hidden; text-overflow: ellipsis; }   /* long airline names */
+@media (max-width: 1100px) { .adsb-wrap { grid-template-columns: 1fr; } }
+/* the ADS-B area sits beside the radio panel, so its own width decides: under ~1250 px the map goes above the table */
+#tab-adsb { container-type: inline-size; }
+@container (max-width: 1250px) { .adsb-wrap { grid-template-columns: 1fr !important; } }
