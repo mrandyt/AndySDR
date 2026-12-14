@@ -396,8 +396,8 @@ class LbandRx:
         st = a.get("state") or ""
         doing = ""
         if self.run:
-            doing = {"locked": "STD-C locked", "carrier": "carrier found, locking", "searching": "searching for the carrier",
-                     "starting": "starting the decoder"}.get(st, "starting")
+            doing = {"locked": ("STD-C" if c["mode"] == "stdc" else "AERO") + " locked", "carrier": "locking on", "searching": "searching",
+                     "starting": "starting"}.get(st, "starting")   # short: they fit the LCD without sliding (14 Dec)
         return dict(c, running=self.run, error=self.error, doing=doing, locked=bool(a.get("lock")) if self.run else None,
                     snr=a.get("snr"), off_snr=a.get("off_snr"), messages=a.get("messages", 0), trim=round(self.trim),
                     level=self.level, reopens=self.reopens, restarts=self.restarts, last_lock=self.last_lock,

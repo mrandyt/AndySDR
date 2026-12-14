@@ -2592,11 +2592,18 @@ $("acarsStart").onclick = () => send({ cmd: "decoder", id: "acars" });
 $("vdl2Freqs").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" }); setTimeout(() => send({ cmd: "decoder", id: "vdl2" }), 150); } });
 $("vdl2Start").onclick = () => send({ cmd: "decoder", id: "vdl2" });
 $("aeroFreqs").innerHTML = AERO_CH.map((c) => c[1] === "scan" ? `<button class="btn sm" data-m="scan" title="${c[2]}">🔍 Scan L-band</button>` : chBtn(c[0], c[3] || "", `data-f="${c[0]}" data-m="${c[1]}"`, `Reported on Alphasat (25°E): ${c[2]}. Channels move – check the waterfall for a narrow carrier.`)).join("");
+// The L-band panel drives Receiver 4 (the dongle on the L-band patch) whenever it is set up: the RSP2 is HF only.
+// (14 Dec: a channel button started AERO on the RSP2 at 1545.218 while the screen showed Receiver 4 on 1537.100, so the
+// frequency, the status and the lit button all disagreed.)
+const lbRx4 = () => !!(window.RX4S && (RX4S.enabled || S.hf_only));   // on, or the RSP2 is HF only so it is the L-band receiver
+const RX4_MODES = ["stdc", "auto", "p600", "p1200", "p10500"];
+function lbStopRsp2Aero() { if (S.decoder === "aero" && S.hf_only) send({ main: true, cmd: "decoder", id: "" }); }
 // the channel button you are tuned to is lit (within 3 kHz: AERO / STD-C carriers sit a little off their nominal)
 setInterval(() => {
-  const f = S && S.freq;
+  const f = S && S.freq, fl = lbRx4() ? +RX4S.freq : f;
   document.querySelectorAll("#aeroFreqs button[data-f], #acarsFreqs button[data-f], #vdl2Freqs button[data-f]").forEach((b) => {
-    const on = !!f && Math.abs(+b.dataset.f - f) < 3000;
+    const ff = b.closest("#aeroFreqs") ? fl : f;
+    const on = !!ff && Math.abs(+b.dataset.f - ff) < 3000;
     if (b.classList.contains("on") !== on) b.classList.toggle("on", on);
   });
 }, 1000);
@@ -2604,11 +2611,29 @@ $("aeroFreqs").addEventListener("click", (e) => {
   const sb = e.target.closest('button[data-m="scan"]'); if (sb) { if (window.lbandScan) lbandScan(); return; }
   const b = e.target.closest("button[data-f]"); if (!b) return;
   $("aeroMode").value = b.dataset.m;
+  b.blur();                                   // the lit button is the channel tuned, not the one last clicked
+  if (lbRx4()) {
+    lbStopRsp2Aero();
+    send({ cmd: "rx4_cfg", enabled: true, freq: +b.dataset.f, mode: RX4_MODES.includes(b.dataset.m) ? b.dataset.m : "auto" });
+    if (window.RXID !== "stdc") setRxView("stdc");
+    return;
+  }
   send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" });
   setTimeout(() => send({ cmd: "decoder", id: "aero", sub: b.dataset.m }), 150);
 });
-$("aeroStart").onclick = () => ( S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }));
-$("aeroMode").onchange = () => { if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value }); };
+$("aeroStart").onclick = () => {
+  if (lbRx4()) {                                           // Receiver 4: start / stop the dongle; never the RSP2
+    lbStopRsp2Aero();
+    const on = !!(window.RX4S && RX4S.enabled && RX4S.running);
+    send(on ? { cmd: "rx4_cfg", enabled: false } : { cmd: "rx4_cfg", enabled: true, mode: $("aeroMode").value });
+    return;
+  }
+  S.decoder === "aero" ? send({ main: true, cmd: "decoder", id: "" }) : send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value });
+};
+$("aeroMode").onchange = () => {
+  if (lbRx4()) { send({ cmd: "rx4_cfg", mode: $("aeroMode").value }); return; }
+  if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value });
+};
 $("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
 
 // ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
@@ -2689,16 +2714,22 @@ setInterval(snrPeakSample, 250);
 
 function renderAero() {
   const st = DL.status.aero || {}, on = S.decoder === "aero" && st.running, led = $("aeroLed"), el = $("aeroStat");
-  $("aeroStart").textContent = S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO";
-  $("aeroCentre").disabled = !on || st.off_hz == null;
-  // Receiver 4 (spare dongle on the L-band patch) runs STD-C on its own: when the main radio is not on AERO, the
-  // light and status follow Receiver 4, so a working dongle doesn't look dead.
-  const r4 = window.RX4S;
-  if (S.decoder !== "aero" && r4 && r4.enabled && r4.running) {
+  // Receiver 4 (spare dongle on the L-band patch) runs the L-band: the button, light, status and mode follow it, so the
+  // panel shows one receiver, not the RSP2's state over Receiver 4's frequency (14 Dec)
+  const r4 = window.RX4S, use4 = lbRx4() && (S.hf_only || S.decoder !== "aero");
+  $("aeroStart").textContent = use4 ? (r4.running ? "■ Stop L-band" : "▶ Start L-band") : (S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO");
+  $("aeroCentre").disabled = use4 || !on || st.off_hz == null;   // Receiver 4 centres on the carrier by itself
+  if (use4 && r4.mode && $("aeroMode").value !== r4.mode && document.activeElement !== $("aeroMode")) $("aeroMode").value = r4.mode;
+  const bk0 = $("aeroBack"); if (use4 && bk0) bk0.hidden = true;
+  if (use4) {
     const k4 = !!r4.locked;
+    if (!r4.running) {
+      led.className = "led lockled"; const b0 = $("aeroLock"); if (b0) b0.hidden = true;
+      el.textContent = " Receiver 4 (L-band dongle) is off – press ▶ Start L-band"; el.style.color = ""; return;
+    }
     led.className = "led lockled" + (k4 ? " locked on" : " red on");
     const b4 = $("aeroLock"); if (b4) { b4.hidden = false; b4.textContent = k4 ? "LOCKED" : "NOT LOCKED"; b4.className = "lockbadge" + (k4 ? " ok" : ""); }
-    el.textContent = ` Receiver 4 (dongle) · STD-C ${k4 ? "LOCKED" : (r4.doing || "searching")}` +
+    el.textContent = ` Receiver 4 (dongle) · ${r4.mode && r4.mode !== "stdc" ? "AERO" : "STD-C"} ${k4 ? "LOCKED" : (r4.doing || "searching")}` +
       (r4.snr != null ? ` · SNR ${(+r4.snr).toFixed(1)} dB` : "") + ` · ${r4.messages || 0} message${r4.messages === 1 ? "" : "s"}`;
     el.style.color = k4 ? "var(--ok)" : "";
     return;
