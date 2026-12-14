@@ -44,6 +44,9 @@ def resource_dir():
 def data_dir():
     """Writable folder for settings, memories, images, recordings."""
     base = os.environ.get("APPDATA")
+    if not base and sys.platform.startswith("win"):
+        # a background scheduled task ("AndySDR Updater") may run without APPDATA set: same folder, from the profile
+        base = os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
     if base and sys.platform.startswith("win"):
         d = os.path.join(base, APP_NAME)
     else:

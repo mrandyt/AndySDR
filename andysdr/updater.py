@@ -74,41 +74,68 @@ def update_in_progress(log_dir):
 
 
 def task_watchdog_script(exe, logf, mark, lock, flag, relaunch=""):
-    """A hidden batch file started next to the update task. 14 Dec 2026: the task ran but AndySDR.exe died as it started
-    under it (0xC0000142, a DLL failed to initialise), nothing was installed and AndySDR stayed closed - twice. If the
-    task has not started within WATCHDOG_WAIT_S, this starts AndySDR again (the old version) and leaves a note so the
-    next install asks Windows for permission instead of using the task."""
+    """A hidden batch file, on the desktop, started next to the update task.
+
+    14 Dec 2026: over Remote Desktop the old task's AndySDR.exe died as it started (0xC0000142), nothing was installed
+    and AndySDR stayed closed. And the new background task ("AndySDR Updater") can't put AndySDR on the desktop. So this:
+      1. waits up to WATCHDOG_WAIT_S for the task to start (it writes `mark`); if it never does, notes it in `flag`
+         (the next install asks Windows instead) and starts AndySDR again;
+      2. waits up to 2 min for the install script to start (it writes `lock`); if it doesn't (e.g. the download did not
+         match GitHub's checksum), starts AndySDR again;
+      3. waits up to 15 min for the install to finish (`lock` removed), then starts AndySDR if nothing has."""
     q = lambda x: '"' + x + '"'
     tries = max(1, WATCHDOG_WAIT_S // 5)
+    start_it = [
+        "ping -n 9 127.0.0.1 > nul",
+        'tasklist /FI "IMAGENAME eq AndySDR.exe" /NH > "%TEMP%\\andysdr_wd.txt" 2>nul',
+        f'findstr /I /C:"AndySDR.exe" "%TEMP%\\andysdr_wd.txt" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
+        'del /f /q "%TEMP%\\andysdr_wd.txt" > nul 2>&1',
+    ]
     return "\r\n".join([
         "@echo off",
         "set n=0",
         ":wait",
         "ping -n 6 127.0.0.1 > nul",
-        f"if exist {q(mark)} goto done",
-        f"if exist {q(lock)} goto done",
+        f"if exist {q(mark)} goto started",
+        f"if exist {q(lock)} goto running",
         "set /a n+=1",
         f"if %n% lss {tries} goto wait",
         f"echo %date% %time% WARNING update task did not start - AndySDR started again without updating >> {q(logf)}",
         f"echo %date% %time% > {q(flag)}",
-        'tasklist /FI "IMAGENAME eq AndySDR.exe" /NH > "%TEMP%\\andysdr_wd.txt" 2>nul',
-        f'findstr /I /C:"AndySDR.exe" "%TEMP%\\andysdr_wd.txt" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
-        'del /f /q "%TEMP%\\andysdr_wd.txt" > nul 2>&1',
-        ":done",
+        "goto start",
+        ":started",
+        "set n=0",
+        ":wait2",
+        f"if exist {q(lock)} goto running",
+        "ping -n 6 127.0.0.1 > nul",
+        "set /a n+=1",
+        "if %n% lss 24 goto wait2",
+        f"echo %date% %time% WARNING update task stopped before installing - AndySDR started again >> {q(logf)}",
+        "goto start",
+        ":running",
+        "set n=0",
+        ":wait3",
+        f"if not exist {q(lock)} goto start",
+        "ping -n 6 127.0.0.1 > nul",
+        "set /a n+=1",
+        "if %n% lss 180 goto wait3",
+        ":start",
+    ] + start_it + [
         'del "%~f0"',
         "exit",
     ]) + "\r\n"
 
 
-def update_script(args, exe, logf, relaunch=""):
+def update_script(args, exe, logf, relaunch="", interactive=True):
     """The batch file the update task runs: the installer, a note of how it went, then AndySDR again through Explorer
-    (so with your normal rights, not elevated)."""
+    (so with your normal rights, not elevated). interactive=False: the task runs in the background ("AndySDR Updater",
+    no desktop) - it must not start AndySDR (it would run unseen in session 0); the watchdog on the desktop does that."""
     q = lambda x: '"' + x + '"'
     line = " ".join(q(a) if (" " in a or "\\" in a) else a for a in args)
     after = f"explorer.exe {q(exe)}" if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
     import ntpath                                       # a batch file: always Windows paths
     lock = q(ntpath.join(ntpath.dirname(logf), UPDATE_LOCK))
-    return "\r\n".join([
+    text = "\r\n".join([
         "@echo off",
         # While this runs, an AndySDR started by hand (or by Windows) closes straight away: on 7 Dec one was opened
         # mid-install, held its files and the installer hung for good. Removed again before AndySDR is relaunched.
@@ -130,6 +157,11 @@ def update_script(args, exe, logf, relaunch=""):
         f"echo %date% %time% INFO update task: installer retry finished with code %rc% >> {q(logf)}",
         ":relaunch",
         f"del /f /q {lock} > nul 2>&1",
+    ] + ([] if interactive else [
+        f"echo %date% %time% INFO update task: done - AndySDR is started on the desktop by the update watchdog >> {q(logf)}",
+        "exit",
+        "",
+        "STOP"]) + [
         "ping -n 3 127.0.0.1 > nul",
         after,
         "ping -n 11 127.0.0.1 > nul",
@@ -142,6 +174,7 @@ def update_script(args, exe, logf, relaunch=""):
         f"echo %date% %time% INFO update task: AndySDR started again >> {q(logf)}",
         "exit",          # close the helper console so no ping/find window is left on screen
         ""])
+    return text.split("\r\nSTOP\r\n")[0]
 
 
 def install_mode():
@@ -411,11 +444,12 @@ class Updater:
             raise RuntimeError("Installing updates is only supported on Windows")
         relaunch = [a for a in sys.argv[1:] if a in ("--server", "--browser")]
         watchdog = None
-        if self.mode == "installer" and not self.task_failed and task_available():
+        task = task_available() if (self.mode == "installer" and not self.task_failed) else None
+        if task:
             # no Windows prompt: the elevated "AndySDR Update" task checks this file against GitHub and installs it
             with open(os.path.join(self.dir, "relaunch.txt"), "w", encoding="utf-8") as f:
                 f.write(relaunch[0] if relaunch else "")
-            cmd = ["schtasks", "/run", "/tn", TASK_NAME]
+            cmd = ["schtasks", "/run", "/tn", task]
             popen = dict(creationflags=0x08000000)
             mark = os.path.join(self.dir, TASK_MARK)
             try:
@@ -610,18 +644,35 @@ def _friendly(e):
 # itself for the latest release and its SHA-256, checks the downloaded installer against it, copies it into the
 # program folder (which normal programs cannot write to), checks it again there and only then runs it.
 
-TASK_NAME = "AndySDR Update"
+TASK_NAME = "AndySDR Updater"        # background ("whether logged on or not", no password): works over Remote Desktop
+OLD_TASK_NAME = "AndySDR Update"     # runs on the desktop: fails to start over Remote Desktop (0xC0000142, 14 Dec)
 
 
 def task_available():
+    """The name of the update task to use (the background one when the installer has made it), or None."""
     if os.name != "nt":
-        return False
+        return None
+    for name in (TASK_NAME, OLD_TASK_NAME):
+        try:
+            r = subprocess.run(["schtasks", "/query", "/tn", name], capture_output=True, timeout=15,
+                               creationflags=0x08000000)
+            if r.returncode == 0:
+                return name
+        except Exception:      # noqa: BLE001
+            pass
+    return None
+
+
+def _session_id():
+    """This process's Windows session: 0 = the background (no desktop), as the "AndySDR Updater" task runs."""
     try:
-        r = subprocess.run(["schtasks", "/query", "/tn", TASK_NAME], capture_output=True, timeout=15,
-                           creationflags=0x08000000)
-        return r.returncode == 0
+        import ctypes
+        sid = ctypes.c_ulong()
+        if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid)):
+            return int(sid.value)
     except Exception:      # noqa: BLE001
-        return False
+        pass
+    return None
 
 
 def _sha256(path):
@@ -692,7 +743,11 @@ def apply_update():
                 relaunch = f.read().strip()
         except OSError:
             pass
-        if relaunch in ("--server", "--browser"):
+        # the background task ("AndySDR Updater") runs in session 0 with no desktop: anything it starts would run unseen,
+        # so neither the installer nor the script starts AndySDR there - the watchdog on the desktop does
+        interactive = _session_id() != 0
+        log.info("update task: running %s", "on the desktop" if interactive else "in the background (no desktop)")
+        if interactive and relaunch in ("--server", "--browser"):
             args += ["/RELAUNCH=1", "/LAUNCHARGS=" + relaunch]
         # This helper is itself AndySDR.exe from the program folder, so the installer closes it as it replaces the
         # files.  Hand the job to a small command window that lives outside the program folder: it runs the installer,
@@ -701,7 +756,7 @@ def apply_update():
         logf = os.path.join(data_dir(), "logs", "update-task.log")
         script = os.path.join(upd, "run-update.cmd")
         with open(script, "w", encoding="mbcs" if os.name == "nt" else "utf-8", newline="") as f:
-            f.write(update_script(args, exe, logf, relaunch))
+            f.write(update_script(args, exe, logf, relaunch, interactive))
         log.info("update task: installing %s", args)
         # the steps go in a batch file: passed on a command line, Python's \" quoting is not understood by cmd.exe and the
         # restart got a broken path (3-4 Dec: AndySDR never came back by itself after an update)

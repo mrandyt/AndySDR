@@ -57,9 +57,15 @@ Filename: "{app}\AndySDR.exe"; Parameters: "{param:LAUNCHARGS|}"; Flags: nowait 
 ; updates from inside AndySDR run through this task, so Windows does not ask "allow changes?" every time.
 ; Only created when it is not there yet: re-creating it while it is running this very update would stop it half-way
 Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest"; Flags: runhidden; Check: UpdateTaskMissing
+; 14 Dec 2026: over Remote Desktop the task above can't start AndySDR.exe (0xC0000142 - it runs on the desktop). This one
+; runs in the background whether or not anyone is logged on (/ru + /np: no password stored, local rights only), so it
+; works over Remote Desktop too; AndySDR prefers it. It never starts AndySDR itself - the update watchdog on the
+; desktop does that once the install is done.
+Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Updater"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest /ru ""{username}"" /np"; Flags: runhidden; Check: UpdaterTaskMissing
 
 [UninstallRun]
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
+Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Updater"""; Flags: runhidden; RunOnceId: "task2"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR"""; Flags: runhidden; RunOnceId: "fw"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR (Tailscale)"""; Flags: runhidden; RunOnceId: "fwts"
 
@@ -69,6 +75,14 @@ var
   Code: Integer;
 begin
   Result := not (Exec(ExpandConstant('{sys}\schtasks.exe'), '/query /tn "AndySDR Update"', '', SW_HIDE,
+                      ewWaitUntilTerminated, Code) and (Code = 0));
+end;
+
+function UpdaterTaskMissing: Boolean;
+var
+  Code: Integer;
+begin
+  Result := not (Exec(ExpandConstant('{sys}\schtasks.exe'), '/query /tn "AndySDR Updater"', '', SW_HIDE,
                       ewWaitUntilTerminated, Code) and (Code = 0));
 end;
 
