@@ -1315,11 +1315,12 @@ function scopeFreq(e, c) {
 (function sideStrip() {
   const side = $("scopeSide"); if (!side) return;
   const sec = specC.parentElement; if (getComputedStyle(sec).position === "static") sec.style.position = "relative";
+  document.body.classList.add("has-side");
   const place = () => {                                   // span the spectrum and waterfall, whatever their sizes
     const top = specC.offsetTop, bot = wfC.offsetTop + wfC.offsetHeight;
     if (!wfC.offsetHeight) { side.style.display = "none"; return; }
     side.style.display = ""; side.style.top = (top + 4) + "px"; side.style.height = Math.max(120, bot - top - 8) + "px";
-    side.style.left = (wfC.offsetLeft + wfC.offsetWidth - 54) + "px";      // inside the waterfall's right edge
+    side.style.left = (wfC.offsetLeft + wfC.offsetWidth + 8) + "px";       // in the gutter beside the waterfall, not over it
   };
   window.addEventListener("resize", place);
   if (window.ResizeObserver) { const ro = new ResizeObserver(place); ro.observe(wfC); ro.observe(specC); }
