@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.46** – **Signal meter fixed:** the bar now shows how far the signal is above each receiver's own noise floor. Before, the discone and L-band dongles sat half full on plain noise, and Receiver 4 showed a full bar with no signal.
+**Latest: 2.1.47** – **Meteor pictures:** thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report still shows the real figure. **Updates wait for the radio:** no install while a pass (either receiver), job or recording runs, or a pass is due within 10 minutes - it installs by itself when free; if Windows' update task fails to start, AndySDR restarts itself and the next update asks Windows instead. **L-band panel** drives Receiver 4: channel buttons, Start/Stop, rate and the lit button follow the L-band dongle, never the HF-only RSP2; shorter status on the display. **ADS-B table** fits its panel. **Urgent ship messages** readable on light themes.
+
+**2.1.46** – **Signal meter fixed:** the bar now shows how far the signal is above each receiver's own noise floor. Before, the discone and L-band dongles sat half full on plain noise, and Receiver 4 showed a full bar with no signal.
 
 **2.1.45** – **RTL-SDR Blog V4L driver** now really bundled (the build had been skipping it). **Weather pictures:** fax charts lose the noise left at the bottom when the end tone is missed; Meteor passes that hardly decode at 72k are tried at 80k; poor passes keep their raw recording (newest 6). **Tuning goes to the right receiver:** L-band goes to Receiver 4, below 30 MHz to the RSP2. **Slimmer top bar**, **new Settings icons**, and the Zoom / Max / Min strip sits beside the waterfall.
 
