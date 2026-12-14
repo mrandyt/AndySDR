@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.44** – **Airband on the channel**: 8.33 kHz is now exactly 25 kHz ÷ 3, so search, ▲/▼, click and drag land on the real airband channels (they drifted up to 7 kHz off by 135 MHz). Airband speech is labelled AM. **Pressing the running decoder no longer restarts it.** **Stopping a discone search returns to its previous job** (for example Meteor showers), not always ADS-B. Help covers MON, the level sliders and the dongle finder. The build now includes the RTL-SDR Blog V4L driver.
+**Latest: 2.1.45** – **RTL-SDR Blog V4L driver** now really bundled (the build had been skipping it). **Weather pictures:** fax charts lose the noise left at the bottom when the end tone is missed; Meteor passes that hardly decode at 72k are tried at 80k; poor passes keep their raw recording (newest 6). **Tuning goes to the right receiver:** L-band goes to Receiver 4, below 30 MHz to the RSP2. **Slimmer top bar**, **new Settings icons**, and the Zoom / Max / Min strip sits beside the waterfall.
+
+**2.1.44** – **Airband on the channel**: 8.33 kHz is now exactly 25 kHz ÷ 3, so search, ▲/▼, click and drag land on the real airband channels (they drifted up to 7 kHz off by 135 MHz). Airband speech is labelled AM. **Pressing the running decoder no longer restarts it.** **Stopping a discone search returns to its previous job** (for example Meteor showers), not always ADS-B. Help covers MON, the level sliders and the dongle finder. The build now includes the RTL-SDR Blog V4L driver.
 
 **2.1.43** – **Mixed analogue / digital audio on the discone**: with the DMR decoder on, FM speech is heard when no digital signal is found (analogue repeaters were silent). When DMR or NXDN locks, you hear the decoded voice and the digital hiss is muted again.
 
