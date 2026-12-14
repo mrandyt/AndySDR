@@ -112,3 +112,80 @@ def folder_fill(out_dir):
     # keeping.  A picture under GOOD_FILL is mostly black bands and static.
     good = sum(1 for p, _ln in vals if p >= GOOD_FILL)
     return {"pct": pct, "lines": lines, "good": good, "n": len(vals)}
+
+
+# --------------------------------------------------------------------------- filling thin dropouts
+# Meteor LRPT sends its picture in strips 8 scan lines tall; a strip lost to a dip in the signal comes out as a band of
+# pure black. 14 Dec 2026, 03:19 pass: 360 of 1,640 lines black, 15 of the 20 gaps a single strip (8 lines) or two.
+# A gap that thin is filled by blending the line above into the line below - weather pictures change little over
+# 8-16 km. Wider gaps are left black: filling them would be inventing cloud.
+FILL_MAX_LINES = 16       # one or two missing strips
+_BLACK = 2                # a pixel at or under this in every colour is "no data"
+
+
+def fill_dropouts(path, max_gap=FILL_MAX_LINES):
+    """Fill thin black bands (up to max_gap lines, with picture above and below) in place.
+
+    Only no-data pixels are replaced, so a map outline drawn across a gap stays. Returns the number of lines filled
+    (0 if nothing was filled or the picture can't be read). (Pale grey corrupt strips are not touched yet: a block-wise
+    try on 14 Dec left dark dashes along the coastlines.)"""
+    if Image is None:
+        return 0
+    try:
+        with Image.open(path) as im:
+            mode = im.mode
+            if mode not in ("L", "RGB", "RGBA"):
+                return 0
+            a = np.asarray(im).copy()
+    except Exception:
+        return 0
+    a3 = a[:, :, None] if a.ndim == 2 else a
+    col = a3[:, :, :3] if a3.shape[2] >= 3 else a3
+    nodata = (col <= _BLACK).all(axis=2)
+    frac = nodata.mean(axis=1)
+    gap = frac >= 0.9                                         # a lost strip (a few map-outline pixels allowed)
+    good = frac < 0.5
+    h = a3.shape[0]
+    filled = 0
+    i = 0
+    while i < h:
+        if not gap[i]:
+            i += 1
+            continue
+        j = i
+        while j < h and gap[j]:
+            j += 1
+        n = j - i                                             # rows i .. j-1 are the gap
+        if n <= max_gap and i > 0 and j < h and good[i - 1] and good[j]:
+            above = a3[i - 1].astype(np.float32)
+            below = a3[j].astype(np.float32)
+            for k in range(n):
+                t = (k + 1) / (n + 1)
+                row = above * (1 - t) + below * t
+                m = nodata[i + k]
+                a3[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(a3.dtype)
+            filled += n
+        i = j
+    if not filled:
+        return 0
+    try:
+        out = a3[:, :, 0] if a.ndim == 2 else a3
+        Image.fromarray(np.ascontiguousarray(out), mode).save(path)
+    except Exception:
+        return 0
+    return filled
+
+
+def fill_folder(out_dir, max_gap=FILL_MAX_LINES):
+    """fill_dropouts on every picture of one pass (not the map projections, whose lines are warped).
+    Returns {"files": n, "lines": most lines filled in one picture}."""
+    import glob
+    n = most = 0
+    for f in glob.glob(os.path.join(out_dir, "**", "*.png"), recursive=True):
+        if "project" in os.path.basename(f).lower():
+            continue
+        k = fill_dropouts(f, max_gap)
+        if k:
+            n += 1
+            most = max(most, k)
+    return {"files": n, "lines": most}

@@ -1471,16 +1471,38 @@ class DecoderManager:
                 fill = imgcheck.folder_fill(out)                 # how filled-in the pictures are (the pass report shows it)
             except Exception:                                    # noqa: BLE001
                 swallowed(log, "decoders:1178")
+            # thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report
+            # keeps the figure from before, so it still says how the signal really was (14 Dec)
+            if kept and self.settings.get("lrpt_fill_gaps", True):
+                try:
+                    rep = imgcheck.fill_folder(out)
+                    if rep["files"]:
+                        after = imgcheck.folder_fill(out)
+                        if fill is not None:
+                            fill["repaired_lines"] = rep["lines"]
+                            if after:
+                                fill["repaired_pct"] = after["pct"]
+                        self.log(f"Filled {rep['lines']} lines of thin stripes in {rep['files']} picture(s)"
+                                 + (f" – {fill['pct']}% → {after['pct']}% filled in" if fill and after else ""))
+                        try:
+                            with open(os.path.join(out, "repaired.txt"), "w", encoding="utf-8") as fh:
+                                fh.write(f"Thin black stripes (up to {imgcheck.FILL_MAX_LINES} lines) were filled from "
+                                         f"the lines above and below: {rep['lines']} lines in {rep['files']} pictures.\n")
+                        except OSError:
+                            pass
+                except Exception:                                # noqa: BLE001
+                    swallowed(log, "decoders:fill")
             floor = 0
             try:
                 floor = int(self.settings.get("tidy_min_fill", 0) or 0)
             except (TypeError, ValueError):
                 pass
-            if kept and fill and floor > 0 and fill["pct"] < floor:
+            shown_pct = fill.get("repaired_pct", fill["pct"]) if fill else None     # what the pictures now look like
+            if kept and fill and floor > 0 and shown_pct < floor:
                 moved = self._set_aside(kept, out)               # too many gaps: keep them, but out of the gallery
                 if moved:
                     fill["poor"] = True
-                    self.log(f"Picture fill {fill['pct']}% is under your {floor}% limit – {moved} picture(s) set aside in the 'poor pictures' folder")
+                    self.log(f"Picture fill {shown_pct}% is under your {floor}% limit – {moved} picture(s) set aside in the 'poor pictures' folder")
                     kept = []
             for f, rel in kept:
                 shown += 1

@@ -76,7 +76,7 @@ jobs:
       - name: New-feature self-tests (informational)
         continue-on-error: true
         run: |
-          for t in test_update_watchdog test_rx3 test_rx3_bandwidth test_dsd_ports_gate test_hotspot_find test_rx3_gain_remember test_rx3_mixed_audio test_airband_grid test_rx3_job_back test_lrpt_80k test_wefax_noise_tail test_rtty test_aircraftinfo test_satpass test_satsched test_ft8 test_bandwidth test_imgcheck test_dspquality test_replay test_rate10m test_morse test_dsdcond test_tetra test_vdl2 test_tetrapol; do python tests/$t.py || echo "::warning::$t failed"; done
+          for t in test_update_watchdog test_lrpt_fill test_rx3 test_rx3_bandwidth test_dsd_ports_gate test_hotspot_find test_rx3_gain_remember test_rx3_mixed_audio test_airband_grid test_rx3_job_back test_lrpt_80k test_wefax_noise_tail test_rtty test_aircraftinfo test_satpass test_satsched test_ft8 test_bandwidth test_imgcheck test_dspquality test_replay test_rate10m test_morse test_dsdcond test_tetra test_vdl2 test_tetrapol; do python tests/$t.py || echo "::warning::$t failed"; done
 
       - name: Build AndySDR.exe
         run: |
