@@ -295,6 +295,28 @@ LRPT_GOOD_BYTES = 8_000_000          # ~2 min of frames: a pass worth keeping on
 LRPT_KEEP_RECORDINGS = 6             # newest raw 137 MHz recordings kept (each is 0.2-0.5 GB)
 
 
+def use_satdump_filled(out):
+    """SatDump writes "MSU-MR (Filled)" beside "MSU-MR" when asked to fill missing data. Keep only the filled pictures,
+    under the usual MSU-MR name (the gallery, north-up turning and checks all look there), and return the fill figure
+    of the unmended ones so the pass report still says how the signal was. None when there is no filled set."""
+    plain = os.path.join(out, "MSU-MR")
+    filled = os.path.join(out, "MSU-MR (Filled)")
+    if not os.path.isdir(filled) or not glob.glob(os.path.join(filled, "*.png")):
+        return None
+    before = None
+    try:
+        before = imgcheck.folder_fill(plain) if os.path.isdir(plain) else None
+    except Exception:                                    # noqa: BLE001
+        swallowed(log, "decoders:satdump_fill")
+    try:
+        shutil.rmtree(plain, ignore_errors=True)
+        os.replace(filled, plain)
+    except OSError:
+        swallowed(log, "decoders:satdump_fill_move")
+        return None
+    return before or {}
+
+
 def _prune_lrpt_recordings(folder, keep=LRPT_KEEP_RECORDINGS):
     """Only the newest few raw LRPT recordings stay, so keeping poor passes cannot fill the disk."""
     try:
@@ -1399,6 +1421,10 @@ class DecoderManager:
         pkey = self.pass_key
         args = [exe, "meteor_m2-x_lrpt", "baseband", path, out,
                 "--samplerate", "240000", "--baseband_format", "s16"]
+        if self.settings.get("lrpt_satdump_fill", True):
+            # SatDump's own "Fill Missing Data": tested 14 Dec on the 14:47 pass - it mends the black stripes, the pale
+            # grey corrupt strips and the blue/yellow single-colour stripes, which AndySDR's own filler could not
+            args.append("--fill_missing")
         self.log("Running SatDump – pictures will appear in the Images tab when done")
         flip = bool(getattr(self, "pass_northbound", False)) and bool(self.settings.get("auto_north", True))
 
@@ -1455,6 +1481,9 @@ class DecoderManager:
                     self.log("SatDump: " + ln[-160:])
             except Exception:                                # noqa: BLE001
                 swallowed(log, "decoders:1162")
+            fill_before = use_satdump_filled(out)        # the honest fill figure (before mending), or None
+            if fill_before is not None:
+                self.log("SatDump mended the missing lines (Fill Missing Data)")
             pngs = glob.glob(os.path.join(out, "**", "*.png"), recursive=True)
             self.log(f"SatDump finished – {len(pngs)} images")
             shown = 0
@@ -1469,6 +1498,9 @@ class DecoderManager:
             fill = None
             try:
                 fill = imgcheck.folder_fill(out)                 # how filled-in the pictures are (the pass report shows it)
+                if fill_before and fill_before.get("pct") is not None:
+                    # the report keeps how the signal really was; the pictures you see are the mended ones
+                    fill = dict(fill_before, repaired_pct=(fill or {}).get("pct", fill_before["pct"]))
             except Exception:                                    # noqa: BLE001
                 swallowed(log, "decoders:1178")
             # thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report
