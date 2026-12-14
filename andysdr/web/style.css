@@ -1821,8 +1821,10 @@ body.phone .snd-mapbox{height:300px}
 .stdcpos > summary::-webkit-details-marker { display: none; }
 .stdcpos[open] > summary { display: block; }
 .stdcbadge.urgent { background: #d6283a; color: #fff; border-color: #ff5a68; }
-.stdcmsg.stdcurgent { border-left: 4px solid #e0283a; background: rgba(224,40,58,.14); padding-left: 8px; }
-.stdcmsg.stdcurgent pre { color: #ffb3ba; }
+/* urgent/distress: red bar + faint tint, text in the theme's own colour so it reads on light and dark themes
+   (14 Dec: pale pink #ffb3ba on a pink tint was unreadable on the light themes) */
+.stdcmsg.stdcurgent { border-left: 4px solid #e0283a; background: rgba(224,40,58,.07); padding-left: 8px; }
+.stdcmsg.stdcurgent pre { color: var(--text); font-weight: 500; }
 .stdcbadge.other  { background: rgba(150,150,150,.16); color: var(--muted); border-color: var(--line); }
 .stdcf.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .metchart { display: flex; align-items: flex-end; gap: 2px; height: 70px; margin: 4px 0; border-bottom: 1px solid var(--line); }
