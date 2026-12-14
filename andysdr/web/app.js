@@ -4069,7 +4069,9 @@ function renderUpdateModal() {
     case "ready":
       $("updTitle").textContent = "Ready to install";
       $("updMsg").textContent = `AndySDR ${u.latest} has been downloaded and checked. AndySDR will close, update itself and restart` +
-        (remote ? " on the radio PC (this screen reconnects in a few seconds)" : "") + ". Install now?";
+        (remote ? " on the radio PC (this screen reconnects in a few seconds)" : "") + ". Install now?" +
+        // the update task failed to start last time (watchdog): this install goes through the Windows permission prompt
+        (u.task_failed ? " Last time Windows' update task did not start, so this time Windows asks for permission on the radio PC – click Yes there." : "");
       go.textContent = "Install & restart"; go.onclick = () => { go.disabled = true; send({ cmd: "update_install" }); setTimeout(() => { go.disabled = false; }, 8000); };
       $("updLater").textContent = "Not now"; break;
     case "installing":

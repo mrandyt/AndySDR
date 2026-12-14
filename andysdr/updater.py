@@ -59,6 +59,9 @@ def is_newer(latest, current):
 
 
 UPDATE_LOCK = "updating.lock"     # in the logs folder while an update installs
+TASK_MARK = "task_started.txt"    # in the updates folder: the update task writes it the moment it starts
+TASK_FAILED = "task_failed.txt"   # in the updates folder: the watchdog saw the task never start
+WATCHDOG_WAIT_S = 45              # how long the watchdog waits for the task to show signs of life
 UPDATE_LOCK_MAX_AGE = 15 * 60     # older than this = a crashed update: ignore it
 
 
@@ -68,6 +71,33 @@ def update_in_progress(log_dir):
         return time.time() - os.path.getmtime(os.path.join(log_dir, UPDATE_LOCK)) < UPDATE_LOCK_MAX_AGE
     except OSError:
         return False
+
+
+def task_watchdog_script(exe, logf, mark, lock, flag, relaunch=""):
+    """A hidden batch file started next to the update task. 14 Dec 2026: the task ran but AndySDR.exe died as it started
+    under it (0xC0000142, a DLL failed to initialise), nothing was installed and AndySDR stayed closed - twice. If the
+    task has not started within WATCHDOG_WAIT_S, this starts AndySDR again (the old version) and leaves a note so the
+    next install asks Windows for permission instead of using the task."""
+    q = lambda x: '"' + x + '"'
+    tries = max(1, WATCHDOG_WAIT_S // 5)
+    return "\r\n".join([
+        "@echo off",
+        "set n=0",
+        ":wait",
+        "ping -n 6 127.0.0.1 > nul",
+        f"if exist {q(mark)} goto done",
+        f"if exist {q(lock)} goto done",
+        "set /a n+=1",
+        f"if %n% lss {tries} goto wait",
+        f"echo %date% %time% WARNING update task did not start - AndySDR started again without updating >> {q(logf)}",
+        f"echo %date% %time% > {q(flag)}",
+        'tasklist /FI "IMAGENAME eq AndySDR.exe" /NH > "%TEMP%\\andysdr_wd.txt" 2>nul',
+        f'findstr /I /C:"AndySDR.exe" "%TEMP%\\andysdr_wd.txt" > nul || start "" {q(exe)} {relaunch}'.rstrip(),
+        'del /f /q "%TEMP%\\andysdr_wd.txt" > nul 2>&1',
+        ":done",
+        'del "%~f0"',
+        "exit",
+    ]) + "\r\n"
 
 
 def update_script(args, exe, logf, relaunch=""):
@@ -145,6 +175,16 @@ class Updater:
         self.file_version = ""     # version that file belongs to
         self.manual = False        # the last check was asked for by the user
         self._last_prog = 0.0
+        # the update task failed to start last time (watchdog note): this install asks Windows for permission instead
+        self.task_failed = False
+        try:
+            fp = os.path.join(self.dir, TASK_FAILED)
+            if os.path.exists(fp):
+                os.remove(fp)
+                self.task_failed = True
+                log.warning("the update task did not start last time - the next update will ask Windows for permission")
+        except OSError:
+            pass
 
     # ------------------------------------------------------------------ status
     def status(self):
@@ -157,6 +197,7 @@ class Updater:
             "skipped": bool(r) and self.s.get("update_skip", "") == r.get("version"),
             "checked": self.s.get("update_last_check", 0),
             "can_install": self.mode in ("installer", "portable") and bool(r.get("asset_url")),
+            "task_failed": self.task_failed,
         }
 
     def _set(self, state, **kw):
@@ -369,12 +410,24 @@ class Updater:
         if os.name != "nt":
             raise RuntimeError("Installing updates is only supported on Windows")
         relaunch = [a for a in sys.argv[1:] if a in ("--server", "--browser")]
-        if self.mode == "installer" and task_available():
+        watchdog = None
+        if self.mode == "installer" and not self.task_failed and task_available():
             # no Windows prompt: the elevated "AndySDR Update" task checks this file against GitHub and installs it
             with open(os.path.join(self.dir, "relaunch.txt"), "w", encoding="utf-8") as f:
                 f.write(relaunch[0] if relaunch else "")
             cmd = ["schtasks", "/run", "/tn", TASK_NAME]
             popen = dict(creationflags=0x08000000)
+            mark = os.path.join(self.dir, TASK_MARK)
+            try:
+                os.remove(mark)
+            except OSError:
+                pass
+            logs = os.path.join(data_dir(), "logs")
+            watchdog = os.path.join(self.dir, "update_watchdog.cmd")
+            with open(watchdog, "w", encoding="mbcs" if os.name == "nt" else "utf-8", newline="") as f:
+                f.write(task_watchdog_script(os.path.join(app_dir(), "AndySDR.exe"), os.path.join(logs, "update-task.log"),
+                                             mark, os.path.join(logs, UPDATE_LOCK), os.path.join(self.dir, TASK_FAILED),
+                                             relaunch[0] if relaunch else ""))
         elif self.mode == "installer":
             cmd = [self.file, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
                    "/RELAUNCH=1"]
@@ -393,6 +446,12 @@ class Updater:
             self.shutdown()                 # release the radio cleanly BEFORE the installer can close us mid-stream
         except Exception:
             log.exception("shutdown before update")
+        if watchdog:
+            try:
+                subprocess.Popen(["cmd.exe", "/c", watchdog], close_fds=True, cwd=self.dir,
+                                 creationflags=0x08000000 | 0x00000200)          # hidden, own group: outlives us
+            except Exception:                            # noqa: BLE001
+                log.exception("update watchdog")
         subprocess.Popen(cmd, close_fds=True, cwd=self.dir, **popen)
         threading.Thread(target=self._quit_soon, name="update-quit", daemon=True).start()
 
@@ -577,6 +636,11 @@ def apply_update():
     """Run as the elevated scheduled task.  Returns a process exit code."""
     logging.basicConfig(filename=os.path.join(data_dir(), "logs", "update-task.log"), level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
+    try:                                                 # tell the watchdog the task did start
+        with open(os.path.join(data_dir(), "updates", TASK_MARK), "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
+    except OSError:
+        pass
     try:
         req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
                                      headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
