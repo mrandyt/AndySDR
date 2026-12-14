@@ -68,7 +68,7 @@ class FakeRunner:
 
 
 class Decoders:
-    images_dir = "/tmp"
+    images_dir = __import__("tempfile").mkdtemp()
 
     def __init__(self):
         self.got = []

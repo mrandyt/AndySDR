@@ -56,8 +56,31 @@ def test_retune_resets():
     assert r.auto["gen"] == g + 1 and r.decoders.active is None and r.signal is None
 
 
+def test_button_during_auto_start_wins():
+    """14 Dec, 453.200: NXDN pressed while Auto ID was starting its own decoder - Auto's start landed on top and
+    claimed it. Auto's start now re-checks under the lock: a decoder you started is never replaced or claimed."""
+    import threading, time
+    r = make()
+    r.auto["owned"] = True                       # Auto's decoder was running (DSD auto)
+    r.decoders.active, r.decoders.sub = "dsd", "auto"
+    slow_start = r.decoders.start
+    def start(d, sub):                           # Auto's start takes a moment: the button arrives meanwhile
+        time.sleep(0.2)
+        return slow_start(d, sub)
+    r.decoders.start = start
+    t = threading.Thread(target=lambda: r.decoder_start("pager", "auto", auto=True))
+    t.start(); time.sleep(0.05)
+    r.decoder_start("dsd", "nxdn96")             # your button, while Auto's start is under way
+    t.join()
+    assert (r.decoders.active, r.decoders.sub) == ("dsd", "nxdn96") and not r.auto["owned"]
+    # ...and a later Auto decision leaves it alone
+    assert r.decoder_start("dsd", "auto", auto=True) is False
+    assert r.decoders.sub == "nxdn96"
+
+
 if __name__ == "__main__":
-    test_auto_starts_and_respects_user(); test_unstable_only_labels(); test_retune_resets(); print("ok")
+    test_auto_starts_and_respects_user(); test_unstable_only_labels(); test_retune_resets()
+    test_button_during_auto_start_wins(); print("ok")
 
 
 def test_mode_follows_band():

@@ -217,6 +217,12 @@ class LbandRx:
         if not exe:
             self.error = "satdump.exe not found - see Help > Decoders"
             return
+        # earlier sessions' working folders: only the RSP2's AERO start used to clear them, so since L-band moved to
+        # Receiver 4 they piled up in Images (50 by 14 Dec, most empty). The messages are in the daily CSV already.
+        try:
+            aero_mod.purge_old(dm.images_dir)
+        except Exception:                                # noqa: BLE001
+            log.debug("aero purge", exc_info=True)
         out = os.path.join(dm.images_dir, "aero_rx4_" + time.strftime("%Y%m%d_%H%M%S"))
         self.runner = aero_mod.AeroRunner(exe, out, self.cfg()["mode"], on_message=dm._acars_msg, on_status=self._status,
                                           on_log=self._log, popen=_popen, on_stdc=self._stdc)

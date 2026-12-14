@@ -118,9 +118,12 @@ def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN):
     return hits, floor
 
 class Rx3:
+    _dec_lock = threading.RLock()              # (also set per receiver in __init__; this covers test doubles)
+
     def __init__(self, radio):
         self.radio = radio
         self.s = radio.s
+        self._dec_lock = threading.RLock()     # your decoder button and Auto ID take turns (see decoder_start)
         self.dev = None
         self.thread = None
         self.run = False
@@ -245,6 +248,24 @@ class Rx3:
         return d.active if d is not None else None
 
     def decoder_start(self, dec_id, sub="auto", auto=False):
+        """Start a decoder on the discone. Returns False when Auto ID's start is skipped because you chose one.
+
+        14 Dec 2026, 453.200 MHz: NXDN chosen by hand was replaced by Auto ID's DSD "auto" within a second. Auto ID
+        decides on the radio thread, the button arrives on the server thread: Auto checked "is a decoder of yours
+        running?" (no), the button started NXDN, then Auto's start replaced it and marked it as Auto's own. Now both
+        go through one lock, and Auto checks again inside it."""
+        with self._dec_lock:
+            if auto:
+                a = getattr(self, "auto", None)
+                d = getattr(self, "decoders", None)
+                if a is not None and d is not None and d.active and not a.get("owned"):
+                    return False                         # you picked this decoder: Auto leaves it alone
+            self._decoder_start(dec_id, sub, auto)
+            if auto and getattr(self, "auto", None) is not None:
+                self.auto["owned"], self.auto["t_started"] = True, time.time()
+            return True
+
+    def _decoder_start(self, dec_id, sub="auto", auto=False):
         if dec_id not in DISCONE_DECODERS:
             raise ValueError(f"{dec_id} cannot run on the discone receiver")
         main = getattr(self.radio, "decoders", None)
@@ -1275,7 +1296,8 @@ class Rx3:
             self._auto_hold = time.time()
             self._hold_act = time.time()
             self.scan_parked = False
-            self.decoder_start(dec, sig.get("sub") or "auto", auto=True)
+            if self.decoder_start(dec, sig.get("sub") or "auto", auto=True) is False:
+                return False
             a = getattr(self, "auto", None)
             if a is not None:
                 a["owned"], a["t_started"] = True, time.time()
@@ -1361,7 +1383,8 @@ class Rx3:
                 if active == "dsd" and self._dsd_known_here():
                     return
             try:
-                self.decoder_start(dec, sub, auto=True)
+                if self.decoder_start(dec, sub, auto=True) is False:
+                    return
             except Exception as e:                       # noqa: BLE001
                 a["failed"].add(dec)
                 self._log(f"Receiver 3: Auto found {r.get('label')} but could not start its decoder ({e})")

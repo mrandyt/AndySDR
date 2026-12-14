@@ -276,6 +276,9 @@ class AircraftInfo:
                 e["maker"] = e["maker"] or str(x.get("manufacturer") or "")
                 e["owner_country"] = str(x.get("registered_owner_country_name") or "")
                 e["operator_code"] = str(x.get("registered_owner_operator_flag_code") or "")
+        except urllib.error.HTTPError as ex:                           # 404 = this registry doesn't know it: normal
+            if ex.code != 404:
+                swallowed(log, "aircraftinfo:279")
         except Exception:                                              # noqa: BLE001
             swallowed(log, "aircraftinfo:279")
         with self.lock:
@@ -327,7 +330,10 @@ class AircraftInfo:
                 rec["origin"], rec["dest"] = o, de
                 if not route and o["icao"] and de["icao"]:
                     rec["route"] = route = o["icao"] + "-" + de["icao"]
-        except Exception:                                                  # noqa: BLE001 - not found / offline
+        except urllib.error.HTTPError as ex:                               # 404 = route not known: normal, no traceback
+            if ex.code != 404:
+                swallowed(log, "aircraftinfo:330")
+        except Exception:                                                  # noqa: BLE001 - offline
             swallowed(log, "aircraftinfo:330")
         with self.lock:
             self.cache["r:" + callsign] = rec
