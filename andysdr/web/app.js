@@ -124,6 +124,20 @@ function send(o) {
       toast("Above 30 MHz – using the discone (the RSP2 is HF only)", "info");
     }
   }
+  // each band to the receiver with the antenna for it (14 Dec: the discone tuned to 1537.1 MHz showed only noise and it
+  // looked as if L-band was lost - "I thought it would switch over automatically")
+  if (o && !o.main && o.cmd === "tune" && id !== "lband" && id !== "stdc" && +o.freq > 0) {
+    const hasL = (window.RXS || []).some((r) => r.id === "stdc");
+    if (hasL && o.freq >= 1525e6 && o.freq <= 1660e6) {
+      setRxView("stdc");
+      toast("L-band – showing Receiver 4 (the L-band patch); the discone cannot hear Inmarsat", "info");
+      return;                                                // Receiver 4 stays on its STD-C channel
+    }
+    if (o.freq < 30e6) {
+      setRxView("lband"); id = "lband";
+      toast("Below 30 MHz – using the RSP2 and its HF loop", "info");
+    }
+  }
   if (freqLocked && o && (o.cmd === "tune" || o.cmd === "step")) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
   if (o && !o.main) {                                        // each decoder starts on the receiver whose antenna suits it
     if (o.cmd === "adsb_start") o = { cmd: "decoder", id: "adsb" };
