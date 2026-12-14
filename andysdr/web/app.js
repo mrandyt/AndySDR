@@ -599,18 +599,20 @@ function renderLCD() {
       return `<span class="${cls}">${b}</span>`;
     }).join("");
   }
-  // S-meter: 24 bars from -110 to -20 dBFS – shows the receiver chosen in the RX dropdown
+  // S-meter: 24 bars, 0-50 dB above the receiver's own noise floor – shows the receiver chosen in the RX dropdown
   const mv = (window.RXID || "lband") !== "lband" ? rxView() : null;
   const mLvl = mv ? (mv.level ?? -120) : S.level, mSq = mv ? (mv.squelch ?? -120) : S.squelch;
-  const bars = 24, lo = -110, hi = -20;
-  const lit = Math.round(Math.max(0, Math.min(1, (mLvl - lo) / (hi - lo))) * bars);
-  const sqi = mSq <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (mSq - lo) / (hi - lo))) * bars);
+  const bars = 24, flo = meterFloor(window.RXID || "lband", mLvl ?? -120);
+  const lit = Math.round(Math.max(0, Math.min(1, ((mLvl ?? -120) - flo) / METER_SPAN_DB)) * bars);
+  const sqi = mSq <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (mSq - flo) / METER_SPAN_DB)) * bars);
   $("smeter").innerHTML = Array.from({ length: bars }, (_, i) =>
     `<i class="${i < lit ? "on" : ""} ${i === sqi ? "sq" : ""}"></i>`).join("");
   $("lcdDb").textContent = (mLvl ?? -120).toFixed(0).padStart(4, " ");
-  // OLED meters (Modern styles): wedge signal meter green to red, neon green squelch bar
-  const pct = (v) => Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100;
+  // OLED meters (Modern styles): wedge signal meter green to red, neon green squelch bar.
+  // Measured from THIS receiver's own noise floor: a fixed -110..-20 dB scale suits the RSP2 (noise near -100) but the
+  // discone's and L-band dongles read their noise near -58 dB, so the bar sat over half full on nothing (14 Dec).
   const lvl = mLvl ?? -120, sqv = mSq ?? -120;
+  const pct = (v) => Math.max(0, Math.min(1, (v - flo) / METER_SPAN_DB)) * 100;
   const sg = pct(lvl), sq = sqv <= -119 ? 0 : pct(sqv);
   // wedge meter: slim and green on the left, widening through blue and violet into red; the colours stay put along the track
   const sig = $("ropeSig"), fill = sig.firstElementChild, f = sg / 100, topY = ROPE_Y0 * (1 - f);
@@ -622,6 +624,20 @@ function renderLCD() {
   $("ropeTick").style.left = sq.toFixed(1) + "%"; $("ropeTick").style.display = sq > 0 ? "block" : "none";
   $("ropeDb").textContent = lvl.toFixed(0);
   $("ropeSqDb").textContent = sqv <= -119 ? "OPEN" : sqv.toFixed(0);
+}
+
+const METER_SPAN_DB = 50;                     // a full bar = 50 dB above the receiver's noise floor
+const _mFloor = {};
+function meterFloor(id, lvl) {                // each receiver's noise floor: snaps down, rises very slowly (a held carrier is not noise)
+  if (!Number.isFinite(lvl) || lvl <= -119) return -120;
+  // Receiver 4 hears the STD-C carrier all the time: its decoder measures the signal over the noise, so use that
+  const r4 = window.RX4S;
+  if (id === "stdc" && r4 && Number.isFinite(+r4.snr) && +r4.snr > 0) return lvl - +r4.snr;
+  const now = Date.now(), m = _mFloor[id];
+  if (!m || lvl < m.f) { _mFloor[id] = { f: lvl, t: now }; return lvl; }
+  const dt = Math.min(5, (now - m.t) / 1000);
+  m.f += (lvl - m.f) * Math.min(1, dt / 900); m.t = now;        // ~15 minutes
+  return m.f;
 }
 
 function renderState() {
