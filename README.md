@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.47** – **Meteor pictures:** thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report still shows the real figure. **Updates wait for the radio:** no install while a pass (either receiver), job or recording runs, or a pass is due within 10 minutes - it installs by itself when free; if Windows' update task fails to start, AndySDR restarts itself and the next update asks Windows instead. **L-band panel** drives Receiver 4: channel buttons, Start/Stop, rate and the lit button follow the L-band dongle, never the HF-only RSP2; shorter status on the display. **ADS-B table** fits its panel. **Urgent ship messages** readable on light themes.
+**Latest: 2.1.48** – **L-band signal meter** shows the decoder's signal over the noise (the same figure as the L-band panel) with a full bar at 20 dB; it showed the raw level (-58) and a short bar on a 50 dB scale, so a good lock looked weak.
+
+**2.1.47** – **Meteor pictures:** thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report still shows the real figure. **Updates wait for the radio:** no install while a pass (either receiver), job or recording runs, or a pass is due within 10 minutes - it installs by itself when free; if Windows' update task fails to start, AndySDR restarts itself and the next update asks Windows instead. **L-band panel** drives Receiver 4: channel buttons, Start/Stop, rate and the lit button follow the L-band dongle, never the HF-only RSP2; shorter status on the display. **ADS-B table** fits its panel. **Urgent ship messages** readable on light themes.
 
 **2.1.46** – **Signal meter fixed:** the bar now shows how far the signal is above each receiver's own noise floor. Before, the discone and L-band dongles sat half full on plain noise, and Receiver 4 showed a full bar with no signal.
 
