@@ -120,7 +120,7 @@ class SatReceiver(Receiver):
                 # between passes: the Meteor frequency it waits on, not 0.00000
                 "freq": _num(live.get("freq")) or (137900000 if not busy else None), "gain": _num(s.get("gain")),
                 "gain_min": _num(s.get("gain_min")), "gain_max": _num(s.get("gain_max")),
-                "level": _num(s.get("snr")), "error": s.get("error") or ""}
+                "level": None, "error": s.get("error") or ""}           # it measures SNR, not a level: an SNR read as dB filled the meter
 
     def set_gain(self, g):
         self.radio.satrx.set_gain(float(g))
@@ -190,7 +190,9 @@ class StdcReceiver(Receiver):
         s = self.radio.rx4.status()
         return {"device": s.get("device") or "", "running": bool(s.get("running")), "doing": s.get("doing") or "",
                 "freq": _num(s.get("freq")), "mode": "DIG25", "gain": _num(s.get("gain")), "gain_min": 0.0,
-                "gain_max": 50.0, "level": _num(s.get("snr") if s.get("snr") is not None else s.get("off_snr")),
+                # the channel level in dB like the other receivers - it sent the SNR, so 0 dB SNR showed as a full signal
+                # bar at 0 dB with the gain at 0 and nothing heard (14 Dec)
+                "gain_max": 50.0, "level": _num(s.get("level")), "snr": _num(s.get("snr")),
                 "locked": s.get("locked"), "error": s.get("error") or "", "decoder": "aero" if s.get("running") else ""}
 
     def tune(self, freq, mode=None):
