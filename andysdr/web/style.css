@@ -1356,7 +1356,9 @@ body:not(.phone) #tab-set.active { display: flex; flex-direction: column; gap: 0
 .set-nav-btn { display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; background: none; color: var(--text); cursor: pointer; font: inherit; }
 .set-nav-btn:hover { background: var(--panel2); }
 .set-nav-btn.on { background: var(--panel); border-color: var(--accent); }
-.set-nav-btn .sn-i { font-size: 20px; width: 28px; text-align: center; flex: none; }
+.set-nav-btn .sn-i { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 20px; }
+.set-nav-btn.on .sn-i { color: var(--accent-ink, #fff); background: var(--accent); }
 .set-nav-btn .sn-t b { display: block; font-size: 14px; }
 .set-nav-btn .sn-t small { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.3; }
 .searching .set-nav-btn.on { background: none; border-color: transparent; }
@@ -2140,3 +2142,11 @@ body:not(.phone)[data-theme] .tchip.rxchip { padding-right: 14px; padding-left: 
 .fkeys .key-mon, [data-theme] .radio-right .fkeys .key-mon { grid-column: -2 / -1; }       /* … which is MON's, whatever the column count */
 .fkeys .key-mon { font-weight: 800; }
 .fkeys .key-mon.on { background: #2e9d55; color: #fff; }
+
+/* slimmer top bar (14 Dec: it took too much screen) */
+.topbar, [data-theme] .topbar { padding: 5px 16px; gap: 14px; min-height: 0; }
+.topbar .brand-logo { height: 24px; }
+.topbar .brand-name, [data-theme] .topbar .brand-name { font-size: 18px; }
+.topbar .pill, [data-theme] .topbar .pill { padding: 2px 9px; font-size: 10.5px; }
+.topbar-mid { font-size: 12.5px; }
+.topbar .set-btn, .topbar .help-btn, [data-theme] .topbar .help-btn { padding: 5px 14px; font-size: 12.5px; }

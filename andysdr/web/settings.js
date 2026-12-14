@@ -1,3 +1,18 @@
+// One set of line icons for the Settings sections, drawn in the theme colour (14 Dec: the mixed emoji looked untidy).
+const _si = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const SET_ICONS = {
+  receivers: _si('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8 17 3"/><circle cx="8" cy="14" r="2.5"/><path d="M14 12h4M14 15h4M14 18h2"/>'),
+  audio: _si('<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  scanner: _si('<circle cx="11" cy="11" r="7"/><path d="M11 11 15.5 6.5"/><path d="M11 7a4 4 0 0 1 4 4"/><path d="m20 20-3.5-3.5"/>'),
+  decoders: _si('<path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/>'),
+  display: _si('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 3 2 4-5 2 2"/>'),
+  scheduler: _si('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 13v3l2 1.5"/>'),
+  location: _si('<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  remote: _si('<rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6M9 14v4"/><rect x="17" y="8" width="5" height="11" rx="1.2"/><path d="M19.5 17h0"/>'),
+  alerts: _si('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  sharing: _si('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>'),
+  system: _si('<path d="M3 12h4l2-5 4 10 2-5h6"/><rect x="2" y="3" width="20" height="18" rx="3"/>'),
+};
 /* The SETTINGS page: every setting in one place, grouped under labelled headings, with a search box.
    The controls themselves live in index.html (inside #tab-set) and keep the ids the rest of the program uses -
    this file only builds the group list, the search and the open / close behaviour. */
@@ -13,7 +28,7 @@
 
   /* ---- the group list on the left ---- */
   nav.innerHTML = cats.map((c) =>
-    `<button type="button" class="set-nav-btn" data-cat="${c.dataset.cat}"><span class="sn-i">${c.dataset.icon}</span><span class="sn-t"><b>${c.dataset.title}</b><small>${c.dataset.sub}</small></span></button>`).join("");
+    `<button type="button" class="set-nav-btn" data-cat="${c.dataset.cat}"><span class="sn-i">${SET_ICONS[c.dataset.cat] || c.dataset.icon}</span><span class="sn-t"><b>${c.dataset.title}</b><small>${c.dataset.sub}</small></span></button>`).join("");
 
   function showCat(id, keepSearch) {
     current = cats.some((c) => c.dataset.cat === id) ? id : cats[0].dataset.cat;
