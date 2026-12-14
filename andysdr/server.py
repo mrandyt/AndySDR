@@ -263,6 +263,42 @@ class Server:
         self._last_check = None
 
     # ---------------------------------------------------------------- radio -> clients
+    def _install_blocker(self):
+        """Why installing now would spoil something (see Scheduler.install_blocker), or None."""
+        r = self.radio
+        job = getattr(r, "job", None)
+        if job:
+            return f"\"{job.get('name') or 'a scheduled job'}\" is running"
+        rx3 = getattr(r, "rx3", None)
+        if rx3 is not None and getattr(rx3, "rec", None):
+            return "Receiver 3 is recording"
+        sch = getattr(r, "scheduler", None)
+        try:
+            return sch.install_blocker() if sch is not None else None
+        except Exception:                            # noqa: BLE001
+            log.debug("install blocker", exc_info=True)
+            return None
+
+    def _install_when_free(self):
+        """One waiting thread: installs the downloaded update once nothing is recording or due (gives up after 6 h)."""
+        if getattr(self, "_install_wait", None) and self._install_wait.is_alive():
+            return
+        def run():
+            end = time.time() + 6 * 3600
+            while time.time() < end:
+                time.sleep(20)
+                if self.updater.state != "ready":
+                    return
+                if not self._install_blocker():
+                    log.info("radio free - installing the waiting update")
+                    try:
+                        self.updater.install()
+                    except Exception:                # noqa: BLE001
+                        log.exception("waiting update install")
+                    return
+        self._install_wait = threading.Thread(target=run, name="update-wait", daemon=True)
+        self._install_wait.start()
+
     def _from_radio(self, kind, payload):
         try:
             self.alerts.feed(kind, payload)       # the few events worth a notification on the tablet app
@@ -1420,11 +1456,13 @@ class Server:
             elif cmd == "update_download":
                 self.updater.download()
             elif cmd == "update_install":
-                job = getattr(r, "job", None)
-                if job and not m.get("force"):
-                    # closing AndySDR mid-pass loses the pass (3 Dec 13:45, a 62° Meteor pass): wait for it to finish
-                    r._emit("event", {"level": "warn", "text": "Update not installed: \"%s\" is running. Install it when the "
-                                      "radio is idle." % (job.get("name") or "a scheduled job")})
+                why = None if m.get("force") else self._install_blocker()
+                if why:
+                    # closing AndySDR mid-pass loses the pass (3 Dec 13:45; 14 Dec 03:26 the dipole's 63 deg Meteor pass,
+                    # which the old check - main radio only - missed): wait, then install by itself
+                    r._emit("event", {"level": "info", "text": f"Update waiting: {why}. It installs by itself as soon as "
+                                      "the radio is free."})
+                    self._install_when_free()
                 else:
                     self.updater.install()
             elif cmd == "update_skip":

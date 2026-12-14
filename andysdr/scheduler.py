@@ -169,6 +169,33 @@ class Scheduler:
             o.pop("_t")
         return out[:limit]
 
+    def install_blocker(self, soon_s=600, now=None):
+        """Why an update must not install now (a job or pass recording, or one starting within soon_s), or None.
+        14 Dec 2026: an install closed AndySDR at 03:26 and cut the last 3 minutes off a 63 deg Meteor pass."""
+        now = now or dt.datetime.now()
+        for r in (self.running, self.running2):
+            if r:
+                return f"\"{r['name']}\" is recording until {r['until'].strftime('%H:%M')}"
+        try:
+            for o in self.next_runs(now=now, limit=3):
+                at = dt.datetime.strptime(o["at"] + f" {now.year}", "%a %d %b %H:%M %Y")
+                if 0 <= (at - now).total_seconds() <= soon_s:
+                    return f"\"{o['name']}\" starts at {at.strftime('%H:%M')}"
+        except Exception:                            # noqa: BLE001
+            log.debug("install_blocker jobs", exc_info=True)
+        try:
+            t = now.timestamp()
+            for p in self.sats.upcoming(t):
+                if p.get("geo"):
+                    continue                         # a geostationary satellite is always "up"
+                if p["los"] > t and p["aos"] - t <= soon_s:
+                    return f"the {p['name']} pass is due at {dt.datetime.fromtimestamp(p['aos']).strftime('%H:%M')}"
+                if p["aos"] - t > soon_s:
+                    break
+        except Exception:                            # noqa: BLE001
+            log.debug("install_blocker passes", exc_info=True)
+        return None
+
     def _spans(self, job, start, end):
         """Every (start, end) datetime pair of `job` that overlaps the window start..end."""
         hh, mm = map(int, job["start"].split(":"))
