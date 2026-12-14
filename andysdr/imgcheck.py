@@ -189,3 +189,53 @@ def fill_folder(out_dir, max_gap=FILL_MAX_LINES):
             n += 1
             most = max(most, k)
     return {"files": n, "lines": most}
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# A folder of the mended pictures, easy to find outside AndySDR (14 Dec 2026: "all images that have been fixed go to it")
+FIXED_DIR_NAME = "AndySDR Meteor fixed"
+FIXED_KEEP = ("_corrected",)          # the straightened colour composites, with and without the coastline map
+FIXED_QUALITY = 92
+
+
+def fixed_dir_default():
+    return os.path.join(os.path.expanduser("~"), "Pictures", FIXED_DIR_NAME)
+
+
+def fixed_name(out_dir, satellite=""):
+    """'2026-12-14 14-47 Meteor-M N2-4' from a pass folder like lrpt_20261214_144747_240k_rx2 + dataset satellite."""
+    import re
+    base = os.path.basename(os.path.normpath(out_dir))
+    m = re.search(r"(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})", base)
+    when = f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}-{m.group(5)}" if m else base
+    sat = str(satellite or "")
+    m2 = re.match(r"METEOR-M(\d)-(\d)", sat.upper())
+    if m2:
+        sat = f"Meteor-M N{m2.group(1)}-{m2.group(2)}"
+    return (when + " " + sat).strip() if sat and "unknown" not in sat.lower() else when + " Meteor"
+
+
+def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
+    """Copy one pass's mended colour pictures (straightened, with and without map) into dest_root/<date time satellite>/
+    as JPEG. The originals stay where they are. Returns the folder written, or None if nothing was copied."""
+    import glob
+    if Image is None or not dest_root:
+        return None
+    pics = [f for f in glob.glob(os.path.join(out_dir, "**", "*.png"), recursive=True)
+            if "_rgb_" in os.path.basename(f).lower() and any(k in os.path.basename(f).lower() for k in FIXED_KEEP)
+            and "project" not in os.path.basename(f).lower()]
+    if not pics:
+        return None
+    dest = os.path.join(dest_root, fixed_name(out_dir, satellite))
+    n = 0
+    for f in sorted(pics):
+        try:
+            os.makedirs(dest, exist_ok=True)
+            name = os.path.splitext(os.path.basename(f))[0]
+            name = name.replace("msu_mr_rgb_", "").replace("_", " ").strip() + ".jpg"
+            with Image.open(f) as im:
+                im.convert("RGB").save(os.path.join(dest, name), quality=quality)
+            n += 1
+        except Exception:                  # noqa: BLE001
+            continue
+    return dest if n else None

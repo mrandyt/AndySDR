@@ -16,6 +16,7 @@ from collections import deque
 import glob
 import logging
 import math
+import json
 import os
 import queue
 import re
@@ -1530,12 +1531,27 @@ class DecoderManager:
             except (TypeError, ValueError):
                 pass
             shown_pct = fill.get("repaired_pct", fill["pct"]) if fill else None     # what the pictures now look like
+            mended = fill_before is not None or bool(fill and fill.get("repaired_lines"))
             if kept and fill and floor > 0 and shown_pct < floor:
                 moved = self._set_aside(kept, out)               # too many gaps: keep them, but out of the gallery
                 if moved:
                     fill["poor"] = True
                     self.log(f"Picture fill {shown_pct}% is under your {floor}% limit – {moved} picture(s) set aside in the 'poor pictures' folder")
                     kept = []
+            if kept and mended and self.settings.get("lrpt_fixed_copy", True):
+                # the mended pictures, also in Pictures\AndySDR Meteor fixed (14 Dec: easy to find outside AndySDR)
+                try:
+                    sat = ""
+                    try:
+                        with open(os.path.join(out, "dataset.json"), encoding="utf-8") as fh:
+                            sat = json.load(fh).get("satellite", "")
+                    except (OSError, ValueError):
+                        pass
+                    dest = imgcheck.export_fixed(out, self.settings.get("lrpt_fixed_dir") or imgcheck.fixed_dir_default(), sat)
+                    if dest:
+                        self.log(f"Mended pictures copied to {dest}")
+                except Exception:                                # noqa: BLE001
+                    swallowed(log, "decoders:fixed_copy")
             for f, rel in kept:
                 shown += 1
                 self.emit("image", {"file": rel})

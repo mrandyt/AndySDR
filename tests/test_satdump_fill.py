@@ -35,5 +35,20 @@ def test_no_filled_set_leaves_things_alone():
     assert os.path.exists(os.path.join(out, "MSU-MR", "MSU-MR-1.png"))
 
 
+
+
+def test_export_fixed():
+    from andysdr import imgcheck
+    out = os.path.join(tempfile.mkdtemp(), "lrpt_20261214_144747_240k_rx2")
+    for name in ("msu_mr_rgb_MCIR_corrected_map.png", "msu_mr_rgb_MCIR_corrected.png", "msu_mr_rgb_MCIR.png",
+                 "MSU-MR-1.png", "msu_mr_rgb_MSA_corrected_projected.png"):
+        _pic(os.path.join(out, "MSU-MR", name), gaps=())
+    dest_root = tempfile.mkdtemp()
+    d = imgcheck.export_fixed(out, dest_root, "METEOR-M2-4")
+    assert os.path.basename(d) == "2026-12-14 14-47 Meteor-M N2-4", d
+    assert sorted(os.listdir(d)) == ["MCIR corrected map.jpg", "MCIR corrected.jpg"], os.listdir(d)
+    assert imgcheck.fixed_name("lrpt_20261214_031938_240k_rx2", "Unknown Meteor") == "2026-12-14 03-19 Meteor"
+
+
 if __name__ == "__main__":
-    test_filled_set_replaces_plain(); test_no_filled_set_leaves_things_alone(); print("ok")
+    test_filled_set_replaces_plain(); test_no_filled_set_leaves_things_alone(); test_export_fixed(); print("ok")
