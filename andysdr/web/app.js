@@ -602,17 +602,22 @@ function renderLCD() {
   // S-meter: 24 bars, 0-50 dB above the receiver's own noise floor – shows the receiver chosen in the RX dropdown
   const mv = (window.RXID || "lband") !== "lband" ? rxView() : null;
   const mLvl = mv ? (mv.level ?? -120) : S.level, mSq = mv ? (mv.squelch ?? -120) : S.squelch;
-  const bars = 24, flo = meterFloor(window.RXID || "lband", mLvl ?? -120);
-  const lit = Math.round(Math.max(0, Math.min(1, ((mLvl ?? -120) - flo) / METER_SPAN_DB)) * bars);
-  const sqi = mSq <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (mSq - flo) / METER_SPAN_DB)) * bars);
+  const bars = 24, flo = meterFloor(window.RXID || "lband", mLvl ?? -120), span = meterSpan(window.RXID || "lband");
+  const lit = Math.round(Math.max(0, Math.min(1, ((mLvl ?? -120) - flo) / span)) * bars);
+  const sqi = mSq <= -119 ? -1 : Math.round(Math.max(0, Math.min(1, (mSq - flo) / span)) * bars);
   $("smeter").innerHTML = Array.from({ length: bars }, (_, i) =>
     `<i class="${i < lit ? "on" : ""} ${i === sqi ? "sq" : ""}"></i>`).join("");
-  $("lcdDb").textContent = (mLvl ?? -120).toFixed(0).padStart(4, " ");
+  // Receiver 4: the figure is the decoder's signal over the noise (the L-band panel's SNR), not the raw level -
+  // "-58" beside a short bar while the panel said 9.5 dB looked like two different signals (14 Dec)
+  const r4s = (window.RXID === "stdc" && window.RX4S && Number.isFinite(+RX4S.snr) && +RX4S.snr > 0) ? +RX4S.snr : null;
+  const dbTxt = r4s != null ? r4s.toFixed(1) + " dB" : (mLvl ?? -120).toFixed(0).padStart(4, " ");
+  $("lcdDb").textContent = dbTxt;
+  $("lcdDb").title = r4s != null ? "Signal over the noise, as the STD-C decoder measures it (the bar is full at 20 dB)" : "Signal level, dB";
   // OLED meters (Modern styles): wedge signal meter green to red, neon green squelch bar.
   // Measured from THIS receiver's own noise floor: a fixed -110..-20 dB scale suits the RSP2 (noise near -100) but the
   // discone's and L-band dongles read their noise near -58 dB, so the bar sat over half full on nothing (14 Dec).
   const lvl = mLvl ?? -120, sqv = mSq ?? -120;
-  const pct = (v) => Math.max(0, Math.min(1, (v - flo) / METER_SPAN_DB)) * 100;
+  const pct = (v) => Math.max(0, Math.min(1, (v - flo) / span)) * 100;
   const sg = pct(lvl), sq = sqv <= -119 ? 0 : pct(sqv);
   // wedge meter: slim and green on the left, widening through blue and violet into red; the colours stay put along the track
   const sig = $("ropeSig"), fill = sig.firstElementChild, f = sg / 100, topY = ROPE_Y0 * (1 - f);
@@ -622,11 +627,15 @@ function renderLCD() {
   sig.style.setProperty("--glow", ropeColour(sg));
   $("ropeSql").style.width = sq.toFixed(1) + "%";
   $("ropeTick").style.left = sq.toFixed(1) + "%"; $("ropeTick").style.display = sq > 0 ? "block" : "none";
-  $("ropeDb").textContent = lvl.toFixed(0);
+  $("ropeDb").textContent = r4s != null ? dbTxt : lvl.toFixed(0);
   $("ropeSqDb").textContent = sqv <= -119 ? "OPEN" : sqv.toFixed(0);
 }
 
 const METER_SPAN_DB = 50;                     // a full bar = 50 dB above the receiver's noise floor
+// L-band: a full bar at 20 dB over the noise. STD-C locks from about 6 dB and 15 dB is excellent; on the 50 dB scale a
+// solid lock filled a fifth of the bar and looked weak (14 Dec)
+const METER_SPAN_LBAND_DB = 20;
+function meterSpan(id) { return id === "stdc" ? METER_SPAN_LBAND_DB : METER_SPAN_DB; }
 const _mFloor = {};
 function meterFloor(id, lvl) {                // each receiver's noise floor: snaps down, rises very slowly (a held carrier is not noise)
   if (!Number.isFinite(lvl) || lvl <= -119) return -120;
