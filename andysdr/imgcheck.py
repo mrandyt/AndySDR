@@ -215,6 +215,19 @@ def fixed_name(out_dir, satellite=""):
     return (when + " " + sat).strip() if sat and "unknown" not in sat.lower() else when + " Meteor"
 
 
+# pic 1, pic 2... always in this order: MCIR with map, MCIR, natural colour with map, natural colour, false colours
+FIXED_ORDER = ("mcir_corrected_map", "mcir_corrected", "msa_corrected_map", "msa_corrected",
+               "avhrr_221_false_color_corrected", "124_false_color_corrected")
+
+
+def _fixed_rank(path):
+    b = os.path.splitext(os.path.basename(path))[0].lower()
+    for i, key in enumerate(FIXED_ORDER):
+        if b.endswith(key):
+            return (i, b)
+    return (len(FIXED_ORDER), b)
+
+
 def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
     """Copy one pass's mended colour pictures (straightened, with and without map) into dest_root/<date time satellite>/
     as JPEG. The originals stay where they are. Returns the folder written, or None if nothing was copied."""
@@ -232,11 +245,10 @@ def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
     if os.path.isdir(dest) and os.listdir(dest):
         dest = os.path.join(dest_root, full[:16])
     n = 0
-    for f in sorted(pics):
+    for i, f in enumerate(sorted(pics, key=_fixed_rank), 1):
         try:
             os.makedirs(dest, exist_ok=True)
-            name = os.path.splitext(os.path.basename(f))[0]
-            name = name.replace("msu_mr_rgb_", "").replace("_", " ").strip() + ".jpg"
+            name = f"{os.path.basename(dest)} pic {i}.jpg"              # '2026-12-14 pic 1.jpg' (15 Dec, Andy's choice)
             with Image.open(f) as im:
                 im.convert("RGB").save(os.path.join(dest, name), quality=quality)
             n += 1

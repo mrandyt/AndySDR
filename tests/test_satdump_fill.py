@@ -49,7 +49,10 @@ def test_export_fixed():
     out2 = os.path.join(os.path.dirname(out), "lrpt_20261214_194053_240k_rx2")
     _pic(os.path.join(out2, "MSU-MR", "msu_mr_rgb_MSA_corrected.png"), gaps=())
     assert os.path.basename(imgcheck.export_fixed(out2, dest_root, "METEOR-M2-3")) == "2026-12-14 19-40"   # ...then + time
-    assert sorted(os.listdir(d)) == ["MCIR corrected map.jpg", "MCIR corrected.jpg"], os.listdir(d)
+    assert sorted(os.listdir(d)) == ["2026-12-14 pic 1.jpg", "2026-12-14 pic 2.jpg"], os.listdir(d)
+    with Image.open(os.path.join(d, "2026-12-14 pic 1.jpg")) as a, \
+            Image.open(os.path.join(out, "MSU-MR", "msu_mr_rgb_MCIR_corrected_map.png")) as b:
+        assert a.size == b.size                                                    # pic 1 = MCIR with map
     assert imgcheck.fixed_name("lrpt_20261214_031938_240k_rx2", "Unknown Meteor") == "2026-12-14 03-19 Meteor"
 
 
