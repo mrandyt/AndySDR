@@ -1538,7 +1538,8 @@ class DecoderManager:
                     fill["poor"] = True
                     self.log(f"Picture fill {shown_pct}% is under your {floor}% limit – {moved} picture(s) set aside in the 'poor pictures' folder")
                     kept = []
-            if kept and mended and self.settings.get("lrpt_fixed_copy", True):
+            helper = os.path.basename(out).endswith("_rx3")      # the discone helping the dipole: the merge has the best
+            if kept and mended and not helper and self.settings.get("lrpt_fixed_copy", True):
                 # the mended pictures, also in Pictures\AndySDR Meteor fixed (14 Dec: easy to find outside AndySDR)
                 try:
                     sat = ""
@@ -1550,6 +1551,7 @@ class DecoderManager:
                     dest = imgcheck.export_fixed(out, self.settings.get("lrpt_fixed_dir") or imgcheck.fixed_dir_default(), sat)
                     if dest:
                         self.log(f"Mended pictures copied to {dest}")
+                        imgcheck.remember_fixed(out, dest)       # a merged version of this pass replaces it there
                 except Exception:                                # noqa: BLE001
                     swallowed(log, "decoders:fixed_copy")
             for f, rel in kept:

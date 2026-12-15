@@ -221,6 +221,8 @@ class Merger:
             self.log_cb(describe(rep))
             images = self._images(merged, out_dir)
             rep["images"] = images
+            if images:
+                self._finish_pictures(out_dir, dirs)
             try:
                 from . import imgcheck
                 rep["fill"] = imgcheck.folder_fill(out_dir)
@@ -237,6 +239,35 @@ class Merger:
         except Exception:                           # noqa: BLE001
             log.exception("merge: pass %s", key)
 
+    def _finish_pictures(self, out_dir, dirs):
+        """Mended set in place of the plain one; north-up like the dipole's pictures of the same pass; and the copy in
+        Pictures\\AndySDR Meteor fixed replaced by this better version (15 Dec: the merged pictures were neither
+        mended nor turned, and never reached the fixed folder, while the discone's weaker set could overwrite there)."""
+        try:
+            from . import decoders, imgcheck
+            decoders.use_satdump_filled(out_dir)
+            ref = next((d for rx, d in sorted(dirs.items()) if not os.path.basename(d).endswith("_rx3")), None)
+            ref = ref or sorted(dirs.values())[0]
+            turn = None
+            for n in ("MSU-MR-1.png", "MSU-MR-2.png", "msu_mr_rgb_MCIR.png"):
+                a, b = os.path.join(ref, "MSU-MR", n), os.path.join(out_dir, "MSU-MR", n)
+                if os.path.exists(a) and os.path.exists(b):
+                    turn = imgcheck.upside_down(a, b)
+                    if turn is not None:
+                        break
+            if turn:
+                for root, _d, files in os.walk(out_dir):
+                    for f in files:
+                        if f.lower().endswith(".png") and "project" not in f.lower():
+                            imgcheck.rotate_180(os.path.join(root, f))
+            dest = imgcheck.fixed_folder_of(ref)
+            if dest and (self.settings or {}).get("lrpt_fixed_copy", True):
+                if imgcheck.export_fixed(out_dir, os.path.dirname(dest), into=dest):
+                    imgcheck.remember_fixed(out_dir, dest)
+                    self.log_cb(f"Merged pictures replace the dipole's in {dest}")
+        except Exception:                           # noqa: BLE001
+            log.exception("merge: pictures")
+
     def _images(self, merged, out_dir):
         """Hand the merged frames back to SatDump. Returns how many pictures came out."""
         exe = self.find_exe("satdump", (self.settings or {}).get("decoder_paths", {}))
@@ -247,6 +278,8 @@ class Merger:
         text = ""
         for level in ("cadu", "frames"):            # what SatDump calls a file of frames differs between versions
             args = [exe, "meteor_m2-x_lrpt", level, merged, out_dir]
+            if (self.settings or {}).get("lrpt_satdump_fill", True):
+                args.append("--fill_missing")             # 15 Dec: merged passes are mended like single ones
             try:
                 p = subprocess.run(args, capture_output=True, text=True, timeout=900,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

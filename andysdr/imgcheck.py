@@ -228,7 +228,43 @@ def _fixed_rank(path):
     return (len(FIXED_ORDER), b)
 
 
-def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
+def remember_fixed(out_dir, dest):
+    try:
+        with open(os.path.join(out_dir, "fixed_folder.txt"), "w", encoding="utf-8") as fh:
+            fh.write(dest)
+    except OSError:
+        pass
+
+
+def fixed_folder_of(out_dir):
+    """Where a pass's pictures were copied in the fixed folder, or None."""
+    try:
+        with open(os.path.join(out_dir, "fixed_folder.txt"), encoding="utf-8") as fh:
+            d = fh.read().strip()
+        return d if d and os.path.isdir(d) else None
+    except OSError:
+        return None
+
+
+def upside_down(path_a, path_b):
+    """True if picture b is picture a turned 180 degrees (both shrunk and compared); None if it can't tell."""
+    if Image is None:
+        return None
+    try:
+        def small(p):
+            with Image.open(p) as im:
+                a = np.asarray(im.convert("L").resize((160, 120))).astype(np.float32)
+            return (a - a.mean()) / (a.std() + 1e-6)
+        a, b = small(path_a), small(path_b)
+        same, turned = float((a * b).mean()), float((a * b[::-1, ::-1]).mean())
+        if max(same, turned) < 0.3:
+            return None
+        return turned > same
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY, into=None):
     """Copy one pass's mended colour pictures (straightened, with and without map) into dest_root/<date time satellite>/
     as JPEG. The originals stay where they are. Returns the folder written, or None if nothing was copied."""
     import glob
@@ -239,11 +275,19 @@ def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
             and "project" not in os.path.basename(f).lower()]
     if not pics:
         return None
-    # named by the date alone (15 Dec, Andy's choice); a second pass on the same day adds its time
-    full = fixed_name(out_dir, satellite)                 # '2026-12-14 14-47 Meteor-M N2-4'
-    dest = os.path.join(dest_root, full[:10])
-    if os.path.isdir(dest) and os.listdir(dest):
-        dest = os.path.join(dest_root, full[:16])
+    if into:                                              # a better version of a pass already copied: replace it
+        dest = into
+        for f in glob.glob(os.path.join(dest, "*.jpg")):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    else:
+        # named by the date alone (15 Dec, Andy's choice); a second pass on the same day adds its time
+        full = fixed_name(out_dir, satellite)             # '2026-12-14 14-47 Meteor-M N2-4'
+        dest = os.path.join(dest_root, full[:10])
+        if os.path.isdir(dest) and os.listdir(dest):
+            dest = os.path.join(dest_root, full[:16])
     n = 0
     for i, f in enumerate(sorted(pics, key=_fixed_rank), 1):
         try:

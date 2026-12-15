@@ -56,5 +56,35 @@ def test_export_fixed():
     assert imgcheck.fixed_name("lrpt_20261214_031938_240k_rx2", "Unknown Meteor") == "2026-12-14 03-19 Meteor"
 
 
+
+def test_merged_pass_replaces_fixed_copy():
+    """15 Dec: the merged (best) pictures were not mended, not turned north-up and never reached the fixed folder."""
+    from andysdr import imgcheck, satmerge
+    root = tempfile.mkdtemp()
+    rx2 = os.path.join(root, "lrpt_20261215_043823_240k_rx2")
+    rng = np.random.default_rng(5)
+    base = np.clip(np.linspace(20, 230, 400)[:, None, None] + rng.normal(0, 25, (400, 300, 3)), 3, 255).astype(np.uint8)
+    os.makedirs(os.path.join(rx2, "MSU-MR"))
+    Image.fromarray(base).save(os.path.join(rx2, "MSU-MR", "MSU-MR-1.png"))
+    Image.fromarray(base).save(os.path.join(rx2, "MSU-MR", "msu_mr_rgb_MCIR_corrected_map.png"))
+    pics = tempfile.mkdtemp()
+    dest = imgcheck.export_fixed(rx2, pics, "METEOR-M2-4")
+    imgcheck.remember_fixed(rx2, dest)
+    old = os.path.getmtime(os.path.join(dest, "2026-12-15 pic 1.jpg"))
+    merged = rx2 + "_merged"
+    turned = base[::-1, ::-1].copy()                           # SatDump's merged set comes out the other way up
+    for sub in ("MSU-MR", "MSU-MR (Filled)"):
+        os.makedirs(os.path.join(merged, sub))
+        for n in ("MSU-MR-1.png", "msu_mr_rgb_MCIR_corrected_map.png"):
+            Image.fromarray(turned).save(os.path.join(merged, sub, n))
+    m = satmerge.Merger(root, lambda *a: None, {}, log_cb=lambda t: None)
+    m._finish_pictures(merged, {"rx2": rx2, "rx3": rx2.replace("_rx2", "_rx3")})
+    assert not os.path.exists(os.path.join(merged, "MSU-MR (Filled)"))
+    got = np.asarray(Image.open(os.path.join(merged, "MSU-MR", "MSU-MR-1.png")))
+    assert np.array_equal(got, base)                           # turned to match the dipole's north-up pictures
+    assert sorted(os.listdir(dest)) == ["2026-12-15 pic 1.jpg"]   # same folder, replaced, no duplicates
+    assert imgcheck.fixed_folder_of(merged) == dest
+
+
 if __name__ == "__main__":
-    test_filled_set_replaces_plain(); test_no_filled_set_leaves_things_alone(); test_export_fixed(); print("ok")
+    test_filled_set_replaces_plain(); test_no_filled_set_leaves_things_alone(); test_export_fixed(); test_merged_pass_replaces_fixed_copy(); print("ok")
