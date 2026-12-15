@@ -84,6 +84,7 @@ class Scheduler:
         self.running2 = None         # the same, for a pass the second (satellite-only) receiver is recording
         self.done = set()            # occurrences already run ("id@YYYY-MM-DDTHH:MM")
         self.done2 = set()           # passes the second receiver has already taken (it shares them with the main radio)
+        self._unusable2 = set()      # passes the second receiver could not take because its dongle was missing (said once)
         self.lock = threading.Lock()
         self.alive = True
         self.sats = SatPlanner(settings, notify=lambda: self._emit())
@@ -309,7 +310,9 @@ class Scheduler:
     def _best(self, now):
         """The capture that should be running now among those that are due: highest priority, then earliest start."""
         cands = []
-        due = self.sats.due(now.timestamp())
+        # "The RSP2 is HF only": the main radio has just its HF aerial (12 Dec), so it no longer takes satellite passes -
+        # the dipole and the discone do. On 15 Dec it took a 59° Meteor pass on the ADS-B aerial and stopped ADS-B for it.
+        due = None if self.s.get("rsp2_hf_only") else self.sats.due(now.timestamp())
         if due:
             sid, p, key, job, until = due
             cands.append({"prio": 0 if p.get("geo") else 2, "start": p["aos"], "key": key, "job": job,
@@ -401,14 +404,32 @@ class Scheduler:
             if r2.get("rx3") and p3 is not None and p3.busy():
                 p3.retune_job(f)
             return
-        if not rx.usable():
-            return
         due = self.sats.due(now.timestamp(), only=satrx.takes)
         if not due:
             return
         sid, p, key, job, until = due
         if key in self.done2:                           # this receiver has already had its turn at this pass
             return
+        if not rx.usable():
+            # The dipole's dongle wasn't in the (cached) list when its pass came due. On 15 Dec a 59° pass was handed to
+            # the main radio without a word in the log. Look again now, before the main radio gets its turn, and say so
+            # once if the dongle really isn't there.
+            try:
+                rx.candidates(True)
+            except Exception:                            # noqa: BLE001
+                log.exception("second receiver: looking for its dongle")
+            if not rx.usable():
+                if key not in self._unusable2:
+                    if len(self._unusable2) > 50:
+                        self._unusable2.clear()
+                    self._unusable2.add(key)
+                    want = rx.cfg().get("device") or "any free dongle"
+                    log.warning("second receiver: %s is due but its dongle (%s) is not available%s", job["name"], want,
+                                f" (retry in {int(rx.fail_until - time.time())} s)" if time.time() < rx.fail_until else "")
+                    self.radio._emit("event", {"level": "warn", "text":
+                        f"Dipole receiver: its dongle ({want}) wasn't found for {job['name']}. If this keeps "
+                        f"happening, unplug the dipole's USB for 10 s."})
+                return
         job = dict(job)
         job["gain"], job["gain_mode"] = rx.pass_gain(sid)
         rx.pass_el = lambda ts, sid=sid: self.sats.look(sid, ts)
@@ -452,6 +473,11 @@ class Scheduler:
                 self.radio._emit("event", {"level": "warn", "text":
                     f"Dipole couldn't record ({job['name']}, a low {el:.0f}° pass) - its tuner may be frozen "
                     f"(unplug its USB for 10 s). Left the RSP2 on L-band."})
+            elif self.s.get("rsp2_hf_only"):
+                log.warning("second receiver could not start %s (max %.0f°) - the RSP2 is HF only, so the pass is missed",
+                            job["name"], el)
+                self.radio._emit("event", {"level": "warn", "text":
+                    f"Dipole couldn't record ({job['name']}) - its tuner may be frozen (unplug its USB for 10 s)."})
             else:
                 self.sats.done.discard(key)             # worth it, or main radio is free: it takes this pass
                 log.warning("second receiver could not start %s (max %.0f°) - the main radio will take it", job["name"], el)

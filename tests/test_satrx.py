@@ -227,6 +227,36 @@ m2, sch2 = make(bad_stub)
 sch2.tick(when)
 check("if the second receiver cannot start, the main radio takes the pass", not sch2.running2 and len(m2.started) == 1 and sch2.running, (m2.started, sch2.running2))
 
+# ---- 15 Dec: the dipole's dongle missing from the cached list when the pass came due -> look again, then say so
+class FlakyRx(StubRx):
+    def __init__(self, found_on_retry):
+        super().__init__(); self.found_on_retry, self.looked, self.fail_until = found_on_retry, 0, 0.0
+    def usable(self): return self.looked > 0 and self.found_on_retry
+    def candidates(self, force=False): self.looked += 1 if force else 0; return []
+    def cfg(self): return {"device": "rtlsdr:DIPOLE"}
+fr = FlakyRx(True)
+mf, schf = make(fr)
+schf.tick(when)
+check("dongle missing from the cached list: a fresh look finds it and the dipole takes the pass", fr.looked == 1 and len(fr.started) == 1 and schf.running2, (fr.looked, fr.started))
+fr2 = FlakyRx(False)
+mf2, schf2 = make(fr2)
+schf2.tick(when)
+check("dongle really missing: logged and shown once", "event" in mf2.events and len(schf2._unusable2) == 1)
+n_ev = len(mf2.events)
+schf2.tick(when + dt.timedelta(seconds=5))
+check("and not repeated every tick", len(schf2._unusable2) == 1 and len([e for e in mf2.events[n_ev:] if e == "event"]) == 0, mf2.events[n_ev:])
+
+# ---- "the RSP2 is HF only": the main radio never takes a satellite pass (15 Dec: a Meteor pass stopped ADS-B for nothing)
+mh, schh = make(FlakyRx(False))
+schh.s["rsp2_hf_only"] = True
+schh.tick(when)
+check("HF-only main radio: no satellite pass on it, even with the dipole missing", not mh.started and not schh.running, mh.started)
+bh = StubRx(ok=False)
+mh2, schh2 = make(bh)
+schh2.s["rsp2_hf_only"] = True
+schh2.tick(when)
+check("HF-only main radio: a dipole that fails to start does not hand the pass to the RSP2", not mh2.started and not schh2.running)
+
 m3, sch3 = make(None)
 sch3.tick(when)
 check("no second receiver at all: unchanged behaviour", len(m3.started) == 1 and sch3.running and not sch3.running2)

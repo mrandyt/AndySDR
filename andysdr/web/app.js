@@ -206,7 +206,7 @@ function send(o) {
       toast("Search stopped – the discone is back on its usual job", "info");
     }
   }
-  if (id !== "lband" && o && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
+  if (id !== "lband" && o && !o.main && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
     if (!(f > 0)) { toast("This receiver isn't tuned to anything to change the mode of", "info"); return; }
     const rv = rxView(), job = rv && ["ADSB", "VDL2", "SCAN"].includes((rv.mode || "").toUpperCase());
@@ -218,7 +218,7 @@ function send(o) {
     }
     o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: o.mode };
   }
-  if (id !== "lband" && o && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
+  if (id !== "lband" && o && !o.main && RX_ACTIONS[o.cmd]) {            // the VFO, gain and squelch act on the receiver being viewed
     const r = { cmd: "rx_cmd", id, action: RX_ACTIONS[o.cmd] };
     if (o.cmd === "tune") {
       r.freq = o.freq; if (o.mode) r.mode = o.mode;
