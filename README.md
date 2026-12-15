@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.49** – **Updates work over Remote Desktop:** a new background update task, "AndySDR Updater", runs whether or not anyone is logged on, so it no longer fails to start over Remote Desktop (the old desktop task died with 0xC0000142). The update helper on the desktop follows the install and starts AndySDR when it is done.
+**Latest: 2.1.50** – **Meteor pictures mended by SatDump** (Fill Missing Data) on every pass: black, grey and single-colour stripes; the pass report keeps the unmended fill figure. **Pictures\\AndySDR Meteor fixed**: each mended pass's colour pictures (straightened, with and without map) as JPEG, in a folder named by the date (a second pass that day adds its time). **Your decoder choice sticks** on the discone - Auto ID can no longer overtake a decoder you picked. Receiver 4 clears old L-band working folders; aircraft "not known" lookups no longer logged as errors.
+
+**2.1.49** – **Updates work over Remote Desktop:** a new background update task, "AndySDR Updater", runs whether or not anyone is logged on, so it no longer fails to start over Remote Desktop (the old desktop task died with 0xC0000142). The update helper on the desktop follows the install and starts AndySDR when it is done.
 
 **2.1.48** – **L-band signal meter** shows the decoder's signal over the noise (the same figure as the L-band panel) with a full bar at 20 dB; it showed the raw level (-58) and a short bar on a 50 dB scale, so a good lock looked weak.
 
