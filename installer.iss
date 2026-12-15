@@ -58,10 +58,11 @@ Filename: "{app}\AndySDR.exe"; Parameters: "{param:LAUNCHARGS|}"; Flags: nowait 
 ; Only created when it is not there yet: re-creating it while it is running this very update would stop it half-way
 Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest"; Flags: runhidden; Check: UpdateTaskMissing
 ; 14 Dec 2026: over Remote Desktop the task above can't start AndySDR.exe (0xC0000142 - it runs on the desktop). This one
-; runs in the background whether or not anyone is logged on (/ru + /np: no password stored, local rights only), so it
-; works over Remote Desktop too; AndySDR prefers it. It never starts AndySDR itself - the update watchdog on the
-; desktop does that once the install is done.
-Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Updater"" /tr ""\""{app}\AndySDR.exe\"" --apply-update"" /sc once /st 00:00 /sd 01/01/2020 /rl highest /ru ""{username}"" /np"; Flags: runhidden; Check: UpdaterTaskMissing
+; runs in the background whether or not anyone is logged on (S4U: no password stored, local rights only), so it works
+; over Remote Desktop too; AndySDR prefers it. It never starts AndySDR itself - the update watchdog on the desktop does.
+; 15 Dec: made with PowerShell, not "schtasks /ru /np" - on this PC schtasks asked for the password, unseen in a hidden
+; window, and Setup waited for it for hours. -NonInteractive: PowerShell never waits for an answer.
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$a = New-ScheduledTaskAction -Execute '{app}\AndySDR.exe' -Argument '--apply-update'; $p = New-ScheduledTaskPrincipal -UserId ($env:USERDOMAIN + '\' + $env:USERNAME) -LogonType S4U -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName 'AndySDR Updater' -Action $a -Principal $p -Settings $s -Force | Out-Null"""; Flags: runhidden; Check: UpdaterTaskMissing
 
 [UninstallRun]
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
