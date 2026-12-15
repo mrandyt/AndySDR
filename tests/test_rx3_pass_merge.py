@@ -105,15 +105,20 @@ def test_rx3_back_retries():
     assert r.calls == 3 and r.run
 
 
-# the discone is being listened to by hand (or is on a search you started): the pass must not take it
-for how in ("manual", "scan"):
-    log.clear(); sc = make(True, 45)
-    if how == "manual": sc.radio.rx3.manual = True
-    else: sc.radio.rx3.cfg = lambda: {"enabled": True, "device": "rtlsdr:DISCONE", "job": "scan"}
-    Sched.due = ("meteor_m24", None, "k9" + how, job(30), (now + dt.timedelta(minutes=8)).timestamp())
-    sc._tick_satrx(now)
-    check(f"discone in use ({how}): the pass leaves it alone", "rx3 stop" not in log and not any(l.startswith("rx3pass") for l in log)
-          and "rx2 begin" in log, log)
+# the discone is being listened to by hand: the pass must not take it
+log.clear(); sc = make(True, 45)
+sc.radio.rx3.manual = True
+Sched.due = ("meteor_m24", None, "k9manual", job(30), (now + dt.timedelta(minutes=8)).timestamp())
+sc._tick_satrx(now)
+check("discone listened to by hand: the pass leaves it alone", "rx3 stop" not in log and not any(l.startswith("rx3pass") for l in log)
+      and "rx2 begin" in log, log)
+# ...but a search gives way: "dipole takes priority" (15 Dec) - the discone helps and searches again afterwards
+log.clear(); sc = make(True, 45)
+sc.radio.rx3.cfg = lambda: {"enabled": True, "device": "rtlsdr:DISCONE", "job": "scan"}
+Sched.due = ("meteor_m24", None, "k9scan", job(30), (now + dt.timedelta(minutes=8)).timestamp())
+sc._tick_satrx(now)
+check("discone searching: it pauses the search and helps the dipole", "rx3 stop" in log and any(l.startswith("rx3pass") for l in log)
+      and "rx2 begin" in log, log)
 
 test_rx3_back_retries()
 check("discone retries ADS-B after a pass until it opens", True, "")

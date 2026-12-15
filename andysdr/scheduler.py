@@ -491,13 +491,18 @@ class Scheduler:
         p3, rx3 = getattr(self.radio, "passrx3", None), getattr(self.radio, "rx3", None)
         if p3 is None or rx3 is None or not self.running2 or not p3.wants(job) or not rx3.cfg()["enabled"]:
             return
-        # the discone only helps when it is on its automatic jobs. Listening to it by hand, or a search you started,
-        # comes first: a pass used to take the dongle away mid-listen, with nothing on screen to say why (12 Dec)
-        if getattr(rx3, "manual", False) or rx3.cfg().get("job") == "scan":
-            log.info("pass %s: the discone is in use (listening / searching) - the dipole records this pass alone", job["name"])
+        # Listening to the discone by hand comes first: a pass used to take the dongle away mid-listen, with nothing on
+        # screen to say why (12 Dec). A search is different - "dipole takes priority" (15 Dec): the discone pauses its
+        # search, helps the dipole with the pass and goes back to searching afterwards.
+        if getattr(rx3, "manual", False):
+            log.info("pass %s: the discone is being listened to by hand - the dipole records this pass alone", job["name"])
             self.radio._emit("event", {"level": "info",
-                                       "text": f"{job['name']}: the discone is in use, so the dipole records this pass alone"})
+                                       "text": f"{job['name']}: you're listening on the discone, so the dipole records this pass alone"})
             return
+        if rx3.cfg().get("job") == "scan":
+            log.info("pass %s: the discone pauses its search to help - it searches again after the pass", job["name"])
+            self.radio._emit("event", {"level": "info",
+                                       "text": f"{job['name']}: the discone pauses its search to help the dipole, then carries on"})
         try:
             rx3.stop()
             j3 = dict(job, gain=p3.cfg()["gain"], gain_mode="fixed")
