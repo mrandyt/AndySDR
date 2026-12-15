@@ -112,6 +112,13 @@ Sched.due = ("meteor_m24", None, "k9manual", job(30), (now + dt.timedelta(minute
 sc._tick_satrx(now)
 check("discone listened to by hand: the pass leaves it alone", "rx3 stop" not in log and not any(l.startswith("rx3pass") for l in log)
       and "rx2 begin" in log, log)
+# a search parked by itself on a transmission it is decoding (manual + _auto_hold) is still the search: it gives way
+log.clear(); sc = make(True, 45)
+sc.radio.rx3.manual = True; sc.radio.rx3._auto_hold = 1234.0
+sc.radio.rx3.cfg = lambda: {"enabled": True, "device": "rtlsdr:DISCONE", "job": "scan"}
+Sched.due = ("meteor_m24", None, "k9hold", job(30), (now + dt.timedelta(minutes=8)).timestamp())
+sc._tick_satrx(now)
+check("search parked on a decode: it helps the dipole", "rx3 stop" in log and any(l.startswith("rx3pass") for l in log), log)
 # ...but a search gives way: "dipole takes priority" (15 Dec) - the discone helps and searches again afterwards
 log.clear(); sc = make(True, 45)
 sc.radio.rx3.cfg = lambda: {"enabled": True, "device": "rtlsdr:DISCONE", "job": "scan"}

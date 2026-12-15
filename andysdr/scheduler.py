@@ -494,7 +494,9 @@ class Scheduler:
         # Listening to the discone by hand comes first: a pass used to take the dongle away mid-listen, with nothing on
         # screen to say why (12 Dec). A search is different - "dipole takes priority" (15 Dec): the discone pauses its
         # search, helps the dipole with the pass and goes back to searching afterwards.
-        if getattr(rx3, "manual", False):
+        # (a search that has stopped by itself to decode what it found is parked too - "manual" with _auto_hold set - but
+        # that is still the search, not you: on 15 Dec it kept the discone off both afternoon passes)
+        if getattr(rx3, "manual", False) and not getattr(rx3, "_auto_hold", 0.0):
             log.info("pass %s: the discone is being listened to by hand - the dipole records this pass alone", job["name"])
             self.radio._emit("event", {"level": "info",
                                        "text": f"{job['name']}: you're listening on the discone, so the dipole records this pass alone"})
