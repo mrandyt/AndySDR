@@ -226,7 +226,11 @@ def export_fixed(out_dir, dest_root, satellite="", quality=FIXED_QUALITY):
             and "project" not in os.path.basename(f).lower()]
     if not pics:
         return None
-    dest = os.path.join(dest_root, fixed_name(out_dir, satellite))
+    # named by the date alone (15 Dec, Andy's choice); a second pass on the same day adds its time
+    full = fixed_name(out_dir, satellite)                 # '2026-12-14 14-47 Meteor-M N2-4'
+    dest = os.path.join(dest_root, full[:10])
+    if os.path.isdir(dest) and os.listdir(dest):
+        dest = os.path.join(dest_root, full[:16])
     n = 0
     for f in sorted(pics):
         try:

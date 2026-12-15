@@ -45,7 +45,10 @@ def test_export_fixed():
         _pic(os.path.join(out, "MSU-MR", name), gaps=())
     dest_root = tempfile.mkdtemp()
     d = imgcheck.export_fixed(out, dest_root, "METEOR-M2-4")
-    assert os.path.basename(d) == "2026-12-14 14-47 Meteor-M N2-4", d
+    assert os.path.basename(d) == "2026-12-14", d                          # the date alone...
+    out2 = os.path.join(os.path.dirname(out), "lrpt_20261214_194053_240k_rx2")
+    _pic(os.path.join(out2, "MSU-MR", "msu_mr_rgb_MSA_corrected.png"), gaps=())
+    assert os.path.basename(imgcheck.export_fixed(out2, dest_root, "METEOR-M2-3")) == "2026-12-14 19-40"   # ...then + time
     assert sorted(os.listdir(d)) == ["MCIR corrected map.jpg", "MCIR corrected.jpg"], os.listdir(d)
     assert imgcheck.fixed_name("lrpt_20261214_031938_240k_rx2", "Unknown Meteor") == "2026-12-14 03-19 Meteor"
 
