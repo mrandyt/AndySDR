@@ -1812,7 +1812,11 @@ body.phone .snd-mapbox{height:300px}
 .rxs-lock.ok { color: #3dff6e; }
 .stdclist { max-height: 420px; overflow: auto; }
 .stdcmsg { border-top: 1px solid var(--line); padding: 6px 0; }
-.stdcmsg pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+.stdcmsg pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin: 4px 0 0; font-size: 12px; max-width: 100%; }
+/* a long unbroken line (a row of dashes, a long code) must not make the whole L-band box wider than the screen: the box sits in a flex row, so it needs min-width 0 */
+#stdcBox { flex: 1 1 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.stdclist, .stdcgrp, .stdcmsg { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.stdcgrp > summary, .stdchead { overflow-wrap: anywhere; }
 .stdcbadge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .3px; padding: 1px 6px; border-radius: 999px; vertical-align: middle; border: 1px solid transparent; }
 .stdcbadge.safety { background: rgba(46,180,90,.18); color: #37c46a; border-color: rgba(46,180,90,.5); }
 .stdcbadge.fleet  { background: rgba(58,163,255,.18); color: #58b0ff; border-color: rgba(58,163,255,.5); }
