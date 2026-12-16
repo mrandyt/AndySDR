@@ -1259,7 +1259,10 @@ function scopeIdle() {                               // nothing to draw yet for 
   for (const c of [specC, wfC]) { const g = c.getContext("2d"); g.fillStyle = "#06080c"; g.fillRect(0, 0, c.width, c.height); }
   const g = specC.getContext("2d"), dpr = window.devicePixelRatio || 1;
   g.fillStyle = "#8a93a6"; g.textAlign = "center"; g.font = `${Math.round(13 * dpr)}px sans-serif`;
-  g.fillText(`${name}: ${r && r.doing ? r.doing : "idle"} – no spectrum to show yet`, specC.width / 2, specC.height / 2);
+  if (/ads-?b/i.test(`${name} ${r && r.doing ? r.doing : ""}`)) {   // ADS-B decodes the aircraft straight from the radio: it never draws a spectrum, and that is normal
+    g.fillText("ADS-B is working – it has no spectrum or waterfall.", specC.width / 2, specC.height / 2 - 9 * dpr);
+    g.fillText("Aircraft are on the Aircraft tab. Pick another receiver for a spectrum.", specC.width / 2, specC.height / 2 + 12 * dpr);
+  } else g.fillText(`${name}: ${r && r.doing ? r.doing : "idle"} – no spectrum to show yet`, specC.width / 2, specC.height / 2);
   g.textAlign = "start";
 }
 setTimeout(scopeIdle, 2500);                          // the page opened on a receiver that is idle
