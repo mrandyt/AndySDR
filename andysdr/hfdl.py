@@ -342,7 +342,7 @@ def pdu_check(pdu):
     if pdu[0] & 1:
         hl = mpdu_header_len(pdu)
         return "MPDU", bool(hl) and fcs_ok(pdu, hl)
-    return "SPDU", False
+    return "SPDU", len(pdu) >= 66 and fcs_ok(pdu, 64)
 
 
 class HfdlPhy:

@@ -101,3 +101,37 @@ def mpdu_downlink(payload_lens, src=0x5A, dst=0x07, fill=None, seed=1):
     fcs = H.crc16(bytes(hdr)) ^ 0xFFFF
     body = b"".join(bytes(rng.integers(0, 256, ln, dtype=np.uint8)) for ln in payload_lens)
     return bytes(hdr) + bytes([fcs & 0xFF, fcs >> 8]) + body
+
+
+def with_fcs(body):
+    f = H.crc16(bytes(body)) ^ 0xFFFF
+    return bytes(body) + bytes([f & 0xFF, f >> 8])
+
+
+def rev3(icao):
+    return H.reverse_bits(bytes([(icao >> 16) & 0xFF, (icao >> 8) & 0xFF, icao & 0xFF]))
+
+
+def mpdu_from_lpdus(lpdus, direction="down", src=0x5A, dst=0x07, aircraft=None):
+    """lpdus: list of LPDU bytes WITH their FCS.  Down: src = aircraft id, dst = ground station.  Up: src = GS, aircraft id given."""
+    n = len(lpdus)
+    if direction == "down":
+        hdr = bytearray(6 + n)
+        hdr[0] = 0x03 | (n << 2)
+        hdr[1] = dst & 0x7F
+        hdr[2] = src
+        for i, l in enumerate(lpdus):
+            hdr[6 + i] = len(l) - 1
+    else:
+        hdr = bytearray([0x01, src & 0x7F, aircraft, n << 4]) + bytearray(len(l) - 1 for l in lpdus)
+    return with_fcs(bytes(hdr)) + b"".join(lpdus)
+
+
+def spdu(gs=7):
+    b = bytearray(64)
+    b[0] = 0x06
+    b[1] = gs | 0x80
+    b[2], b[3] = 0x34, 0x12
+    b[52] = 3
+    b[53], b[54] = 52, 0x30
+    return with_fcs(bytes(b))
