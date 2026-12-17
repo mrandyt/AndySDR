@@ -735,9 +735,11 @@ class Radio:
         """HF antenna: below 30 MHz use the antenna input picked for HF (e.g. the RSP2's Hi-Z port with a long wire),
         above it the normal one.  Returns True when the input was changed."""
         hf = str(self.s.get("antenna_hf") or "")
-        if not hf or not self.dev:
+        # ADS-B on the RSP2: the input the 1090 MHz aerial is plugged into (the HF loop stays on its own port)
+        ad = str(self.s.get("adsb_antenna") or "") if (f >= self.HF_LIMIT and getattr(getattr(self, "decoders", None), "active", None) == "adsb") else ""
+        if not (hf or ad) or not self.dev:
             return False
-        want = hf if f < self.HF_LIMIT else str(self.s.get("antenna") or "")
+        want = ad or (hf if f < self.HF_LIMIT else str(self.s.get("antenna") or ""))
         if not want or want == getattr(self, "_ant_now", None):
             return False
         try:
@@ -2086,6 +2088,40 @@ class Radio:
 
     def start_adsb(self):
         self.call(lambda: (self._begin_adsb(), self._push_state(True)))
+
+    def adsb_on_rsp2(self, on, antenna=""):
+        """ADS-B on the RSP2 itself (a 1090 MHz aerial on one of its inputs).  The discone and the RSP2 feed ONE shared
+        ADS-B decoder, so the discone steps aside (manual mode) while the RSP2 runs it, and takes ADS-B back afterwards."""
+        def work():
+            try:
+                if on:
+                    if antenna in ("Antenna A", "Antenna B"):
+                        self.s["adsb_antenna"] = antenna
+                        self.s.save()
+                    self._ant_before_adsb = str(self.s.get("antenna") or "")
+                    self.rx3.manual_on(True)              # leaves the discone's ADS-B job and hands the decoder back
+                    for _ in range(30):                   # ...wait until it really has (it runs on its own thread)
+                        if (self.rx3.status() or {}).get("mode") != "adsb":
+                            break
+                        time.sleep(0.1)
+                    self.start_adsb()
+                else:
+                    self.stop_adsb()
+                    self.rx3.manual_on(False)             # the discone goes back to its ADS-B watch
+                    prev = getattr(self, "_ant_before_adsb", "")
+                    if prev and not self.s.get("antenna_hf"):
+                        def back():
+                            try:
+                                if prev in (self.dev.antennas() or []):
+                                    self.dev.set_antenna(prev)
+                                    self._ant_now = prev
+                            except Exception:             # noqa: BLE001
+                                log.exception("restoring the antenna input after ADS-B")
+                        self.call(back)
+            except Exception as e:                        # noqa: BLE001
+                log.exception("adsb_on_rsp2")
+                self._emit("event", {"level": "warn", "text": f"ADS-B on the RSP2: {e}"})
+        threading.Thread(target=work, daemon=True, name="adsb-rsp2").start()
 
     def stop_adsb(self):
         def do():

@@ -1441,6 +1441,8 @@ class Server:
                 r.start_adsb()
             elif cmd == "adsb_stop":
                 r.stop_adsb()
+            elif cmd == "adsb_rsp2":
+                r.adsb_on_rsp2(bool(m.get("on")), str(m.get("antenna") or ""))
             elif cmd == "adsb_clear":
                 r.adsb.clear()
             elif cmd == "adsb_pos":

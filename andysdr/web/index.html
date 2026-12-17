@@ -562,6 +562,8 @@
       <button class="btn danger" id="adsbClear">Clear</button>
     </div>
     <div class="row wrapline adsb-opts" data-help="adsbopts">
+      <label>Receiver <select id="adsbRx" title="Which receiver listens for aircraft"><option value="discone">Discone (own dongle)</option><option value="rsp2">RSP2 (1090 MHz aerial on it)</option></select></label>
+      <label id="adsbAntL" hidden>RSP2 input <select id="adsbAnt"><option>Antenna A</option><option>Antenna B</option></select></label>
       <label>My position <input class="inp" id="adsbLat" placeholder="lat e.g. 51.5074" style="width:9em" inputmode="decimal">
         <input class="inp" id="adsbLon" placeholder="lon e.g. -0.1278" style="width:9em" inputmode="decimal"></label>
       <button class="btn sm" id="adsbPosSet">Set</button>

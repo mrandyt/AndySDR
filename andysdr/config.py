@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "2.1.53"
+VERSION = "2.1.54"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -84,6 +84,7 @@ DEFAULTS = {
     "park_freq": 350000000,       # a quiet frequency to sit on when parked
     "adsb_when_idle": True,       # after a scheduled job, go back to ADS-B if nobody has used the radio for adsb_idle_min
     "adsb_idle_min": 60,
+    "adsb_antenna": "Antenna B",  # RSP2 input used when ADS-B runs on the RSP2 (the HF loop stays on its own port)
     "ism_pins": {},               # SENSORS tab: sensors shown as weather cards, key -> your name for it
     "hf_gain": {},                # RF gain used below 30 MHz, per antenna input (e.g. the YouLoop on Antenna A)
     "adsb_gain": {},              # RF gain used for ADS-B, per receiver (empty: the receiver's highest)

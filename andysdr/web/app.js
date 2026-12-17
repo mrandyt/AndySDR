@@ -3060,8 +3060,17 @@ $("adsbTable").querySelector("tbody").addEventListener("click", (e) => {
   if (a && a.lat != null) { ADS.view.lat = a.lat; ADS.view.lon = a.lon; ADS.view.user = true; }
   renderAdsbTable(); adsDraw();
 });
-$("adsbStart").onclick = () => send({ cmd: "adsb_start" });
-$("adsbStop").onclick = () => send({ cmd: "adsb_stop" });
+// ADS-B can run on the discone (default) or on the RSP2 when a 1090 MHz aerial is plugged into it (17 Dec)
+const adsOnRsp2 = () => adsLS("rx", "discone") === "rsp2";
+function adsRxUi() { $("adsbRx").value = adsOnRsp2() ? "rsp2" : "discone"; $("adsbAntL").hidden = !adsOnRsp2(); $("adsbAnt").value = adsLS("ant", "Antenna B"); }
+$("adsbRx").onchange = () => {
+  if (adsRunning()) send({ cmd: S.decoder === "adsb" ? "adsb_rsp2" : "adsb_stop", on: false, main: true });   // stop where it runs now
+  adsSetLS("rx", $("adsbRx").value); adsRxUi();
+};
+$("adsbAnt").onchange = () => adsSetLS("ant", $("adsbAnt").value);
+$("adsbStart").onclick = () => send(adsOnRsp2() ? { cmd: "adsb_rsp2", on: true, antenna: $("adsbAnt").value, main: true } : { cmd: "adsb_start" });
+$("adsbStop").onclick = () => send(S.decoder === "adsb" ? { cmd: "adsb_rsp2", on: false, main: true } : { cmd: "adsb_stop" });
+adsRxUi();
 $("adsbClear").onclick = () => { if (confirm("Clear the aircraft list?")) { send({ cmd: "adsb_clear" }); ADS.trails.clear(); ADS.list = []; renderAdsbTable(); adsDraw(); } };
 $("adsbPosSet").onclick = () => {
   const lat = $("adsbLat").value.trim(), lon = $("adsbLon").value.trim();
