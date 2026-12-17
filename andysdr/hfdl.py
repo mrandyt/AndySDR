@@ -270,3 +270,229 @@ def decode_user_data(symbols, m1, inverted=False):
         soft = ((a & b) + ((a ^ b) >> 1)).astype(np.uint8)
     nbits = len(soft) // 2
     return reverse_bits(viterbi27(soft, nbits))
+
+
+# ================================================================================================ radio part
+# Input: complex samples at 3 per symbol (5400 Hz), already through the matched filter, signal centred on 0 Hz.
+# 1. find the two A sequences with a *differential* correlator (immune to carrier frequency and phase),
+# 2. refine timing and frequency on the known A1 / A2 symbols, 3. identify M1, 4. take a complex gain from every known
+# block (A1 A2 M1 and all the T training sequences), interpolate it over the data symbols, 5. hand them to decode_user_data.
+A_SYM = 1.0 - 2.0 * A_BITS.astype(float)
+_DIFF = A_SYM[1:] * A_SYM[:-1]                               # 126 values +-1
+M1_SYM = [1.0 - 2.0 * s.astype(float) for s in M1_SEQ]
+PREAMBLE_SYMS = 2 * A_LEN + M1_LEN + M2_LEN + 9 * T_LEN       # 531: A1 A2 M1 M2 9 x T
+T0_SYM = T_SYMS[0]
+SYNC_THRESHOLD = 0.35
+M1_THRESHOLD = 0.30
+
+
+def frame_symbols_total(m1):
+    return PREAMBLE_SYMS + PARAMS[m1][1] * (DATA_FRAME_LEN + T_LEN)
+
+
+def _interp(y, t):
+    """Cubic (Lagrange) interpolation of the complex array y at fractional positions t."""
+    i = np.floor(t).astype(np.int64)
+    mu = t - i
+    c0 = -mu * (mu - 1) * (mu - 2) / 6.0
+    c1 = (mu + 1) * (mu - 1) * (mu - 2) / 2.0
+    c2 = -(mu + 1) * mu * (mu - 2) / 2.0
+    c3 = (mu + 1) * mu * (mu - 1) / 6.0
+    return c0 * y[i - 1] + c1 * y[i] + c2 * y[i + 1] + c3 * y[i + 2]
+
+
+def sync_metric(y):
+    """Differential correlation of the A1+A2 pair at every sample.  Returns rho (0..1) and the complex sum, both
+    indexed by the sample where A1 starts (same length as y, zero padded)."""
+    from scipy import signal
+    n = len(y)
+    rho = np.zeros(n)
+    cplx = np.zeros(n, complex)
+    for p in range(3):
+        s = y[p::3]
+        if len(s) < 2 * A_LEN + 4:
+            continue
+        z = s[1:] * np.conj(s[:-1])
+        c = signal.fftconvolve(z, _DIFF[::-1], mode="valid")
+        e = signal.fftconvolve(np.abs(z), np.ones(A_LEN - 1), mode="valid")
+        m = len(c) - A_LEN
+        if m <= 0:
+            continue
+        cs = c[:m] + c[A_LEN:A_LEN + m]
+        es = e[:m] + e[A_LEN:A_LEN + m]
+        idx = 3 * np.arange(m) + p
+        rho[idx] = np.abs(cs) / np.maximum(es, 1e-12)
+        cplx[idx] = cs
+    return rho, cplx
+
+
+class Frame:
+    """One decoded (or failed) frame."""
+    __slots__ = ("m1", "pdu", "crc_ok", "freq_hz", "snr_db", "train_err", "start", "kind", "length")
+
+    def __repr__(self):
+        return "Frame(m1=%s %s bps crc_ok=%s snr=%.1f dB freq=%+.1f Hz)" % (
+            self.m1, BIT_RATES[self.m1] if self.m1 is not None else "?", self.crc_ok, self.snr_db, self.freq_hz)
+
+
+def pdu_check(pdu):
+    """(kind, ok): MPDU header FCS (the SPDU check comes with the message layer)."""
+    if not len(pdu):
+        return "", False
+    if pdu[0] & 1:
+        hl = mpdu_header_len(pdu)
+        return "MPDU", bool(hl) and fcs_ok(pdu, hl)
+    return "SPDU", False
+
+
+class HfdlPhy:
+    def __init__(self, on_frame=None):
+        self.on_frame = on_frame
+        self.y = np.zeros(0, complex)
+        self.base = 0                    # absolute index of y[0]
+        self.scan = 0                    # absolute index to start looking for A1 from
+        self.found = 0                   # sync peaks examined
+        self.m1_ok = 0
+        self.frames = 0
+        self.good = 0
+
+    # --------------------------------------------------------------------------------------------- streaming
+    def process(self, y):
+        self.y = np.concatenate((self.y, np.asarray(y, complex)))
+        out = []
+        while True:
+            r = self._next()
+            if r is None:
+                break
+            if r is False:                 # need more samples
+                break
+            if isinstance(r, Frame):
+                out.append(r)
+        keep = max(0, self.scan - self.base - 3 * 200)
+        if keep > 20000:
+            self.y = self.y[keep:]
+            self.base += keep
+        return out
+
+    def _next(self):
+        """Handle the next sync candidate.  Returns a Frame, True (candidate rejected, go on), False (wait for more
+        data) or None (nothing left to look at)."""
+        lo = self.scan - self.base
+        seg = self.y[lo:]
+        if len(seg) < 3 * (PREAMBLE_SYMS + 20):
+            return None
+        rho, cplx = sync_metric(seg[:len(seg)])
+        valid = len(seg) - 3 * (2 * A_LEN + 8)
+        rho[max(valid, 0):] = 0
+        cand = int(np.argmax(rho))
+        if rho[cand] < SYNC_THRESHOLD:
+            self.scan = self.base + lo + max(valid, 0) - 3 * 8
+            return None
+        # local maximum refinement: take the strongest within +-1 symbol
+        a = max(0, cand - 4)
+        cand = a + int(np.argmax(rho[a:cand + 5]))
+        t0 = lo + cand                          # index in self.y
+        self.found += 1
+        res = self._frame_at(t0, cplx[cand])
+        if res is False:
+            self.scan = self.base + t0 - 6
+            return False
+        if res is None:
+            self.scan = self.base + t0 + 3 * (A_LEN + 10)
+            return True
+        self.scan = self.base + int(t0) + res.length - 6
+        return res
+
+    # --------------------------------------------------------------------------------------------- one frame
+    def _frame_at(self, t0, c_diff):
+        y = self.y
+        dphi = float(np.angle(c_diff))                    # carrier rotation per symbol from the differential peak
+        need = 3 * (PREAMBLE_SYMS + 6)
+        if t0 + need > len(y) or t0 < 3:
+            return False
+        # ---- timing: coherent A1/A2 correlation on a grid of fractional offsets around the differential peak
+        i2 = np.arange(2 * A_LEN)
+        a2 = np.concatenate((A_SYM, A_SYM))
+        rot = np.exp(-1j * dphi * i2)
+        best, best_off = -1.0, 0.0
+        for off in np.arange(-1.75, 1.76, 0.25):
+            u = _interp(y, t0 + off + 3.0 * i2) * rot
+            g1 = abs(np.sum(u[:A_LEN] * a2[:A_LEN])) + abs(np.sum(u[A_LEN:] * a2[A_LEN:]))
+            if g1 > best:
+                best, best_off = g1, off
+        t0 = t0 + best_off
+        # ---- frequency refinement from the phase step between the two A blocks
+        u = _interp(y, t0 + 3.0 * i2)
+        g1 = np.sum(u[:A_LEN] * rot[:A_LEN] * A_SYM)
+        g2 = np.sum(u[A_LEN:] * rot[A_LEN:] * A_SYM)
+        dphi += float(np.angle(g2 * np.conj(g1))) / A_LEN
+        # ---- all preamble symbols up to the end of the training sequences
+        n = PREAMBLE_SYMS
+        t_idx = np.arange(n)
+        u = _interp(y, t0 + 3.0 * t_idx)
+        u = u * np.exp(-1j * dphi * t_idx)
+        # ---- M1: which of the eight frame types?
+        g1 = np.sum(u[:A_LEN] * A_SYM)
+        g2 = np.sum(u[A_LEN:2 * A_LEN] * A_SYM)
+        ph1 = np.angle(g1)
+        slope = float(np.angle(g2 * np.conj(g1))) / A_LEN
+        k = np.arange(M1_LEN)
+        m1_idx = 2 * A_LEN + k
+        ref = np.exp(-1j * (ph1 + slope * (m1_idx - (A_LEN - 1) / 2.0)))
+        um = u[m1_idx] * ref
+        norm = float(np.sum(np.abs(um))) + 1e-12
+        cm = [abs(np.sum(um * M1_SYM[j])) / norm for j in range(8)]
+        m1 = int(np.argmax(cm))
+        if cm[m1] < M1_THRESHOLD:
+            return None
+        self.m1_ok += 1
+        total = frame_symbols_total(m1)
+        if t0 + 3 * (total + 6) > len(y):
+            return False
+        f = Frame()
+        f.m1, f.start = m1, self.base + int(t0)
+        # ---- everything: symbols, carrier from the known blocks
+        t_idx = np.arange(total)
+        u = _interp(y, t0 + 3.0 * t_idx) * np.exp(-1j * dphi * t_idx)
+        known = [(0, A_LEN, A_SYM), (A_LEN, A_LEN, A_SYM), (2 * A_LEN, M1_LEN, M1_SYM[m1])]
+        for kk in range(9):
+            known.append((2 * A_LEN + M1_LEN + M2_LEN + kk * T_LEN, T_LEN, T0_SYM))
+        data_pos = []
+        pos = PREAMBLE_SYMS
+        for j in range(PARAMS[m1][1]):
+            data_pos.append(pos)
+            known.append((pos + DATA_FRAME_LEN, T_LEN, T0_SYM))
+            pos += DATA_FRAME_LEN + T_LEN
+        cen = np.array([s + (ln - 1) / 2.0 for s, ln, _ in known])
+        g = np.array([np.sum(u[s:s + ln] * np.conj(sym.astype(complex))) / ln for s, ln, sym in known])
+        order = np.argsort(cen)
+        cen, g = cen[order], g[order]
+        ph = np.unwrap(np.angle(g))
+        mag = np.abs(g)
+        d_idx = np.concatenate([np.arange(p, p + DATA_FRAME_LEN) for p in data_pos])
+        gp = np.interp(d_idx, cen, ph)
+        gm = np.interp(d_idx, cen, mag)
+        data = u[d_idx] / np.maximum(gm, 1e-9) * np.exp(-1j * gp)
+        # quality: error on the T training blocks
+        tb = [(s, ln, sym) for s, ln, sym in known if ln == T_LEN]
+        err = []
+        bad = 0
+        for s, ln, sym in tb:
+            gi = np.interp(s + (ln - 1) / 2.0, cen, ph)
+            gmi = np.interp(s + (ln - 1) / 2.0, cen, mag)
+            r = u[s:s + ln] / max(gmi, 1e-9) * np.exp(-1j * gi)
+            err.append(np.mean(np.abs(r - sym) ** 2))
+            bad += int(np.sum(np.real(r) * sym < 0))
+        f.snr_db = float(-10 * np.log10(max(np.mean(err), 1e-6)))
+        f.train_err = bad / float(len(tb) * T_LEN)
+        f.freq_hz = dphi * SYMRATE / (2 * np.pi)
+        pdu = decode_user_data(data, m1)
+        f.pdu = pdu
+        f.kind, f.crc_ok = pdu_check(pdu)
+        self.frames += 1
+        if f.crc_ok:
+            self.good += 1
+        f.length = 3 * total
+        if self.on_frame:
+            self.on_frame(f)
+        return f
