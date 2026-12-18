@@ -39,6 +39,7 @@ from .ft8 import Ft8Decoder, match_freq
 from .morse import MorseDecoder
 from .acars import AcarsDecoder
 from .vdl2 import Vdl2Decoder
+from .hfdl import HfdlBand
 from .radiosonde import RadiosondeDecoder
 from . import capturemeta, imgcheck
 from .sstv import SstvDecoder
@@ -106,6 +107,8 @@ DECODERS = {
                "help": "AM, 131.xxx MHz (UK: 131.525, 131.725, 131.825). Reads the airline text messages: registration, flight, label and message. See the AIRCRAFT TEXT tab."},
     "vdl2":   {"name": "VDL Mode 2 aircraft data link (built in)", "exe": None,
                "help": "136.xxx MHz (UK: 136.975 is the busiest, then 136.725-136.925). Reads the digital aircraft data link (D8PSK, 10.5 kbaud) and lists the ACARS messages inside it in the AIRCRAFT TEXT tab."},
+    "hfdl":   {"name": "HFDL aircraft data link on HF (built in)", "exe": None,
+               "help": "HF 2.9-22 MHz (USB). Reads the long-range aircraft data link that ocean-crossing airliners use: logons, position and performance reports and ACARS text, from every ground station channel in the band at once. AUTO follows the time of day (lower bands at night, higher by day); or pick a band. Works with the loop on the RSP2. ACARS messages are listed in AIRCRAFT TEXT."},
     "sonde":  {"name": "Radiosondes / weather balloons RS41 (built in)", "exe": None,
                "help": "Narrow FM, 400-406 MHz. Reads the Vaisala RS41 balloons the Met Office launches: position, height, speed and serial. See the SONDES tab."},
     "adsb":   {"name": "ADS-B aircraft 1090 MHz (built in)", "exe": None,
@@ -371,6 +374,9 @@ class DecoderManager:
         self.acars = None
         self.sonde = None
         self.vdl2 = None
+        self.hfdl = None
+        self.hfdl_status = {}
+        self.hfdl_log = []         # newest non-ACARS HFDL messages (squitters, logons, position reports)
         self.datalink = None       # set by the radio: the ACARS / radiosonde message store
         self.acars_status = {}
         self.sonde_status = {}
@@ -447,6 +453,27 @@ class DecoderManager:
     def _vdl2_status(self, st):
         self.vdl2_status = st
         self.emit("datalink_status", {"vdl2": st})
+
+    def _hfdl_status(self, st):
+        self.hfdl_status = st
+        self.emit("datalink_status", {"hfdl": st})
+
+    def _hfdl_msgs(self, msgs):
+        """Messages from the HFDL decoder: ACARS text goes to AIRCRAFT TEXT, everything is logged and sent to the HFDL list."""
+        from .hfdl_msg import summary
+        for m in msgs:
+            a = m.get("acars")
+            line = f"HFDL {m['freq']} kHz {m.get('bps', '')} bps: {summary(m)}"
+            self.log(line.replace("\n", " "))
+            row = {"t": time.strftime("%H:%M:%S"), "freq": int(m["freq"]) * 1000, "bps": m.get("bps"), "snr": m.get("snr"),
+                   "dir": m["dir"], "src": m["src"], "dst": m["dst"], "type": m["type"], "text": " | ".join(m["lines"])[:400],
+                   "flight": m.get("flight") or ""}
+            self.hfdl_log = (self.hfdl_log + [row])[-200:]
+            self.emit("hfdl_msg", row)
+            if a and self.datalink:
+                who = m["src"] if m["dir"] == "down" else m["dst"]
+                icao = who[who.find("(") + 1:who.find(")")] if "(" in who else ""
+                self.datalink.add_acars(dict(a, via="HFDL", icao=icao), int(m["freq"]) * 1000)
 
     def _stdc_msg(self, m, freq=None):
         """An Inmarsat-C safety broadcast (EGC): into HISTORY, the decoder log and the event list.  `freq` comes from
@@ -679,6 +706,10 @@ class DecoderManager:
             elif dec_id == "vdl2":
                 self.vdl2 = Vdl2Decoder(on_message=self._acars_msg, on_status=self._vdl2_status)
                 self.log("VDL2 decoder running (D8PSK 10.5 kbaud) - ACARS messages appear in the AIRCRAFT TEXT tab")
+            elif dec_id == "hfdl":
+                self.hfdl = HfdlBand(on_message=self._hfdl_msgs, on_status=self._hfdl_status)
+                self.hfdl_log = []
+                self.log("HFDL decoder running (HF aircraft data link, USB) - ACARS text appears in the AIRCRAFT TEXT tab")
             elif dec_id == "sonde":
                 self.sonde = RadiosondeDecoder(on_sonde=self._sonde_rec, on_status=self._sonde_status)
                 self.log("Radiosonde decoder running (RS41, narrow FM) - balloons appear in the SONDES tab")
@@ -1393,6 +1424,7 @@ class DecoderManager:
         self.acars = None
         self.sonde = None
         self.vdl2 = None
+        self.hfdl = None
         if self.active:
             self.log("Decoder stopped")
         self.active = None
@@ -1648,6 +1680,8 @@ class DecoderManager:
                 self.sonde.process(out["disc"])
             elif a == "vdl2" and self.vdl2 and out.get("iq48") is not None:
                 self.vdl2.process(out["iq48"])
+            elif a == "hfdl" and self.hfdl and out.get("iq240") is not None:
+                self.hfdl.process(out["iq240"])
             elif a == "dsd" and self.tcp and self.netdmr is None:
                 d = out["disc"]
                 if self.settings.get("dsd_dc_remove", True) and getattr(self, "dsd_cond", None):

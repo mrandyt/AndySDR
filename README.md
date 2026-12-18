@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.1.54** – **ADS-B on the RSP2**: a *Receiver* picker in the ADS-B tab lets a 1090 MHz aerial on the RSP2 (Antenna A or B) do the aircraft watch; the discone steps aside while it runs and takes ADS-B back on Stop. (2.1.53: **Clearer ADS-B spectrum note**: on the Discone running ADS-B the spectrum area now says ADS-B is working and has no spectrum (it used to say "idle"), and points to the Aircraft tab.
+**Latest: 2.2.0** – **HFDL, the long-range aircraft data link on shortwave**: AIRCRAFT TEXT has a new *Start HFDL* button. With the loop on the RSP2 it reads every HFDL ground-station channel in a band at once (about 3 to 22 MHz), hops between the best bands for the time of day or stays on the one you pick, and lists logons, position and performance reports and the ACARS text of ocean-crossing airliners (marked HFDL). Written from scratch in Python, with the frame format and the system table taken from the GPL dumphfdl project.
+
+Previous (2.1.54): **ADS-B on the RSP2**: a *Receiver* picker in the ADS-B tab lets a 1090 MHz aerial on the RSP2 (Antenna A or B) do the aircraft watch; the discone steps aside while it runs and takes ADS-B back on Stop. (2.1.53: **Clearer ADS-B spectrum note**: on the Discone running ADS-B the spectrum area now says ADS-B is working and has no spectrum (it used to say "idle"), and points to the Aircraft tab.
 
 Previous (2.1.52): – **Phone L-band page fits the screen**: a long unbroken line in a ship message (a row of dashes, a long code) no longer stretches the L-band box wider than the phone, which cut off the text and the buttons. Long lines now wrap.
 

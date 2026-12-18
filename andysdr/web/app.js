@@ -230,7 +230,7 @@ function send(o) {
 }
 const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
 // which receiver a decoder belongs on, whatever you are viewing; every other decoder starts on the receiver you are viewing
-const DEC_RX = { adsb: "discone", vdl2: "discone", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "discone", tetrapol: "discone" };
+const DEC_RX = { adsb: "discone", vdl2: "discone", hfdl: "lband", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "discone", tetrapol: "discone" };
 // with the RSP2 kept for HF (Andy, 12-13 Dec) every VHF / UHF decoder runs on the discone, whichever receiver you are viewing;
 // the HF ones (WEFAX, FT8, WSPR, RTTY, MORSE, SSTV) stay on the RSP2 and its loop
 const DEC_DISCONE_WHEN_HF = ["dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "adsb", "vdl2"];
@@ -355,7 +355,7 @@ function onJSON(m) {
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
     case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
-    case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); break;
+    case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); hfdlRender(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
     case "device": DEV = d; renderDevice(); break;
@@ -370,6 +370,8 @@ function onJSON(m) {
     case "sondehub": onSondeHub(d); break;
     case "morse": onMorse(d); break;
     case "acars": addAcars(d); break;
+    case "hfdl_msg": hfdlAdd(d); break;
+    case "hfdl_band": HFDL.band = `${d.label.replace(/ \(.*\)/, "")}${d.auto ? " (auto)" : ""}`; hfdlRender(); break;
     case "acars_info": acarsInfoShow(d); break;
     case "sonde": addSonde(d); break;
     case "datalink_all": DL.acars = d.acars || []; DL.sondes = {}; (d.sondes || []).forEach((r) => (DL.sondes[r.id] = r)); renderAcars(); renderSondes(); break;
@@ -445,6 +447,7 @@ function onHello(h) {
   if (h.mesh) { MESH = h.mesh; MESHMSG = h.mesh_history || []; renderMesh(); }
   if (h.meshsdr) onMeshSdr(h.meshsdr);
   if (h.datalink) dlHello(h.datalink);
+  if (h.hfdl_log) { HFDL.rows = h.hfdl_log; hfdlList(); }
   $("chkZipLink").href = `/api/diagnostics.zip?token=${encodeURIComponent(token)}`;
   $("chkZipLink").hidden = !!isLocal; $("chkZipLocal").hidden = !isLocal;
   LH.rows = (h.lastheard || []).map((r) => Object.assign(r, { _rx: Date.now() - (r.live ? 0 : 60000) })); renderHeard(); lhDb(h.dmrdb);
@@ -2216,10 +2219,10 @@ function renderActivity(list) {
 
 /* ----- decoders ----- */
 const DECTAB_GROUPS = [["VOICE", ["dsd", "tetra", "tetrapol"]],
-  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism"]],
+  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "hfdl", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism"]],
   ["PICTURES", ["wefax", "sstv", "lrpt", "metop", "goes"]]];
 const DECTAB_SHORT = { dsd: "DIGITAL VOICE", tetra: "TETRA", tetrapol: "TETRAPOL", pager: "PAGER", data: "APRS / DTMF", acars: "ACARS",
-  vdl2: "VDL2", aero: "AERO", adsb: "ADS-B", sonde: "SONDE", ft8: "FT8 / FT4", wspr: "WSPR", rtty: "RTTY", morse: "MORSE",
+  vdl2: "VDL2", hfdl: "HFDL", aero: "AERO", adsb: "ADS-B", sonde: "SONDE", ft8: "FT8 / FT4", wspr: "WSPR", rtty: "RTTY", morse: "MORSE",
   meshsdr: "MESHCORE", ism: "SENSORS", wefax: "WEFAX", sstv: "SSTV", lrpt: "METEOR LRPT", metop: "METOP", goes: "GOES" };
 function renderDecoders() {
   // laid out like the DECODE panel (12 Dec): sections, short names on equal buttons, the full name in the tooltip
@@ -2407,6 +2410,38 @@ const AERO_CH = [[1546100000, "p1200", "1200 bit/s", "AERO 1200"], [1546115000, 
   [1539705000, "stdc", "STD-C land earth station: Eik, Norway (301)", "STD-C Norway 2"],
   [0, "scan", "Scan the whole L-band (1537-1546 MHz) for live carriers"]];
 const ACARS_MAX_ROWS = 300;
+// ---- HFDL (HF aircraft data link): one Start button, a band picker and a list of what was heard
+const HFDL_BANDS = [[2980, "3 MHz"], [3477, "3.5 MHz"], [3901, "3.9 MHz"], [4672, "4.7 MHz"], [5521, "5.5 MHz"], [5672, "5.7 MHz"], [6596, "6.6 MHz"],
+  [6713, "6.7 MHz"], [8902, "8.9 MHz"], [10061, "10.1 MHz"], [11267, "11.3 MHz"], [11372, "11.4 MHz"], [13309, "13.3 MHz"], [15026, "15 MHz"],
+  [17944, "17.9 MHz"], [21964, "22 MHz"]];
+const HFDL = { rows: [], band: "" };
+$("hfdlBand").innerHTML = '<option value="auto">AUTO (follows the time of day)</option>' + HFDL_BANDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+function hfdlRender() {
+  const on = S.decoder === "hfdl", st = DL.status.hfdl || {};
+  $("hfdlLed").className = "led" + (on ? (st.good ? " on" : " amber on") : "");
+  $("hfdlBox").hidden = !(on || HFDL.rows.length);
+  $("hfdlStart").textContent = on ? "■ Stop HFDL" : "▶ Start HFDL";
+  if (!on) { $("hfdlStat").textContent = "HFDL is off"; }
+  else {
+    const mhz = st.center_hz ? (st.center_hz / 1e6).toFixed(2) + " MHz" : "…";
+    $("hfdlStat").textContent = `Listening on ${mhz} · ${st.channels || 0} channels · ${st.good || 0} good frame${st.good === 1 ? "" : "s"}` +
+      (st.bad ? `, ${st.bad} damaged` : "") + (st.sync ? ` · ${st.sync} signals seen` : "") + (HFDL.band ? ` · ${HFDL.band}` : "");
+  }
+  $("hfdlCount").textContent = HFDL.rows.length ? `${HFDL.rows.length} message${HFDL.rows.length === 1 ? "" : "s"}` : "";
+}
+function hfdlRow(m) {
+  const f = (m.freq / 1000).toFixed(0);
+  return `<tr><td class="t">${esc(m.t)}</td><td class="f" data-f="${m.freq}">${f}</td><td>${m.bps || ""}</td><td>${m.snr != null ? m.snr + " dB" : ""}</td>` +
+    `<td>${esc(m.src)}</td><td>${esc(m.dst)}</td><td class="msg"><b>${esc(m.type)}</b>${m.text ? " – " + esc(m.text) : ""}</td></tr>`;
+}
+function hfdlList() { $("hfdlTable").querySelector("tbody").innerHTML = HFDL.rows.slice(-150).reverse().map(hfdlRow).join(""); hfdlRender(); }
+function hfdlAdd(m) {
+  HFDL.rows.push(m); if (HFDL.rows.length > 400) HFDL.rows.splice(0, HFDL.rows.length - 400);
+  if ($("tab-acars").classList.contains("active")) hfdlList(); else hfdlRender();
+}
+$("hfdlStart").onclick = () => send(S.decoder === "hfdl" ? { cmd: "decoder", id: "" } : { cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value });
+$("hfdlBand").onchange = () => { if (S.decoder === "hfdl") send({ cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value }); };
+setInterval(() => { if ($("tab-acars").classList.contains("active")) hfdlRender(); }, 2000);
 function dlHello(d) {
   DL.acars = d.acars || []; DL.sondes = {}; (d.sondes || []).forEach((r) => (DL.sondes[r.id] = r));
   DL.dirA = d.acars_dir || ""; DL.dirS = d.sonde_dir || "";
@@ -2420,6 +2455,7 @@ function dlBadges() {
 function dlStatus(d) {
   if (d.acars) DL.status.acars = d.acars;
   if (d.vdl2) DL.status.vdl2 = d.vdl2;
+  if (d.hfdl) { DL.status.hfdl = d.hfdl; hfdlRender(); }
   if (d.aero) { DL.status.aero = d.aero; renderAero(); }
   if (d.sonde) DL.status.sonde = d.sonde;
   if ($("tab-acars").classList.contains("active")) acarsCount();
@@ -3544,11 +3580,11 @@ const Q_DIGI = [
 const Q_DECS = [
   ["DMR", "dsd", "dmr"], ["P25", "dsd", "p25p1"], ["NXDN", "dsd", "nxdn48"], ["dPMR", "dsd", "dpmr"], ["M17", "dsd", "m17"],
   ["TETRA", "tetra", ""], ["TETRAPOL", "tetrapol", ""], ["PAGER", "pager", ""], ["APRS", "data", ""], ["WEFAX", "wefax", ""], ["SSTV", "sstv", ""],
-  ["ACARS", "acars", ""], ["VDL2", "vdl2", ""], ["AERO", "aero", ""], ["SONDE", "sonde", ""], ["LRPT", "lrpt", ""], ["METOP", "metop", ""], ["ADS-B", "adsb", ""], ["FT8", "ft8", "ft8"], ["FT4", "ft8", "ft4"], ["MORSE", "morse", ""],
+  ["ACARS", "acars", ""], ["VDL2", "vdl2", ""], ["HFDL", "hfdl", ""], ["AERO", "aero", ""], ["SONDE", "sonde", ""], ["LRPT", "lrpt", ""], ["METOP", "metop", ""], ["ADS-B", "adsb", ""], ["FT8", "ft8", "ft8"], ["FT4", "ft8", "ft4"], ["MORSE", "morse", ""],
 ];
 const Q_DEC_TIPS = { dmr: "DMR digital voice", p25p1: "P25 Phase 1 digital voice", nxdn48: "NXDN 4800 digital voice", dpmr: "dPMR digital voice",
   m17: "M17 digital voice", tetra: "TETRA network and call signalling (25 kHz, DIG25)", tetrapol: "TETRAPOL control-channel signalling (12.5 kHz, DIG) – used in France and parts of Europe, not the UK; no speech", pager: "POCSAG / FLEX pagers – messages appear in PAGER MESSAGES",
-  aero: "Inmarsat AERO aircraft messages via satellite (1545 MHz, needs an L-band antenna with LNA) – listed in AIRCRAFT TEXT", acars: "ACARS aircraft text messages (AM, 131 MHz) – listed in AIRCRAFT TEXT", vdl2: "VDL2 digital aircraft data link (136 MHz) – ACARS inside it is listed in AIRCRAFT TEXT", sonde: "Radiosonde weather balloons (RS41, 400–406 MHz) – listed in SONDES",
+  aero: "Inmarsat AERO aircraft messages via satellite (1545 MHz, needs an L-band antenna with LNA) – listed in AIRCRAFT TEXT", acars: "ACARS aircraft text messages (AM, 131 MHz) – listed in AIRCRAFT TEXT", vdl2: "VDL2 digital aircraft data link (136 MHz) – ACARS inside it is listed in AIRCRAFT TEXT", hfdl: "HFDL long-range aircraft data link on shortwave (3–22 MHz, needs the HF loop) – listed in AIRCRAFT TEXT", sonde: "Radiosonde weather balloons (RS41, 400–406 MHz) – listed in SONDES",
   data: "APRS, DTMF, ZVEI, EAS", wefax: "Weather fax charts (USB mode)", sstv: "SSTV pictures", lrpt: "Meteor-M satellite pictures",
   adsb: "Aircraft tracking on 1090 MHz – opens the ADS-B tab data", goes: "GOES-East/West HRIT images on 1694.1 MHz (needs a dish and LNA)", metop: "Metop-B/C AHRPT images on 1701.3 MHz (needs a dish, an LNA and the 6 or 10 MS/s sample rate)",
   ft8: "FT8 weak-signal digital (USB, 15 s slots) – messages appear in the FT8 tab", ft4: "FT4 (USB, 7.5 s slots)", morse: "Morse code (CW) decoder – opens a box with a ticker tape and the most popular Morse frequencies" };
@@ -6020,7 +6056,7 @@ $("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
 
 // ---- starting a decoder yourself opens the window where its output appears
-const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
   pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);

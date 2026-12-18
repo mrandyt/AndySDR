@@ -690,6 +690,7 @@ class Server:
             "ism": r.ism.snapshot(),
             "pager": r.pager.snapshot(),
             "datalink": r.datalink.snapshot(),
+            "hfdl_log": list(getattr(r.decoders, "hfdl_log", []))[-100:],
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "ft8": r.decoders.ft8_history[-300:],

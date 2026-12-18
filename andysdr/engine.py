@@ -66,7 +66,7 @@ AG_DROP_MAX_DB = 20.0    # ... and whatever the fractions work out at, never fur
 # left - FM voice, pagers, packet - is what the automatic gain was written for, where only the frequency carries
 # meaning and backing off a distorting signal genuinely helps.
 AG_STEADY = frozenset({"adsb", "meshsdr", "ism", "aero", "goes", "metop", "lrpt", "acars", "wefax", "sstv",
-                       "vdl2", "ft8", "wspr", "rtty", "sonde"})
+                       "vdl2", "ft8", "wspr", "rtty", "sonde", "hfdl"})
 FREQ_CHECK_EVERY_S = 6.0     # how often to check where the carrier really is during a pass
 
 AUTO_MODE_VOTES = 4          # readings in a row, all taken on a real signal, before the demodulator is changed
@@ -184,6 +184,8 @@ class Radio:
         self.stationlog = StationLog(lambda: self.s.get("stations_folder") or default_folder())
         self.decoders.stationlog = self.stationlog
         self._ft8hop_t = 0.0
+        self._hfdl_hop = None         # {groups, order, i, auto, t, group} while HFDL is running
+        self._hfdl_own = False        # True while AndySDR itself moves the VFO for HFDL (so that does not stop the decoder)
         self.pager = PagerStore(settings, self._emit)
         self.datalink = DatalinkStore(settings, self._emit)
         self.decoders.datalink = self.datalink
@@ -814,6 +816,10 @@ class Radio:
             self.decoders.stop()              # moved off the sensor band: rtl_433 would only be listening to nothing
         if self.decoders.active == "adsb" and abs(f - ADSB_FREQ) > 1000000:
             self.decoders.stop()              # tuned away from 1090 MHz: the aircraft decoder is no use here
+        if (self.decoders.active == "hfdl" and not getattr(self, "_hfdl_own", False) and self.decoders.hfdl
+                and abs(f - self.decoders.hfdl.center) > 20000):
+            self.decoders.stop()              # moved off the HFDL window by hand: its channels are no longer in the samples
+            self._hfdl_hop = None
         if abs(f - self.freq) > 1000:
             self._auto_reset()
         fs = self.dev.sample_rate if self.dev else 2400000
@@ -869,7 +875,7 @@ class Radio:
         self.call(do)
 
     def _auto_feed(self, out):
-        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero"):
+        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl"):
             return
         # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
         if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
@@ -1972,6 +1978,8 @@ class Radio:
                 self._begin_adsb()
             elif dec_id == "meshsdr":
                 self.start_meshsdr()
+            elif dec_id == "hfdl":
+                self._begin_hfdl(sub)
             elif dec_id == "ism":
                 self.start_ism()
             elif dec_id in ("goes", "metop"):
@@ -2011,6 +2019,71 @@ class Radio:
                     self._tune(self.freq, force=True)       # back to the normal off-centre tuning
             self._push_state(True)
         self.call(do)
+
+    # ------------------------------------------------------------------ HFDL (HF aircraft data link)
+    HFDL_DWELL_S = 50          # how long one band is listened to before moving on (a ground station sends a squitter every ~32 s)
+    HFDL_DWELL_BUSY_S = 120    # ... and how long it stays when frames are decoding
+    HFDL_HOP_BANDS = 8         # AUTO cycles through the best 8 band groups for the time of day
+
+    def _hfdl_groups(self):
+        from . import hfdl as _h
+        return _h.band_groups()
+
+    def _begin_hfdl(self, sub="auto"):
+        """Tune the loop to the middle of an HFDL band group and start reading every ground-station channel in it.
+
+        sub is "auto" (follow the time of day and hop between bands) or a group centre in kHz (stay on that band)."""
+        from . import hfdl as _h
+        self._stop_scan()
+        self._auto_reset()
+        self.channel = None
+        groups = self._hfdl_groups()
+        auto = not str(sub).isdigit()
+        if auto:
+            order = _h.group_order(groups, time.gmtime().tm_hour)[:self.HFDL_HOP_BANDS]
+        else:
+            want = int(sub) * 1000
+            order = [min(range(len(groups)), key=lambda i: abs(groups[i]["center_hz"] - want))]
+        if self.dev and self.dev.sample_rate < 250000:
+            self.s["sample_rate"] = 2400000
+            self._open_device(self.dev.key)
+        if not self.decoders.start("hfdl"):
+            return
+        self._hfdl_hop = {"groups": groups, "order": order, "i": 0, "auto": auto, "t": time.time()}
+        self._hfdl_go(0)
+        self._emit("event", {"level": "info", "text": "HFDL: listening%s - HF aircraft data link needs the loop antenna (USB, 3-22 MHz)"
+                             % (" and hopping between the best bands for this time of day" if auto else "")})
+
+    def _hfdl_go(self, i):
+        """Move the receiver to the i-th group of the current hop list."""
+        h = self._hfdl_hop
+        g = h["groups"][h["order"][i % len(h["order"])]]
+        h["i"], h["t"], h["group"] = i % len(h["order"]), time.time(), g
+        self._hfdl_own = True
+        try:
+            self._tune(g["center_hz"], "USB", force=True)
+        finally:
+            self._hfdl_own = False
+        d = self.decoders.hfdl
+        if d:
+            d.set_channels(g["center_hz"], g["freqs"])
+        self.discard = 3
+        self.spec_fresh = False
+        self._emit("hfdl_band", {"label": g["label"], "center": g["center_hz"], "channels": len(g["freqs"]), "auto": h["auto"]})
+        self._push_state(True)
+
+    def _hfdl_tick(self, now):
+        h = getattr(self, "_hfdl_hop", None)
+        if not h:
+            return
+        if self.decoders.active != "hfdl" or not self.decoders.hfdl:
+            self._hfdl_hop = None
+            return
+        if not h["auto"] or len(h["order"]) < 2:
+            return
+        busy = any(c.last and now - c.last < 45 for c in self.decoders.hfdl.ch.values())
+        if now - h["t"] >= (self.HFDL_DWELL_BUSY_S if busy else self.HFDL_DWELL_S):
+            self._hfdl_go(h["i"] + 1)
 
     # ------------------------------------------------------------------ ADS-B
     def _begin_adsb(self):
@@ -2744,6 +2817,7 @@ class Radio:
                 pass
             self._gcal_watch(time.time())     # runs even when no samples arrive, which is the case it is there for
             self._ft8hop_tick(time.time())
+            self._hfdl_tick(time.time())
             if getattr(self, "_reopen_req", False):
                 try:
                     self._reopen_now()

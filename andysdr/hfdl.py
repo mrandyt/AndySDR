@@ -628,6 +628,7 @@ class HfdlBand:
             self.bad += 1
             return
         self.good += 1
+        self.last_status = 0.0                  # tell the screen about it on the next block
         if c:
             c.good += 1
             c.snr = fr.snr_db
