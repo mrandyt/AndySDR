@@ -3612,7 +3612,7 @@ function buildQuick() {
   // the decoders under three small headings: voice, data & messages, pictures
   const decBtn = (n) => { const i = Q_DECS.findIndex((d) => d[0] === n); if (i < 0) return ""; const d = Q_DECS[i]; return `<button class="key q" data-d="${i}" title="${Q_DEC_TIPS[d[2] || d[1]]}">${d[0]}</button>`; };
   const DEC_GROUPS = [["VOICE", ["DMR", "P25", "NXDN", "dPMR", "M17", "TETRA", "TETRAPOL"]],
-    ["DATA &amp; MESSAGES", ["PAGER", "APRS", "ACARS", "VDL2", "AERO", "ADS-B", "SONDE", "FT8", "FT4", "MORSE"]],
+    ["DATA &amp; MESSAGES", ["PAGER", "APRS", "ACARS", "VDL2", "HFDL", "AERO", "ADS-B", "SONDE", "FT8", "FT4", "MORSE"]],
     ["PICTURES", ["WEFAX", "SSTV", "LRPT", "METOP"]]];
   const decSeen = DEC_GROUPS.flatMap((g) => g[1]), decExtra = Q_DECS.map((d) => d[0]).filter((n) => !decSeen.includes(n));   // anything added to Q_DECS later still shows up
   $("qDec").innerHTML = `<button class="key q" data-d="autoid" title="Automatic signal identification (Auto ID): AndySDR picks the mode and decoder for you">AUTO</button>` +
