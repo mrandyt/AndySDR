@@ -2291,6 +2291,8 @@ function decSrcOf(text, rxTag) {
   if (rxTag === "rx3") return "discone";
   if (rxTag === "rx2") return "meteor";
   if (/^(Receiver 4:|STD-C)/.test(text || "")) return "stdc";     // the L-band dongle (STD-C safety bulletins and its SatDump lines)
+  if (/^Receiver 3:/.test(text || "")) return "discone";           // the discone's own status lines ("Receiver 3: manual radio on ...")
+  if (/^(Receiver 2:|Second receiver)/.test(text || "")) return "meteor";
   return "lband";                                                  // everything else is the main radio (RSP2)
 }
 function decShown() { const v = $("decSrc").value; return v === "follow" ? (window.RXID || "lband") : v; }
