@@ -612,6 +612,7 @@
       <button class="btn primary" id="hfdlStart" title="Starts reading HFDL, the long-range aircraft data link on shortwave (3-22 MHz). Uses the HF loop on the RSP2. AUTO listens to the best bands for the time of day, a few minutes each.">▶ Start HFDL</button>
       <label class="small muted" title="AUTO hops between the bands most likely to be open now (low bands at night, higher by day). Pick one band to stay on it.">HFDL band <select class="inp" id="hfdlBand"><option value="auto">AUTO (follows the time of day)</option></select></label>
       <span class="led" id="hfdlLed"></span> <span class="small" id="hfdlStat">HFDL is off</span>
+      <div class="small muted" id="hfdlLevels" style="width:100%" title="Is anything arriving? Burst = how far the loudest moment of the last 40 seconds rose above that channel's quiet level (a real HFDL signal shows +6 dB or more). Sync score = how well the start-of-frame pattern matched, best of the last 40 seconds; a frame needs 0.35."></div>
       <div id="hfdlBox" class="small" style="margin:6px 0 0;width:100%" hidden>
         <h4 style="margin:4px 0">HFDL ground-station and aircraft traffic <span class="muted small" id="hfdlCount"></span></h4>
         <div class="tablewrap" style="max-height:14em;overflow:auto"><table class="grid" id="hfdlTable"><thead><tr><th>Time</th><th>kHz</th><th>bit/s</th><th>SNR</th><th>From</th><th>To</th><th>What</th></tr></thead><tbody></tbody></table></div>

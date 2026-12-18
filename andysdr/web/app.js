@@ -2427,6 +2427,13 @@ function hfdlRender() {
     $("hfdlStat").textContent = `Listening on ${mhz} · ${st.channels || 0} channels · ${st.good || 0} good frame${st.good === 1 ? "" : "s"}` +
       (st.bad ? `, ${st.bad} damaged` : "") + (st.sync ? ` · ${st.sync} signals seen` : "") + (HFDL.band ? ` · ${HFDL.band}` : "");
   }
+  const lv = $("hfdlLevels");
+  if (!on || !st.per) lv.textContent = "";
+  else {
+    const top = st.per.slice().sort((a, b) => b.burst_db - a.burst_db).slice(0, 3).map((p) => `${p.khz} kHz +${Math.max(0, p.burst_db).toFixed(0)} dB`).join(" · ");
+    const bs = st.per.reduce((a, p) => (p.rho > a.rho ? p : a), { rho: 0, khz: 0 });
+    lv.textContent = `Input ${st.in_db} dB · noise ${st.floor_db} dB · loudest bursts: ${top} · best sync score ${bs.rho.toFixed(2)} (${bs.khz} kHz, a frame needs ${st.need_rho})`;
+  }
   $("hfdlCount").textContent = HFDL.rows.length ? `${HFDL.rows.length} message${HFDL.rows.length === 1 ? "" : "s"}` : "";
 }
 function hfdlRow(m) {

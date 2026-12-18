@@ -354,6 +354,7 @@ class HfdlPhy:
         self.base = 0                    # absolute index of y[0]
         self.scan = 0                    # absolute index to start looking for A1 from
         self.found = 0                   # sync peaks examined
+        self.rho_hist = []               # best A1+A2 sync score of each recent look (about 40 s)
         self.m1_ok = 0
         self.frames = 0
         self.good = 0
@@ -387,6 +388,9 @@ class HfdlPhy:
         valid = len(seg) - 3 * (2 * A_LEN + 8)
         rho[max(valid, 0):] = 0
         cand = int(np.argmax(rho))
+        self.rho_hist.append(float(rho[cand]))
+        if len(self.rho_hist) > 100:
+            del self.rho_hist[:-100]
         if rho[cand] < SYNC_THRESHOLD:
             self.scan = self.base + lo + max(valid, 0) - 3 * 8
             return None
@@ -540,6 +544,7 @@ class _Chan:
         self.phy = HfdlPhy(on_frame=on_frame)
         self.zi = np.zeros(len(MF_TAPS) - 1, complex)
         self.level = 0.0
+        self.hist = []                   # recent block levels (linear power), about 40 s
         self.frames = 0
         self.good = 0
         self.snr = None
@@ -597,6 +602,7 @@ class HfdlBand:
         x = np.asarray(iq, np.complex64)
         if not len(x) or not self.ch:
             return
+        self.in_p = 0.9 * getattr(self, "in_p", 0.0) + 0.1 * float(np.mean(np.abs(x) ** 2))
         self.buf = np.concatenate((self.buf, x))
         while len(self.buf) >= self.NFFT:
             self._block(self.buf[:self.NFFT])
@@ -615,7 +621,11 @@ class HfdlBand:
             idx = (kc - K // 2 + np.arange(K)) % self.NFFT
             y = np.fft.ifft(np.fft.ifftshift(X[idx] * self.win)) * (K / self.NFFT)
             y = y[self.MARGIN:self.MARGIN + self.KADV]
-            c.level = 0.7 * c.level + 0.3 * float(np.mean(np.abs(y) ** 2))
+            p = float(np.mean(np.abs(y) ** 2))
+            c.level = 0.7 * c.level + 0.3 * p
+            c.hist.append(p)
+            if len(c.hist) > 100:
+                del c.hist[:-100]
             ym, c.zi = signal_lfilter(MF_TAPS, y, c.zi)
             c.phy.process(ym)
     
@@ -645,10 +655,20 @@ class HfdlBand:
     def status(self):
         per = []
         for khz, c in sorted(self.ch.items()):
-            per.append({"khz": khz, "level_db": round(10 * np.log10(c.level + 1e-12), 1), "frames": c.frames, "good": c.good,
+            h = np.array(c.hist) if c.hist else np.array([1e-12])
+            floor = float(np.percentile(h, 10)) + 1e-12
+            peak = float(h.max()) + 1e-12
+            rh = c.phy.rho_hist
+            per.append({"khz": khz, "level_db": round(float(10 * np.log10(c.level + 1e-12)), 1),
+                        "floor_db": round(float(10 * np.log10(floor)), 1), "burst_db": round(float(10 * np.log10(peak / floor)), 1),
+                        "rho": round(max(rh), 2) if rh else 0.0, "frames": c.frames, "good": c.good,
                         "snr": None if c.snr is None else round(c.snr, 1), "ago": None if not c.last else round(time.time() - c.last)})
+        floors = [p["floor_db"] for p in per]
         return {"center_hz": self.center, "channels": len(self.ch), "sync": sum(c.phy.found for c in self.ch.values()),
-                "frames": self.frames, "good": self.good, "bad": self.bad, "msgs": dict(self.msg.stats), "per": per}
+                "frames": self.frames, "good": self.good, "bad": self.bad, "msgs": dict(self.msg.stats),
+                "in_db": round(float(10 * np.log10(getattr(self, "in_p", 0.0) + 1e-12)), 1),
+                "floor_db": round(float(np.median(floors)), 1) if floors else None,
+                "need_rho": SYNC_THRESHOLD, "per": per}
 
 
 def signal_lfilter(taps, y, zi):
