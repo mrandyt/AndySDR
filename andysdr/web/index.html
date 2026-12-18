@@ -279,6 +279,7 @@
     <button class="tab" data-tab="dec">DECODERS</button>
     <button class="tab" data-tab="pag">PAGER MESSAGES <span class="tab-badge" id="pagBadge" hidden>0</span></button>
     <button class="tab" data-tab="adsb">ADS-B <span class="tab-badge" id="adsbBadge" hidden>0</span></button>
+    <button class="tab" data-tab="ais">AIS SHIPS <span class="tab-badge" id="aisBadge" hidden>0</span></button>
     <button class="tab" data-tab="acars">AIRCRAFT TEXT <span class="tab-badge" id="acarsBadge" hidden>0</span></button>
     <button class="tab" data-tab="hfdl">HFDL <span class="tab-badge" id="hfdlBadge" hidden>0</span></button>
     <button class="tab" data-tab="sonde">SONDES <span class="tab-badge" id="sondeBadge" hidden>0</span></button>
@@ -293,6 +294,7 @@
     <button class="tab" data-tab="hist">HISTORY</button>
     <button class="tab" data-tab="bp">UK BAND PLAN</button>
     <button class="tab" data-tab="rep">REPEATERS</button>
+    <button class="tab" data-tab="zomb">ZOMBIE SATS</button>
     <button class="tab" data-tab="rx2">137 MHz DETAILS <span class="tab-badge" id="rx2Badge" hidden></span></button>
     <button class="tab tab-set" data-tab="set">⚙ SETTINGS</button>
   </nav>
@@ -617,6 +619,62 @@
       </div>
     </div>
     <div class="muted small" id="adsbNote"></div>
+  </div>
+
+  <!-- AIS SHIPS -->
+  <div class="tabpage" id="tab-ais">
+    <div class="row wrapline" data-help="ais">
+      <button class="btn primary" id="aisStart" title="Switches the discone dongle to AIS: it listens to both ship channels (161.975 and 162.025 MHz) at once and builds the ship list">▶ Start AIS (162 MHz)</button>
+      <button class="btn" id="aisStop" title="Puts the discone back on its usual job (ADS-B, meteor showers …)">■ Stop</button>
+      <span class="adsb-stat" id="aisStat"></span>
+      <span class="grow"></span>
+      <a class="btn" id="aisExport" href="#" download="ais-ships.csv">Export CSV</a>
+      <button class="btn danger" id="aisClear">Clear</button>
+    </div>
+    <div class="row wrapline adsb-opts" data-help="aisopts">
+      <label>Show <select id="aisType"><option value="">All</option><option value="moving">Moving</option><option value="cargo">Cargo</option><option value="tanker">Tankers</option><option value="pass">Passenger / ferries</option><option value="fish">Fishing</option><option value="pleasure">Sailing / pleasure</option><option value="work">Tugs, pilots, rescue</option><option value="hsc">High-speed craft</option><option value="classb">Class B (small craft)</option><option value="aton">Buoys / lights</option><option value="base">Base stations</option></select></label>
+      <label>Hide older than <select id="aisAge"><option value="600">10 minutes</option><option value="3600">1 hour</option><option value="99999" selected>3 hours</option></select></label>
+      <label><input type="checkbox" id="aisTrails" checked> Trails</label>
+      <label><input type="checkbox" id="aisLabels" checked> Names</label>
+      <label><input type="checkbox" id="aisPosOnly"> Only with position</label>
+      <input class="inp" id="aisFind" type="search" placeholder="Find name, MMSI, call sign" style="width:14em">
+    </div>
+    <div class="adsb-wrap">
+      <div class="adsb-map" data-help="aismap">
+        <canvas id="aisMap"></canvas>
+        <div class="adsb-maptools"><button class="btn sm" id="aisFit" title="Zoom to show all ships">⌖ Fit</button>
+          <button class="btn sm" id="aisZoomIn">+</button><button class="btn sm" id="aisZoomOut">−</button></div>
+        <div class="adsb-maphint muted small">drag = pan · wheel = zoom · click a ship for details</div>
+        <div class="adsb-detail" id="aisDetail" hidden></div>
+      </div>
+      <div class="tablewrap adsbtab" data-help="aistable">
+        <table class="grid" id="aisTable"><thead><tr></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+    <div class="muted small" id="aisNote"></div>
+  </div>
+
+  <!-- ZOMBIE SATELLITES -->
+  <div class="tabpage" id="tab-zomb">
+    <div class="row wrapline" data-help="zomb">
+      <b>Zombie satellites</b>
+      <span class="adsb-stat" id="zombStat"></span>
+      <span class="grow"></span>
+      <button class="btn" id="zombStop" hidden>■ Stop listening</button>
+      <button class="btn" id="zombRefresh" title="Downloads fresh orbit data (needs internet)">⟳ Refresh orbits</button>
+      <button class="btn danger" id="zombClear" title="Forget the list of zombies heard">Clear heard</button>
+    </div>
+    <div class="row wrapline" data-help="zombpos">
+      <label>My position <input class="inp" id="zombLat" placeholder="lat e.g. 51.5074" style="width:9em" inputmode="decimal">
+        <input class="inp" id="zombLon" placeholder="lon e.g. -0.1278" style="width:9em" inputmode="decimal"></label>
+      <button class="btn sm" id="zombPosSet">Set</button>
+      <span class="muted small">Same position the satellite scheduler and ADS-B use.</span>
+    </div>
+    <p class="small muted" style="margin:6px 0">Old satellites that were switched off years ago but whose transmitters still wake up, usually when sunlight hits their solar panels. Most send only a steady carrier: you hear a whistle whose pitch glides down as the satellite passes (that is the Doppler shift). They are weak (about 50 mW from a low orbit), so hearing one is a catch. Press a ▶ button during a pass: the discone tunes to the right frequency and follows the Doppler shift for you, and AndySDR watches the spectrum for the carrier. Click a row to read about that satellite.</p>
+    <div class="tablewrap"><table class="grid" id="zombTable"><thead><tr><th>Satellite</th><th>Next pass (your sky)</th><th>Frequency MHz</th><th>Heard here</th><th>Listen (discone)</th></tr></thead><tbody id="zombList"></tbody></table></div>
+    <h4 style="margin:10px 0 4px">Possible carriers heard</h4>
+    <div class="small" id="zombRecent"></div>
+    <div class="muted small" style="margin-top:8px">Frequencies are from the March 2026 monitoring list at emitters.space (Melbourne) and AMSAT for AO-7. They drift and come and go, so a quiet pass proves little. Orbits come from CelesTrak; some of these old objects have poor orbits, so allow a minute or two of timing error. Best heard with the 137 MHz dipole aerial, but the discone works for the stronger ones (AO-7 is the easiest).</div>
   </div>
 
   <!-- AIRCRAFT TEXT (ACARS) -->
@@ -1104,6 +1162,7 @@
             <option value="adsb">ADS-B aircraft (1090 MHz) – positions on the map</option>
             <option value="showers">Meteor showers – GRAVES pings at shower peaks, ADS-B the rest of the time</option>
             <option value="vdl2">VDL2 / ACARS aircraft (136.975 MHz) – text messages</option>
+            <option value="ais">AIS ships (161.975 + 162.025 MHz) – ship map in the AIS tab</option>
             <option value="scan">Scan a band for active signals (listen as it stops)</option>
           </select></label>
           <div id="rx3ScanOpts" style="display:none;margin:4px 0">

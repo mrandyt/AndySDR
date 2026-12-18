@@ -190,6 +190,9 @@ class Radio:
         self.datalink = DatalinkStore(settings, self._emit)
         self.decoders.datalink = self.datalink
         self.adsb = Adsb(settings, self._emit)
+        from .ais import AisTable                       # ships heard by the discone's AIS job (2.2.8)
+        self.ais = AisTable(pos_fn=lambda: (settings.get("adsb_lat"), settings.get("adsb_lon"))
+                            if settings.get("adsb_lat") is not None and settings.get("adsb_lon") is not None else None)
         self.decoders.adsb = self.adsb
         self.meshsdr = MeshSdr(settings, self._emit)
         self.decoders.meshsdr = self.meshsdr
@@ -303,6 +306,8 @@ class Radio:
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) (discone): ADS-B, VDL2, search, meteor showers, manual listening
+        from .zombiesats import ZombieSats              # old 'dead' satellites that still transmit (2.2.8)
+        self.zombies = ZombieSats(settings, self.scheduler.sats, self._emit, lambda: self.rx3)
         self.passrx3 = PassRx3(self)         # the discone dongle helping the dipole with weaker Meteor passes
         from .lbandrx import LbandRx
         self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF

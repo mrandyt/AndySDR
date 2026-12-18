@@ -209,7 +209,7 @@ function send(o) {
   if (id !== "lband" && o && !o.main && o.cmd === "mode") {             // the MODE buttons act on the receiver being viewed too - they used
     const f = vfoFreq();                                      // to change the RSP2's mode while you looked at the discone (WFM stuck on airband)
     if (!(f > 0)) { toast("This receiver isn't tuned to anything to change the mode of", "info"); return; }
-    const rv = rxView(), job = rv && ["ADSB", "VDL2", "SCAN"].includes((rv.mode || "").toUpperCase());
+    const rv = rxView(), job = rv && ["ADSB", "VDL2", "SCAN", "AIS"].includes((rv.mode || "").toUpperCase());
     if (job) {
       // a MODE button while the discone runs ADS-B / VDL2 / scan used to switch it to manual WFM on 1090 MHz,
       // silently stopping the ADS-B decoder (8 Dec). Tune a frequency first to listen.
@@ -310,7 +310,7 @@ function rxGainKnob() {                             // the gain knob's range and
   else { if (r.gain_max != null) { k.min = r.gain_min; k.max = r.gain_max; } if (r.gain != null) k.set(r.gain, false); }
   k.render();
 }
-const RX3_JOB_NAME = { adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
+const RX3_JOB_NAME = { ais: "AIS", adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
 function rxLabel(id) {                                  // the discone's name follows what it is doing (it said "ADS-B" while searching)
   if (id === "discone" && window.RX3S && RX3S.mode) return "Discone \u00b7 " + (RX3_JOB_NAME[RX3S.mode] || String(RX3S.mode).toUpperCase());
   return RX_NAMES[id];
@@ -391,6 +391,8 @@ function onJSON(m) {
     case "mesh_history": MESHMSG = d; renderMeshList(); renderMeshMsgs(); break;
     case "mesh_ble": meshBleFound(d); break;
     case "adsb": onAdsb(d); break;
+    case "ais": onAis(d); break;
+    case "zombie": onZombie(d); break;
     case "meshsdr": onMeshSdr(d); break;
     case "adsb_cfg": ADS.cfg = d; adsbCfg(); adsbStat(); break;
     case "check_result": chkShow(d); break;
@@ -411,7 +413,7 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
-    case "rx3": window.RX3S = d; renderRx3(d); if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
+    case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -451,6 +453,8 @@ function onHello(h) {
   if (h.datalink) dlHello(h.datalink);
   if (h.hfdl_log) { HFDL.rows = h.hfdl_log; hfdlList(); }
   if (h.rtty_log) { RTTY.rows = h.rtty_log; rttyList(); }
+  if (h.ais) onAis(h.ais);
+  if (h.zombie) onZombie(h.zombie);
   $("chkZipLink").href = `/api/diagnostics.zip?token=${encodeURIComponent(token)}`;
   $("chkZipLink").hidden = !!isLocal; $("chkZipLocal").hidden = !isLocal;
   LH.rows = (h.lastheard || []).map((r) => Object.assign(r, { _rx: Date.now() - (r.live ? 0 : 60000) })); renderHeard(); lhDb(h.dmrdb);
@@ -561,7 +565,7 @@ function renderLCD() {
     const r = rxView(), m = window.RXID === "discone" && window.RX3S && RX3S.running ? RX3S.mode : "";
     // short words that fit the display: the full job text ("ADS-B - aircraft positions on the map") scrolled and was
     // caught half way, cut off at both ends (12 Dec)
-    const SHORT = { adsb: "ADS-B · AIRCRAFT MAP", vdl2: "VDL2 · AIRCRAFT TEXT", meteor: "METEOR PINGS · GRAVES", sonde: "WEATHER BALLOONS", scan: "SEARCHING" };
+    const SHORT = { ais: "AIS · SHIPS", adsb: "ADS-B · AIRCRAFT MAP", vdl2: "VDL2 · AIRCRAFT TEXT", meteor: "METEOR PINGS · GRAVES", sonde: "WEATHER BALLOONS", scan: "SEARCHING" };
     tag = (SHORT[m] || (m === "manual" ? bandName(vfoFreq()) : (r && r.doing ? r.doing : bandName(vfoFreq())))).toUpperCase();
   }
   else if (S.job) tag = "SCHEDULED: " + S.job.name.toUpperCase();
@@ -1950,6 +1954,8 @@ function tabEffects(name) {
   if (name === "pag") { PAG.unseen = 0; pagBadge(); }
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
   if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
+  if (name === "zomb") { send({ cmd: "zombie_status" }); zombRender(); }
+  if (name === "ais") setTimeout(() => { $("aisBadge").hidden = true; aisStat(); aisRenderTable(); aisDraw(); }, 0);
   if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
   if (name === "sonde") { DL.unS = 0; dlBadges(); renderSondes(); }
   if (name === "ism") { ISM.unseen = 0; ismBadge(); renderIsm(); ismStat(); }
@@ -2040,8 +2046,8 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "rx3r", "mesh"]],
-  ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "rx3r", "mesh"]],
+  ["SATELLITES", "Satellite passes on the second receiver (Nooelec) and the zombie satellites", ["rx2", "zomb"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
 (function groupBar() {
@@ -3429,6 +3435,292 @@ function adsRender() {
   new ResizeObserver(() => adsDraw()).observe(c.parentElement);
 })();
 setInterval(() => { if (adsTabOpen()) { renderAdsbTable(); } }, 5000);
+
+/* ----- AIS ships (2.2.8): the discone listens on 161.975 + 162.025 MHz; the server keeps the ship table ----- */
+const AIS = { list: [], stats: {}, active: false, t: 0, sel: null, view: { lat: 50.8, lon: -1.3, z: 8, user: false }, raf: 0, hit: [], sort: { k: "age", dir: 1 }, unseen: 0, csv: "" };
+const aisTabOpen = () => $("tab-ais").classList.contains("active");
+const aisAgeOf = (s) => Math.round(s.age + Math.max(0, (performance.now() - AIS.t) / 1000));
+function aisColor(s, alpha = 1) {
+  const t = s.shiptype || 0;
+  const c = s.cls === "AtoN" ? "25,199,217" : s.cls === "Base" ? "178,124,255" : s.cls === "SAR" ? "255,93,93"
+    : t >= 60 && t < 70 ? "77,141,255" : t >= 70 && t < 80 ? "60,207,106" : t >= 80 && t < 90 ? "255,95,87" : t === 30 ? "255,159,26"
+    : t === 36 || t === 37 ? "192,107,255" : t >= 40 && t < 50 ? "53,214,208" : (t >= 31 && t <= 34) || (t >= 50 && t <= 59) ? "255,216,74" : "170,180,192";
+  return `rgba(${c},${alpha})`;
+}
+function aisAgoText(sec) { return sec < 90 ? sec + " s" : sec < 5400 ? Math.round(sec / 60) + " min" : (sec / 3600).toFixed(1) + " h"; }
+function aisList() {
+  const q = $("aisFind").value.trim().toLowerCase(), ty = $("aisType").value, maxAge = +$("aisAge").value, pos = $("aisPosOnly").checked;
+  const T = (s) => s.shiptype || 0;
+  const test = { "": () => true, cargo: (s) => T(s) >= 70 && T(s) < 80, tanker: (s) => T(s) >= 80 && T(s) < 90, pass: (s) => T(s) >= 60 && T(s) < 70,
+    fish: (s) => T(s) === 30, pleasure: (s) => T(s) === 36 || T(s) === 37, work: (s) => (T(s) >= 31 && T(s) <= 34) || (T(s) >= 50 && T(s) <= 59),
+    hsc: (s) => T(s) >= 40 && T(s) < 50, classb: (s) => s.cls === "B", aton: (s) => s.cls === "AtoN", base: (s) => s.cls === "Base",
+    moving: (s) => (s.sog || 0) > 0.5 }[ty] || (() => true);
+  let a = AIS.list.filter((s) => aisAgeOf(s) <= maxAge && test(s) && (!pos || s.lat != null));
+  if (q) a = a.filter((s) => [s.name, String(s.mmsi), s.callsign, s.dest, s.country].some((v) => v && String(v).toLowerCase().includes(q)));
+  const k = AIS.sort.k, dir = AIS.sort.dir;
+  const val = (s) => k === "age" ? aisAgeOf(s) : s[k];
+  a.sort((x, y) => { const p = val(x), q2 = val(y); if (p == null && q2 == null) return 0; if (p == null) return 1; if (q2 == null) return -1;
+    return (typeof p === "string" ? p.localeCompare(q2) : p - q2) * dir; });
+  return a;
+}
+function aisStat() {
+  const r = window.RX3S, st = AIS.stats || {}, run = !!(r && r.running && r.mode === "ais");
+  let t;
+  if (run) t = `Listening on 161.975 + 162.025 MHz · ${st.ships || 0} ships (${st.with_pos || 0} with a position) · ${st.msgs || 0} messages · ${st.rate || 0}/s`;
+  else if (r && r.enabled === false) t = "The discone dongle is switched off – ▶ Start AIS turns it on";
+  else if (r && r.running) t = `The discone is busy with: ${r.doing || r.mode}. ▶ Start AIS switches it to ships (ADS-B on the discone pauses meanwhile).`;
+  else t = r && r.error ? "Not running: " + r.error : "AIS is off";
+  $("aisStat").textContent = t;
+  $("aisStart").disabled = run; $("aisStop").disabled = !run;
+  const n = $("aisNote");
+  n.textContent = run && !st.msgs ? "Nothing yet. Ships only transmit every few seconds to a few minutes, and the signal travels in a straight line: an aerial that sees the sea or a river helps most. Watch the waterfall in DISCONE DETAILS for short bursts at 161.975 and 162.025 MHz." :
+    "Map style, units and your position come from the ADS-B tab. A ship's name and type arrive in a separate, slower message, so they appear a little after its position.";
+}
+function aisRenderTable() {
+  const rows = aisList(), met = adsMet(), u = met ? "km" : "NM", f = met ? 1.852 : 1;
+  const th = $("aisTable").querySelector("thead tr");
+  if (!th.dataset.done) {
+    th.innerHTML = [["name", "Name"], ["mmsi", "MMSI"], ["country", "Flag"], ["tname", "Type"], ["dist", "Dist"], ["brg", "Brg"], ["sog", "Speed kn"], ["cog", "Course"],
+      ["dest", "Destination / status"], ["length", "Size m"], ["callsign", "Call sign"], ["age", "Heard"], ["n", "Msgs"]].map(([k, h]) => `<th data-k="${k}" title="Click to sort">${h}</th>`).join("");
+    th.dataset.done = "1";
+    th.onclick = (e) => { const c = e.target.closest("th[data-k]"); if (!c) return; const k = c.dataset.k; AIS.sort = { k, dir: AIS.sort.k === k ? -AIS.sort.dir : 1 }; aisRenderTable(); };
+  }
+  th.querySelectorAll("th").forEach((c) => { c.classList.toggle("sorted", c.dataset.k === AIS.sort.k); });
+  th.querySelector('th[data-k="dist"]').textContent = "Dist " + u;
+  $("aisTable").querySelector("tbody").innerHTML = rows.slice(0, 500).map((s) => {
+    const age = aisAgeOf(s), old = age > 600;
+    const size = s.length ? s.length + "×" + (s.beam || "?") : "";
+    return `<tr data-m="${s.mmsi}" class="${AIS.sel === s.mmsi ? "sel" : ""}${old ? " old" : ""}"><td><span class="ais-dot" style="background:${aisColor(s)}"></span><b>${esc(s.name || "—")}</b></td><td>${s.mmsi}</td>
+      <td>${esc(s.country || "")}</td><td>${esc(s.tname || (s.cls === "Base" ? "Base station" : s.cls === "B" ? "Class B" : ""))}</td>
+      <td>${s.dist != null ? (s.dist * f).toFixed(1) : ""}</td><td>${s.brg != null ? s.brg + "°" : ""}</td><td>${s.sog != null ? s.sog : ""}</td><td>${s.cog != null ? Math.round(s.cog) + "°" : ""}</td>
+      <td>${esc(s.dest || s.sname || "")}</td><td>${size}</td><td>${esc(s.callsign || "")}</td><td>${aisAgoText(age)}</td><td>${s.n}</td></tr>`;
+  }).join("") || `<tr><td colspan="13" class="muted">${AIS.list.length ? "No ships match the filters." : "No ships heard yet."}</td></tr>`;
+  const head = "name,mmsi,flag,type,callsign,destination,length,beam,lat,lon,speed_kn,course,heard_s_ago,messages";
+  AIS.csv = head + "\n" + rows.map((s) => [s.name, s.mmsi, s.country, s.tname, s.callsign, s.dest, s.length, s.beam, s.lat, s.lon, s.sog, s.cog, aisAgeOf(s), s.n]
+    .map((v) => v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(",")).join("\n");
+  aisDetail();
+}
+function aisDetail() {
+  const el = $("aisDetail"), s = AIS.list.find((x) => x.mmsi === AIS.sel);
+  if (!s) { el.hidden = true; return; }
+  const met = adsMet(), f = met ? 1.852 : 1, row = (k, v) => v == null || v === "" ? "" : `<div><span class="muted">${k}</span> ${esc(String(v))}</div>`;
+  el.hidden = false;
+  el.innerHTML = `<button class="x" id="aisDetX">✕</button><b class="big">${esc(s.name || "MMSI " + s.mmsi)}</b>
+    ${row("MMSI", s.mmsi)}${row("Flag", s.country)}${row("Type", s.tname)}${row("Call sign", s.callsign)}${row("IMO", s.imo)}
+    ${row("Size", s.length ? s.length + " × " + (s.beam || "?") + " m" : "")}${row("Draught", s.draught ? s.draught + " m" : "")}${row("Destination", s.dest)}${row("Status", s.sname)}
+    ${row("Speed", s.sog != null ? s.sog + " kn" : "")}${row("Course", s.cog != null ? Math.round(s.cog) + "°" : "")}${row("Heading", s.hdg != null ? s.hdg + "°" : "")}
+    ${row("Position", s.lat != null ? s.lat.toFixed(4) + ", " + s.lon.toFixed(4) : "")}${row("From me", s.dist != null ? (s.dist * f).toFixed(1) + (met ? " km " : " NM ") + s.brg + "°" : "")}
+    ${row("Heard", aisAgoText(aisAgeOf(s)) + " ago, " + s.n + " messages, " + (s.db != null ? s.db + " dB, " : "") + "AIS " + s.chan)}`;
+  $("aisDetX").onclick = () => { AIS.sel = null; aisRenderTable(); aisDraw(); };
+}
+function onAis(d) {
+  AIS.list = d.ships || []; AIS.stats = d.stats || {}; AIS.active = !!d.active; AIS.t = performance.now();
+  if (!AIS.view.user) aisFit();
+  if (aisTabOpen()) { aisRenderTable(); aisDraw(); }
+  else if (AIS.stats.msgs) { const b = $("aisBadge"); b.textContent = AIS.list.length; b.hidden = !AIS.list.length; }
+  aisStat();
+}
+function aisSize() {
+  const c = $("aisMap"), r = c.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(200, Math.round(r.width)), h = Math.max(200, Math.round(r.height));
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + "px"; c.style.height = h + "px"; }
+  return [c.getContext("2d"), w, h, dpr];
+}
+function aisFit() {
+  const r = adsRef(), pts = AIS.list.filter((s) => s.lat != null && aisAgeOf(s) < 3600).map((s) => [s.lat, s.lon]);
+  if (r) pts.push(r);
+  if (!pts.length) return;
+  const [, w, h] = aisSize();
+  const cLat = (Math.min(...pts.map((p) => p[0])) + Math.max(...pts.map((p) => p[0]))) / 2, cLon = (Math.min(...pts.map((p) => p[1])) + Math.max(...pts.map((p) => p[1]))) / 2;
+  let z = 13;
+  for (; z > 3; z -= 0.25) {
+    const cx = adsMx(cLon, z), cy = adsMy(cLat, z);
+    if (pts.every((p) => Math.abs(adsMx(p[1], z) - cx) < w * 0.42 && Math.abs(adsMy(p[0], z) - cy) < h * 0.42)) break;
+  }
+  Object.assign(AIS.view, { lat: cLat, lon: cLon, z: Math.min(z, 12) });
+}
+function aisZoom(dz, px, py) {
+  const [, w, h] = aisSize(), v = AIS.view;
+  px = px ?? w / 2; py = py ?? h / 2;
+  const z0 = v.z, cx = adsMx(v.lon, z0), cy = adsMy(v.lat, z0);
+  const lon = adsLon(cx + px - w / 2, z0), lat = adsLat(cy + py - h / 2, z0);
+  v.z = Math.max(3, Math.min(14, v.z + dz)); v.user = true;
+  v.lon = lon - (px - w / 2) / (256 * 2 ** v.z) * 360; v.lat = adsLat(adsMy(lat, v.z) - (py - h / 2), v.z);
+  aisDraw();
+}
+function aisDraw() { if (!AIS.raf) AIS.raf = requestAnimationFrame(aisRender); }
+function aisRender() {
+  AIS.raf = 0;
+  if (!aisTabOpen()) return;
+  const [ctx, w, h, dpr] = aisSize(), v = AIS.view, z = v.z, light = adsLight(), style = adsMapStyle();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = light ? "#cfe0ee" : "#16222e"; ctx.fillRect(0, 0, w, h);
+  const ox = adsMx(v.lon, z) - w / 2, oy = adsMy(v.lat, z) - h / 2, P = (lat, lon) => [adsMx(lon, z) - ox, adsMy(lat, z) - oy];
+  if (style === "plain" || style === "plaindark") {
+    ctx.strokeStyle = light ? "rgba(60,90,120,.18)" : "rgba(150,180,210,.12)"; ctx.lineWidth = 1;
+    const gs = z >= 9 ? 0.25 : z >= 7 ? 1 : z >= 5 ? 2 : 5;
+    for (let lo = Math.floor(adsLon(ox, z) / gs) * gs; lo <= adsLon(ox + w, z); lo += gs) { const x = adsMx(lo, z) - ox; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let la = Math.floor(adsLat(oy + h, z) / gs) * gs; la <= adsLat(oy, z); la += gs) { const y = adsMy(la, z) - oy; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  }
+  if (style === "bright" || style === "dark") {
+    const zi = Math.max(3, Math.min(14, Math.round(z))), n = 2 ** zi, ts = 256 * 2 ** (z - zi);
+    ctx.save();
+    if (!light && "filter" in ctx) ctx.filter = "invert(1) hue-rotate(180deg) brightness(.95) saturate(.6)";
+    for (let tx = Math.floor(ox / ts); tx <= Math.floor((ox + w) / ts); tx++) {
+      for (let ty = Math.max(0, Math.floor(oy / ts)); ty <= Math.min(n - 1, Math.floor((oy + h) / ts)); ty++) {
+        const key = `${zi}/${((tx % n) + n) % n}/${ty}`;
+        let im = ADS.tiles.get(key);
+        if (!im) {
+          if (ADS.tiles.size > 400) ADS.tiles.delete(ADS.tiles.keys().next().value);
+          im = new Image(); im.src = `https://tile.openstreetmap.org/${key}.png`; im._ok = false;
+          im.onload = () => { im._ok = true; aisDraw(); adsDraw(); };
+          ADS.tiles.set(key, im);
+        }
+        if (im._ok) ctx.drawImage(im, Math.round(tx * ts - ox), Math.round(ty * ts - oy), Math.ceil(ts) + 1, Math.ceil(ts) + 1);
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(w - 168, h - 17, 168, 17);
+    ctx.fillStyle = "#cfd6df"; ctx.font = "10px sans-serif"; ctx.textAlign = "right"; ctx.fillText("© OpenStreetMap contributors", w - 5, h - 5);
+  }
+  const ref = adsRef();
+  if (ref) {
+    const [rx, ry] = P(ref[0], ref[1]);
+    ctx.fillStyle = "#4ddb7a"; ctx.beginPath(); ctx.arc(rx, ry, 5, 0, 7); ctx.fill(); ctx.strokeStyle = light ? "#fff" : "#0b0e12"; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  const rows = aisList().filter((s) => s.lat != null), showTrail = $("aisTrails").checked, showName = $("aisLabels").checked;
+  AIS.hit = [];
+  ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+  for (const s of rows) {
+    const age = aisAgeOf(s), alpha = age > 1800 ? 0.35 : age > 600 ? 0.6 : 1, [x, y] = P(s.lat, s.lon);
+    if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue;
+    AIS.hit.push([x, y, s.mmsi]);
+    if ((showTrail || s.mmsi === AIS.sel) && s.trail && s.trail.length > 1) {
+      ctx.strokeStyle = aisColor(s, 0.55 * alpha); ctx.lineWidth = 1.5; ctx.beginPath();
+      s.trail.forEach((p, i) => { const [tx, ty] = P(p[0], p[1]); i ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty); }); ctx.lineTo(x, y); ctx.stroke();
+    }
+    ctx.fillStyle = aisColor(s, alpha); ctx.strokeStyle = light ? "rgba(20,30,40,.9)" : "rgba(0,0,0,.8)"; ctx.lineWidth = 1;
+    ctx.save(); ctx.translate(x, y);
+    const dir = s.hdg != null ? s.hdg : s.cog;
+    if (s.cls === "AtoN") { ctx.rotate(Math.PI / 4); ctx.fillRect(-4, -4, 8, 8); ctx.strokeRect(-4, -4, 8, 8); }
+    else if (s.cls === "Base") { ctx.fillRect(-5, -5, 10, 10); ctx.strokeRect(-5, -5, 10, 10); }
+    else if (dir != null && (s.sog || 0) > 0.5) {
+      ctx.rotate((dir * Math.PI) / 180); ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(5.5, 7); ctx.lineTo(0, 4); ctx.lineTo(-5.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else { ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, 7); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+    if (s.mmsi === AIS.sel) { ctx.strokeStyle = "#ffcc33"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.stroke(); }
+    if ((showName && z >= 9 && s.name) || s.mmsi === AIS.sel) {
+      ctx.fillStyle = light ? "rgba(15,25,40,.95)" : "rgba(235,240,247,.95)"; ctx.fillText(s.name || String(s.mmsi), x + 9, y - 6);
+    }
+  }
+  if (!rows.length) {
+    ctx.fillStyle = light ? "#3c4c5c" : "#9fb0c3"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(AIS.stats && AIS.stats.msgs ? "No ships with a position yet …" : "Press ▶ Start AIS to listen for ships", w / 2, h / 2);
+  }
+}
+(function aisEvents() {
+  const c = $("aisMap");
+  let drag = null;
+  c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, lat: AIS.view.lat, lon: AIS.view.lon, moved: false }; c.classList.add("drag"); });
+  c.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    const z = AIS.view.z;
+    AIS.view.lon = adsLon(adsMx(drag.lon, z) - dx, z); AIS.view.lat = adsLat(adsMy(drag.lat, z) - dy, z); AIS.view.user = true; aisDraw();
+  });
+  c.addEventListener("pointerup", (e) => {
+    c.classList.remove("drag");
+    if (drag && !drag.moved) {
+      const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      let best = null, bd = 16;
+      for (const [hx, hy, id] of AIS.hit) { const dd = Math.hypot(hx - x, hy - y); if (dd < bd) { bd = dd; best = id; } }
+      AIS.sel = best === AIS.sel ? null : best; aisRenderTable(); aisDraw();
+    }
+    drag = null;
+  });
+  c.addEventListener("wheel", (e) => { e.preventDefault(); const r = c.getBoundingClientRect(); aisZoom(e.deltaY < 0 ? 0.5 : -0.5, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  c.addEventListener("dblclick", (e) => { const r = c.getBoundingClientRect(); aisZoom(1, e.clientX - r.left, e.clientY - r.top); });
+  new ResizeObserver(() => aisDraw()).observe(c.parentElement);
+  $("aisTable").querySelector("tbody").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-m]"); if (!tr) return;
+    const m = +tr.dataset.m, s = AIS.list.find((x) => x.mmsi === m);
+    AIS.sel = AIS.sel === m ? null : m;
+    if (AIS.sel && s && s.lat != null) { AIS.view.lat = s.lat; AIS.view.lon = s.lon; AIS.view.user = true; }
+    aisRenderTable(); aisDraw();
+  });
+})();
+$("aisStart").onclick = () => { send({ cmd: "rx3_cfg", enabled: true, job: "ais" }); toast("Switching the discone to AIS ships …", "info"); };
+$("aisStop").onclick = () => { send({ cmd: "rx3_cfg", job: "back" }); toast("Back to the discone's usual job", "info"); };
+$("aisClear").onclick = () => { AIS.list = []; AIS.stats = {}; AIS.sel = null; send({ cmd: "ais_clear" }); aisRenderTable(); aisDraw(); aisStat(); };
+$("aisFit").onclick = () => { AIS.view.user = false; aisFit(); aisDraw(); };
+$("aisZoomIn").onclick = () => aisZoom(1); $("aisZoomOut").onclick = () => aisZoom(-1);
+["aisType", "aisAge", "aisPosOnly", "aisTrails", "aisLabels"].forEach((id) => $(id).addEventListener("change", () => { aisRenderTable(); aisDraw(); }));
+$("aisFind").addEventListener("input", () => { aisRenderTable(); aisDraw(); });
+$("aisExport").addEventListener("click", () => { const b = new Blob(["\ufeff" + AIS.csv], { type: "text/csv" }); $("aisExport").href = URL.createObjectURL(b); });
+setInterval(() => { if (aisTabOpen()) { aisRenderTable(); aisDraw(); } }, 5000);
+
+/* ----- zombie satellites (2.2.8) ----- */
+const ZOMB = { d: null, t: 0, open: "" };
+const zombTabOpen = () => $("tab-zomb").classList.contains("active");
+const zombHM = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const zombIn = (s) => { const m = Math.round(s / 60); return m < 1 ? "now" : m < 90 ? "in " + m + " min" : "in " + (m / 60).toFixed(1) + " h"; };
+const AZN = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const zombAz = (a) => AZN[Math.round(a / 45) % 8] + " " + Math.round(a) + "°";
+function onZombie(d) {
+  ZOMB.d = d; ZOMB.t = performance.now();
+  if (zombTabOpen()) zombRender();
+}
+function zombRender() {
+  const d = ZOMB.d;
+  if (!d) { $("zombStat").textContent = "Loading …"; return; }
+  const now = d.t + (performance.now() - ZOMB.t) / 1000, ses = d.session;
+  if ($("zombLat") && document.activeElement !== $("zombLat") && d.observer) { $("zombLat").value = d.observer[0]; $("zombLon").value = d.observer[1]; }
+  let st;
+  if (!d.have_sgp4) st = "The satellite-prediction library (sgp4) is missing from this copy of AndySDR.";
+  else if (!d.observer) st = "Set your position first (boxes above) so AndySDR can work out when each one is overhead.";
+  else if (d.fetching) st = "Downloading orbit data …";
+  else if (d.err) st = d.err;
+  else if (d.calculating && !d.sats.some((s) => s.passes)) st = "Working out passes …";
+  else st = d.sats.filter((s) => s.el > 0).length + " above your horizon now · " + d.sats.filter((s) => s.heard).length + " of " + d.sats.length + " ever heard here";
+  if (ses) st = `Listening to ${ses.name} on ${(ses.freq / 1e6).toFixed(4)} MHz (Doppler-corrected) · ${Math.ceil(ses.left / 60)} min left`
+    + (d.live && d.live.db != null ? ` · carrier check: ${d.live.db} dB above the noise${Math.abs(d.live.off) < 2500 ? ", " + (d.live.off > 0 ? "+" : "") + d.live.off + " Hz from predicted" : ""}` : "");
+  $("zombStat").textContent = st;
+  $("zombStop").hidden = !ses;
+  const rows = d.sats.slice().sort((a, b) => {
+    const A = (a.el > 0 ? -1e9 + (-a.el) : (a.passes && a.passes[0] ? a.passes[0].aos : 9e12)), B = (b.el > 0 ? -1e9 + (-b.el) : (b.passes && b.passes[0] ? b.passes[0].aos : 9e12));
+    return A - B;
+  });
+  $("zombList").innerHTML = rows.map((s) => {
+    const up = s.el > 0, p = s.passes && s.passes.find((x) => x.los > now), open = ZOMB.open === s.id;
+    const next = up ? `<b class="zup">overhead now</b> · ${Math.round(s.el)}° ${zombAz(s.az)}` + (p && p.aos <= now ? ", sets " + zombHM(p.los) : "")
+      : p ? `${zombHM(p.aos)} <span class="muted">(${zombIn(p.aos - now)})</span> · up to ${p.max_el}° · from ${zombAz(p.az_aos)}`
+      : !s.has_orbit ? '<span class="muted">needs orbit data</span>' : d.calculating ? '<span class="muted">working …</span>' : '<span class="muted">no pass in 24 h</span>';
+    const h = s.heard ? `<b>${s.heard.n}×</b> best ${s.heard.best} dB<br><span class="muted small">last ${new Date(s.heard.last * 1000).toLocaleDateString([], { day: "numeric", month: "short" })} ${zombHM(s.heard.last)}</span>` : '<span class="muted">not yet</span>';
+    const btns = s.freqs.map((f, i) => `<button class="btn sm${ses && ses.id === s.id && ses.i === i ? " primary" : ""}" data-zl="${s.id}" data-i="${i}" title="Tunes the discone to ${(f.hz / 1e6).toFixed(4)} MHz (${f.mode}) and follows the Doppler shift. ${esc(f.label)}">▶ ${(f.hz / 1e6).toFixed(3)}</button>`).join(" ");
+    const dop = up && s.dop ? s.freqs.map((f, i) => `${(s.dop[i] / 1e6).toFixed(4)}`).join(" / ") + " MHz" : "";
+    return `<tr class="${up ? "zup-row" : ""}" data-z="${s.id}"><td><b>${esc(s.name)}</b><div class="muted small">${s.year ? s.year + " · " : ""}${s.sun ? "sunlight only · " : ""}NORAD ${s.norad}</div></td>
+      <td>${next}${dop ? `<div class="muted small">tune ${dop}</div>` : ""}</td>
+      <td>${s.freqs.map((f) => `<div>${(f.hz / 1e6).toFixed(3)} <span class="muted small">${esc(f.label)}</span></div>`).join("")}</td>
+      <td>${h}</td><td class="nowrap">${btns}</td></tr>
+      ${open ? `<tr class="zdesc"><td colspan="5">${esc(s.what)}</td></tr>` : ""}`;
+  }).join("");
+  $("zombRecent").innerHTML = d.recent && d.recent.length ? d.recent.slice(0, 12).map((r) => `<div>${new Date(r.t * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · <b>${esc(r.name)}</b> on ${r.freq} MHz · ${r.db} dB above the noise · ${r.off > 0 ? "+" : ""}${r.off} Hz from predicted</div>`).join("")
+    : '<span class="muted">Nothing logged yet. A possible carrier is logged when a steady signal 6 dB or more above the noise sits within 2.5 kHz of where the orbit says the satellite should be, for 3 seconds in a row.</span>';
+}
+$("zombList").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-zl]");
+  if (b) { send({ cmd: "zombie_listen", id: b.dataset.zl, i: +b.dataset.i }); return; }
+  const tr = e.target.closest("tr[data-z]");
+  if (tr) { ZOMB.open = ZOMB.open === tr.dataset.z ? "" : tr.dataset.z; zombRender(); }
+});
+$("zombStop").onclick = () => send({ cmd: "zombie_stop" });
+$("zombRefresh").onclick = () => { send({ cmd: "zombie_status", force: true }); toast("Downloading fresh orbit data …", "info"); };
+$("zombClear").onclick = () => { if (confirm("Clear the list of zombies heard?")) send({ cmd: "zombie_clear" }); };
+$("zombPosSet").onclick = () => { send({ cmd: "sat_observer", lat: $("zombLat").value.trim().replace(",", "."), lon: $("zombLon").value.trim().replace(",", ".") }); setTimeout(() => send({ cmd: "zombie_status", force: true }), 600); };
+setInterval(() => { if (zombTabOpen()) { zombRender(); } }, 2000);
+setInterval(() => { if (zombTabOpen()) send({ cmd: "zombie_status" }); }, 10000);
 
 /* ----- images ----- */
 const imgUrl = (f) => `/images/${f.split("/").map(encodeURIComponent).join("/")}?token=${encodeURIComponent(token)}&t=${Date.now()}`;
@@ -5773,6 +6065,12 @@ const HELP = {
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
+  ais: ["AIS ships", "AIS is the radio beacon every large ship and many boats carry (VHF 161.975 and 162.025 MHz). Press Start AIS: the discone dongle switches from its normal job (ADS-B planes, meteors) to listening to both AIS channels, and each ship that is heard appears on the map and in the table with its name, type, speed, course and position. A ship reports where it is every few seconds to a few minutes, so give it a minute or two. Range is about line of sight - near the coast or a river, 20-40 miles for ships, less indoors. Stop returns the discone to what it was doing before. Ships only appear if you can hear them: no ships means no AIS signal reached the aerial, not a fault."],
+  aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
+  aismap: ["AIS map", "Your own position (set in the ADS-B tab) is marked. Ships are coloured by type and point the way they are heading. Drag to move the map, wheel or the + / − buttons to zoom, Fit zooms to all ships. Click a ship to see its details underneath. The map picture needs internet; without it you still get the ships on a plain grid."],
+  aistable: ["AIS table", "One row per ship. Click a column heading to sort (click again to reverse). Click a row to highlight the ship on the map. Faded rows have not been heard for several minutes. Distance and bearing are from your position."],
+  zomb: ["Zombie satellites", "Old satellites that were declared dead years ago, yet their transmitters still switch on - usually when sunlight lights their solar panels. The list shows which are above your horizon, when the next one rises, and the Doppler-corrected frequency to tune. Press a ▶ frequency button during a pass: the discone tunes there and follows the Doppler shift by itself for up to 25 minutes (Stop listening ends it sooner and puts the discone back). Most of them send only a steady carrier - a whistle that glides down in pitch as the satellite passes - so it is easy to miss; use the 137 MHz dipole aerial if you can. AndySDR also watches the spectrum and logs a possible carrier when a steady signal at least 6 dB above the noise sits within 2.5 kHz of where the orbit says it should be. Needs the discone switched on (DISCONE DETAILS), your position set, and an internet connection for the first orbit download. AO-7 is by far the easiest: its Mode B beacon is on 145.972 MHz."],
+  zombpos: ["Zombie satellites: my position", "Type your latitude and longitude as decimals (e.g. 51.5074 and -0.1278; west of Greenwich and south of the equator are negative) and press Set. It is shared with the satellite scheduler and ADS-B, so you only need to do it once."],
   rtty: ["RTTY", "Radio teletype: text sent as two alternating tones. The German weather service (DWD) sends sea forecasts and weather reports this way on 4583, 7646 and 10100.8 kHz (USB). Tune one (the HF weather button on the MEMORY page adds them) and press Start RTTY. Lines appear with the time and frequency, newest at the bottom. A dot (·) marks a character that could not be read; garbled letters mean a weak signal. Save text keeps everything shown as a .txt file; Clear empties the list."],
   decfilter: ["Show (decoder log)", "Every receiver writes into this one log. The box picks whose lines to show: the receiver on screen (follows the RX box at the top), all of them, or one receiver. Hidden lines are not lost, they come back when you change the choice."],
   hfwx: ["HF weather", "One click adds 12 weather channels to a bank: DWD (German weather service) weather fax on 3855, 7880 and 13882.5 kHz, DWD text forecasts by RTTY on 4583, 7646 and 10100.8 kHz, and VOLMET aviation weather read out by voice - Shannon on 3413, 5505, 8957 and 13264 kHz, RAF on 5450 and 11253 kHz. All are upper sideband (the dial for fax and RTTY sits 1.9 kHz below the listed frequency). Press the channel's PLAY button: fax and RTTY start their decoder by themselves (fax pictures go to WEATHER IMAGES), VOLMET is just listened to. Lower frequencies (3-5 MHz) work at night, higher ones (10-14 MHz) by day. Frequencies already in memory are skipped, so pressing it twice adds nothing new; a bank you have already filled keeps its name."],
@@ -6144,7 +6442,7 @@ function renderRx3(d) {
   if ($("rx3ScanHi") && document.activeElement !== $("rx3ScanHi")) $("rx3ScanHi").value = ((d.scan_hi || 146e6) / 1e6).toFixed(3);
   if ($("rx3ScanMode")) $("rx3ScanMode").value = d.scan_mode || "NFM";
   if ($("rx3ScanState")) $("rx3ScanState").textContent = d.job === "scan" && d.running ? (d.scan_parked ? "Stopped on " : "Scanning … ") + ((d.scan_freq || 0) / 1e6).toFixed(4) + " MHz" + (d.scan_hits && d.scan_hits.length ? " · last hits: " + d.scan_hits.slice(0, 5).map((h) => (h.freq / 1e6).toFixed(4)).join(", ") : "") : "";
-  $("rx3Stat").textContent = d.running ? `Now: ${d.doing}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB` + (d.mode === "vdl2" ? ` · ACARS ${d.acars || 0}` : d.mode === "adsb" ? " · see the ADS-B tab" : ` · meteor pings ${d.pings || 0}`) : (d.error ? "Not running: " + d.error : "Off");
+  $("rx3Stat").textContent = d.running ? `Now: ${d.doing}${d.detail ? " – " + d.detail : ""} · level ${d.level ?? "?"} dB` + (d.mode === "vdl2" ? ` · ACARS ${d.acars || 0}` : d.mode === "adsb" ? " · see the ADS-B tab" : d.mode === "ais" ? " · ships in the AIS tab" : ` · meteor pings ${d.pings || 0}`) : (d.error ? "Not running: " + d.error : "Off");
   const mh = d.meteor_hours || [], mx = Math.max(1, ...mh.map((h) => h[1]));
   $("rx3Met").innerHTML = mh.some((h) => h[1]) ? `<div class="small"><b>Meteor pings per hour</b> (last 24 h)</div><div class="metchart">${mh.map((h) => `<div title="${new Date(h[0] * 1000).getHours()}:00 – ${h[1]} pings" style="height:${Math.round(100 * h[1] / mx)}%"></div>`).join("")}</div><div class="metaxis"><span>${new Date(mh[0][0] * 1000).getHours()}:00</span><span>now</span></div>` : "";
 }

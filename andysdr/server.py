@@ -369,7 +369,7 @@ class Server:
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
             for c in targets:
-                c.push(frame, droppable=(kind in ("state", "adsb", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
+                c.push(frame, droppable=(kind in ("state", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
 
     # ---------------------------------------------------------------- HTTP
     async def handle(self, reader, writer):
@@ -694,6 +694,8 @@ class Server:
             "rtty_log": list(getattr(r.decoders, "rtty_log", []))[-200:],
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
+            "zombie": r.zombies.status(),
+            "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": getattr(getattr(r, "rx3", None), "mode", None) == "ais"},
             "ft8": r.decoders.ft8_history[-300:],
             "stdc": list(getattr(r.decoders, "stdc_recent", [])),
             "morse": {"text": r.decoders.morse_text[-2000:], "status": r.decoders.morse_status,
@@ -1449,6 +1451,20 @@ class Server:
                 r.adsb_on_rsp2(bool(m.get("on")), str(m.get("antenna") or ""))
             elif cmd == "adsb_clear":
                 r.adsb.clear()
+            elif cmd == "ais_clear":
+                r.ais.clear()
+            elif cmd == "zombie_status":
+                r.zombies.refresh_tles(bool(m.get("force")))
+                self._reply(c, "zombie", r.zombies.status())
+            elif cmd == "zombie_listen":
+                ok, text = await asyncio.get_running_loop().run_in_executor(None, lambda: r.zombies.listen(str(m.get("id", "")), m.get("i", 0)))
+                self._reply(c, "event", {"level": "info" if ok else "warn", "text": text})
+                self._reply(c, "zombie", r.zombies.status())
+            elif cmd == "zombie_stop":
+                r.zombies.stop()
+                self._reply(c, "zombie", r.zombies.status())
+            elif cmd == "zombie_clear":
+                r.zombies.clear()
             elif cmd == "adsb_pos":
                 r.adsb.set_position(m.get("lat"), m.get("lon"))
             elif cmd == "adsb_lookup":

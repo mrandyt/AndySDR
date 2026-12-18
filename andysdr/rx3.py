@@ -43,7 +43,8 @@ ADSB_FREQ = 1090000000
 VDL2_DEFAULT = 136975000             # the UK's busiest VDL2 / ACARS channel
 NAMES = {"sonde": "weather balloons 400-406 MHz",
          "meteor": "meteor pings (GRAVES 143.049 MHz)", "manual": "manual radio (you are tuning it)",
-         "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals"}
+         "adsb": "ADS-B aircraft (1090 MHz)", "vdl2": "VDL2 / ACARS aircraft (136.975 MHz)", "scan": "scanning for active signals",
+         "ais": "AIS ships (161.975 + 162.025 MHz)"}
 MAN_FREQS = {"WFM": 99000000, "NFM": 145500000, "AM": 127000000, "USB": 144300000, "LSB": 3700000, "CW": 10140000}
 SCAN_RESUME_S = 5.0         # a search holding on a digital channel carries on after this long quiet (scanner "delay")
 AUTO_HOLD_S = 45.0          # a decoder Auto started is kept at least this long before Auto may swap it for another
@@ -53,7 +54,7 @@ MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every m
 # TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
 DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
 DEC_MODE = {"dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
-JOBS = ("adsb", "showers", "vdl2", "scan")   # what Receiver 3 does when you are not driving it by hand
+JOBS = ("adsb", "showers", "vdl2", "ais", "scan")   # what Receiver 3 does when you are not driving it by hand
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
 
@@ -158,6 +159,8 @@ class Rx3:
         self._retune = False
         # aircraft jobs
         self.vdec = None                 # VDL2 decoder when that job is on
+        self.aisdec = None               # AIS decoder when that job is on
+        self.ais_msgs = 0
         self.adsb_on = False
         self.msgs = 0                    # ACARS messages seen via VDL2 on this receiver
         self.fs = FS
@@ -197,10 +200,10 @@ class Rx3:
             # ending a search: back to the job the discone had before it (13 Dec: STOP always went to ADS-B, so the
             # Meteor-showers job - GRAVES at 21:30 - would not have run after an evening airband search)
             prev = self.s.get("rx3_job_prev")
-            kw["job"] = prev if prev in JOBS and prev != "scan" else "adsb"
+            kw["job"] = prev if prev in JOBS and prev not in ("scan", "ais") else "adsb"
         if "job" in kw and kw["job"] in JOBS:
             old = self.s.get("rx3_job")
-            if kw["job"] == "scan" and old in JOBS and old != "scan":
+            if kw["job"] in ("scan", "ais") and old in JOBS and old not in ("scan", "ais"):
                 self.s["rx3_job_prev"] = old
             self.s["rx3_job"] = kw["job"]
         for k, lo, hi in (("scan_lo", 24e6, 1700e6), ("scan_hi", 24e6, 1700e6), ("scan_step", 1000, 500000), ("scan_sq", -120, 0)):
@@ -570,6 +573,9 @@ class Rx3:
             if self.mode == "scan":
                 self._scan_block(dev)
                 continue
+            if self.mode == "ais":
+                self._ais_block(dev)
+                continue
             if self.mode == "sonde":
                 self._sonde_step(now)
             try:
@@ -716,6 +722,12 @@ class Rx3:
             for part in np.array_split(x, k):
                 db = self.mspec.process(part, alpha=0.5)
                 if db is not None:
+                    zp = getattr(self.radio, "zombies", None)
+                    if zp is not None and zp.session is not None:        # listening for a zombie satellite: look for its carrier
+                        try:
+                            zp.probe(db, self.center, FS, self.m_freq)
+                        except Exception:                            # noqa: BLE001
+                            log.exception("zombie probe")
                     q = self._wf_bytes(db)
                     self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
                                                    "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
@@ -829,6 +841,8 @@ class Rx3:
             self.adsb_on = False
         if old == "vdl2" and m != "vdl2":
             self.vdec = None
+        if old == "ais" and m != "ais":
+            self.aisdec = None
         if old == "meteor" and m != "meteor":
             self._ping_close()                           # the night's meteor replay is finished
         self.mode = m
@@ -886,6 +900,18 @@ class Rx3:
             self._tune(VDL2_DEFAULT)
             self.detail = f"{VDL2_DEFAULT / 1e6:.3f} MHz – ACARS in the Aircraft Text tab"
             self._log(f"Receiver 3: VDL2 / ACARS on {VDL2_DEFAULT / 1e6:.3f} MHz")
+            self._push()
+            return
+        if m == "ais":
+            from .ais import AisDecoder, AIS_CENTRE
+            self.aisdec = AisDecoder(self._ais_msg, centre=AIS_CENTRE)
+            self._set_fs(FS)
+            self.target, self.center = 162000000, AIS_CENTRE
+            self.dev.set_center(AIS_CENTRE)
+            self.discard = 3
+            self._ais_t = 0.0
+            self.detail = "161.975 + 162.025 MHz - ships in the AIS tab"
+            self._log("Receiver 3: AIS ships on 161.975 + 162.025 MHz")
             self._push()
             return
         if m == "manual":
@@ -1086,6 +1112,43 @@ class Rx3:
             self._apush = time.time()
             self._push()
 
+    def _ais_msg(self, msg, chan, db):
+        self.ais_msgs = getattr(self, "ais_msgs", 0) + 1
+        self.radio.ais.update(msg, chan, time.time(), db)
+
+    def _ais_block(self, dev):
+        try:
+            x = dev.read(BLOCK)
+        except Exception as e:                           # noqa: BLE001
+            log.warning("rx3 ais read: %s", e)
+            time.sleep(0.05)
+            return
+        if not len(x):
+            time.sleep(0.02)
+            return
+        if self.discard > 0:
+            self.discard -= 1
+            return
+        self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
+        self._emit_wf(x, self.center, self.target)
+        try:
+            if self.aisdec is not None:
+                self.aisdec.process(x)
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 ais")
+        now = time.time()
+        if now - getattr(self, "_ais_t", 0) >= 2.0:
+            self._ais_t = now
+            t = self.radio.ais
+            t.prune(now)
+            st = t.stats(now)
+            self.detail = f"{st['ships']} ships, {st['msgs']} messages" if st["msgs"] else "listening on 161.975 + 162.025 MHz"
+            try:
+                self.radio._emit("ais", {"ships": t.snapshot(now), "stats": st, "active": True})
+            except Exception:                            # noqa: BLE001
+                pass
+            self._push()
+
     def _acars(self, msg):
         self.msgs += 1
         try:
@@ -1195,7 +1258,7 @@ class Rx3:
         c = self.cfg()
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",
-                    pings=self.pings, sonde_frames=self.sonde_frames, meteor_hours=self._hours(),
+                    pings=self.pings, sonde_frames=self.sonde_frames, ais_msgs=getattr(self, "ais_msgs", 0), meteor_hours=self._hours(),
                     decoder=self.decoder_active() or "", decoder_sub=self._dec_sub(), manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,

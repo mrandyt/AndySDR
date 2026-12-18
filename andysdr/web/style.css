@@ -2177,3 +2177,19 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 #decLog[data-show="discone"] > span:not([data-src="discone"]):not([data-src="sys"]),
 #decLog[data-show="meteor"] > span:not([data-src="meteor"]):not([data-src="sys"]) { display: none; }
 .dec-filter { margin: 4px 0; }
+
+/* 2.2.8: AIS ship list */
+.ais-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+#aisTable tr.old td { opacity: .55; }
+#aisTable tr.sel td { background: rgba(255, 204, 51, .18); }
+#aisTable tbody tr { cursor: pointer; }
+#aisTable th { cursor: pointer; white-space: nowrap; }
+#aisTable th.sorted { text-decoration: underline; }
+
+/* 2.2.8: zombie satellites */
+#zombTable td { vertical-align: top; }
+#zombTable tbody tr[data-z] { cursor: pointer; }
+#zombTable tr.zup-row td { background: rgba(60, 207, 106, .10); }
+#zombTable tr.zdesc td { font-size: 12.5px; color: var(--muted); padding: 6px 12px 10px; }
+.zup { color: #3ccf6a; }
+#zombTable .nowrap { white-space: nowrap; }
