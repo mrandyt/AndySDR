@@ -178,6 +178,7 @@ class Radio:
         self.rx = None
         self.spec = Spectrum(4096)
         self.decoders = DecoderManager(settings, self._emit)
+        self.decoders.junk_hook = self._decoder_junk
         from .ft8hop import Hopper
         self.ft8hop = Hopper()                    # FT8 when idle: follows the open band through the day
         self.decoders.on_ft8_heard = self.ft8hop.heard
@@ -293,6 +294,8 @@ class Radio:
         self.signal = None                # last automatic identification
         self.auto_owned = False           # the running decoder was started by auto-identify
         self.auto_failed = set()          # decoders that could not start (program missing)
+        self.auto_block = {}              # (decoder, kHz) -> time until which Auto-identify must not start it there again
+        self.junk_dec = None              # a picture decoder that only made junk; handled on the next audio block
         self.sstv_watch = None            # listens for SSTV headers while auto-identify is on
         self.auto_gen = 0                 # bumps on every retune so late results are ignored
         self.auto_busy = False
@@ -889,7 +892,28 @@ class Radio:
             self._push_state(True)
         self.call(do)
 
+    def _decoder_junk(self, dec):
+        """Called from the audio thread by a picture decoder that made junk three times in a row (static or a data
+        signal that looks a little like fax). Only noted here; _auto_feed acts on it."""
+        self.junk_dec = dec
+
+    def _handle_junk(self):
+        jd = self.junk_dec
+        if not jd:
+            return
+        self.junk_dec = None
+        if self.auto_owned and self.decoders.active == jd:
+            # Auto-identify started it, so Auto-identify stops it (a scheduled capture or a memory channel you
+            # chose keeps listening - it only drops the junk pictures). It will not start there again for 10 minutes.
+            self.decoders.stop()
+            self.auto_owned = False
+            self.auto_block[(jd, int(self.freq // 1000))] = time.time() + 600
+            self._emit("event", {"level": "info", "text": "Auto: this is not really weather fax (static or a data "
+                                                          "signal) - decoder stopped, no picture saved"})
+            self._push_state(True)
+
     def _auto_feed(self, out):
+        self._handle_junk()
         if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl", "ais"):
             return
         # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
@@ -999,6 +1023,8 @@ class Radio:
         if active and not self.auto_owned:
             return                               # the user (or the memory channel) chose a decoder
         if dec and dec in self.auto_failed:
+            return
+        if dec and self.auto_block.get((dec, int(self.freq // 1000)), 0) > time.time():
             return
         if dec:
             if dec == "sstv" and active == "sstv":

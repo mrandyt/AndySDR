@@ -20,7 +20,9 @@ def test_final_save_keeps_raw_copy():
     d = tempfile.mkdtemp()
     dec = wefax.WefaxDecoder(d)
     rng = np.random.default_rng(2)
-    dec.lines = [rng.random(dec.width) for _ in range(60)]
+    paper = np.full(dec.width, 0.85)
+    paper[800:840] = 0.1                                 # a chart line; a real chart is smooth, not static
+    dec.lines = [np.clip(paper + rng.normal(0, 0.03, dec.width), 0, 1) for _ in range(60)]
     p = dec.save(final=False)
     assert not os.path.exists(p[:-4] + "_raw.png")
     dec.save()

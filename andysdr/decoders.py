@@ -349,6 +349,7 @@ class DecoderManager:
         self.proc = None
         self.feed_q = None
         self.wefax = None
+        self.junk_hook = None               # engine: called with the decoder id when a picture decoder is only making junk
         self.dsd_audio = None             # dsdaudio.DsdAudio: DSD-FME's voice, back through AndySDR
         self.sstv = None
         self.tcp = None
@@ -596,6 +597,17 @@ class DecoderManager:
         self.ft8_history = (self.ft8_history + [m])[-300:]
         self.emit("ft8", m)
 
+    def _wefax_event(self, kind, value):
+        if kind == "image":
+            self._publish_image(value)
+        elif kind == "junk":
+            # three pictures in a row that were not charts: the signal is not fax (static, RTTY ...). The engine decides
+            # what to do - it stops a decoder that Auto-identify started, and leaves a scheduled capture listening.
+            if self.junk_hook:
+                self.junk_hook("wefax")
+        else:
+            self.log(value)
+
     def _publish_image(self, rel):
         """Announce a new picture - unless it is blank, in which case it is deleted and nothing is shown."""
         full = os.path.join(self.images_dir, rel)
@@ -639,8 +651,7 @@ class DecoderManager:
             self._note_capture(dec_id)
         try:
             if dec_id == "wefax":
-                self.wefax = WefaxDecoder(self.images_dir, on_event=lambda k, v: (
-                    self._publish_image(v) if k == "image" else self.log(v)))
+                self.wefax = WefaxDecoder(self.images_dir, on_event=self._wefax_event)
                 self.log("WEFAX decoder running – waiting for start tone (free-running meanwhile)")
             elif dec_id == "sstv":
                 self.sstv = SstvDecoder(self.images_dir, on_event=self._img_event)

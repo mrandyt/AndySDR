@@ -20,6 +20,58 @@ from scipy import ndimage, signal
 
 FS = 48000
 
+# Is this really a fax picture?  A real chart keeps each line close to the one before it (paper, isobars, text) and about
+# as busy along the line as down it.  Static changes a lot from line to line (about 0.34 at the demodulator), and an RTTY
+# or other data signal draws blocks that change line to line but hardly at all along a line.  Measured on Andy's PC
+# (13 Dec - 18 Dec 2026): chart lines 0.08-0.30 line-to-line, static 0.33-0.38, RTTY 0.30 with 0.01 along the line.
+MIN_KEEP_LINES = 30        # a fragment shorter than this (15 s of fax) is not a picture
+CHECK_FROM, CHECK_UNTIL = 60, 240      # early in a picture, every 20 lines: does it look like a chart at all?
+MIN_QUALITY = 0.5          # share of lines that look like chart; below it the picture is thrown away
+JUNK_STOP = 3              # this many junk pictures in a row: tell the caller this is not a fax signal
+
+
+def _good_lines(a):
+    """Per line: does it look like chart (True) or static / a data signal (False)? Needs a float array in 0..1."""
+    vb = np.abs(np.diff(a, axis=0)).mean(axis=1)             # change from the line before
+    hb = np.abs(np.diff(a, axis=1)).mean(axis=1)[1:]         # change along the line
+    good = (vb < 0.32) & (vb < 2.5 * hb + 0.03)
+    return np.concatenate(([good[0]], good))
+
+
+def _as_float(rows):
+    a = np.asarray(rows)
+    return a.astype(np.float32) / 255.0 if a.dtype == np.uint8 else a.astype(np.float32)
+
+
+def line_quality(rows):
+    """Share of the lines (0..1) that look like part of a fax chart. Flat pictures (nothing decoded) score 0."""
+    a = _as_float(rows)
+    if a.ndim != 2 or len(a) < 3 or a.shape[1] < 3:
+        return 0.0
+    if float(a.std()) < 0.03:
+        return 0.0
+    return float(_good_lines(a).mean())
+
+
+def static_tail(img, win=24, min_run=40):
+    """How many lines at the bottom of a picture are static rather than chart (all of them when none is chart).
+    A chart that fades into static keeps its chart part: 10 Dec 2026 Northwood, 1300 good lines then 1000 of snow."""
+    a = _as_float(img)
+    n = len(a)
+    if a.ndim != 2 or n < 3 or a.shape[1] < 3:
+        return n
+    if float(a.std()) < 0.03:
+        return n
+    good = _good_lines(a).astype(np.float32)
+    pad = np.pad(good, (win // 2, win - 1 - win // 2), mode="edge")
+    frac = np.convolve(pad, np.ones(win) / win, mode="valid")
+    idx = np.flatnonzero(frac >= 0.5)
+    if not len(idx):
+        return n
+    end = min(n, int(idx[-1]) + win // 2)
+    cut = n - end
+    return cut if cut >= min_run else 0
+
 
 def noise_tail(img, win=24, min_run=40):
     """How many lines at the bottom of a fax picture are just noise. When the stop tone is missed the capture keeps
@@ -90,6 +142,7 @@ class WefaxDecoder:
         self.black, self.white = -400.0, 400.0      # where black and white sit, Hz from 1900 (follows the signal)
         self._lvl_n = 0
         self._tune_said = 0.0
+        self.junk_runs = 0
         self.reset()
         b, a = signal.butter(4, 700, fs=FS)
         self.lp = (b, a)
@@ -236,7 +289,15 @@ class WefaxDecoder:
             self._ph_run = []
         row = np.roll(row, -self.offset)
         self.lines.append(row)
-        if len(self.lines) - self._last_save >= 20:
+        n = len(self.lines)
+        if CHECK_FROM <= n <= CHECK_UNTIL and n % 20 == 0:
+            q = line_quality(self.lines)
+            if q < MIN_QUALITY:
+                self._discard(f"only {q * 100:.0f}% of the first {n} lines look like a chart")
+                return
+            if n == CHECK_UNTIL:
+                self.junk_runs = 0
+        if n >= CHECK_FROM and n - self._last_save >= 20:
             self.save(final=False)
 
     def _is_phasing(self, row):
@@ -275,20 +336,47 @@ class WefaxDecoder:
         end) also cleans it up: the picture keeps its name, and the untouched copy is kept beside it as *_raw.png."""
         if len(self.lines) < 5:
             return None
+        if final and len(self.lines) < MIN_KEEP_LINES:
+            self._discard(f"only {len(self.lines)} lines - too short to be a chart", quiet=len(self.lines) < 10)
+            return None
         img = (np.clip(np.array(self.lines), 0, 1) * 255).astype(np.uint8)
         if not self.path:
             self.path = os.path.join(self.out_dir, f"wefax_{self.started}.png")
-        if final and len(img) >= 50:
-            try:
-                write_png(self.path[:-4] + "_raw.png", img)
-                cut = noise_tail(img)
-                if cut and len(img) - cut >= 50:
-                    img = img[:len(img) - cut]
-                    self.on_event("wefax", f"{cut} lines of noise after the end of the chart trimmed off")
-                img = despeckle(img)
-            except Exception:
-                pass
+        if final:
+            cut = max(noise_tail(img) if len(img) >= 50 else 0, static_tail(img))
+            kept = img[:len(img) - cut] if cut else img
+            if len(kept) < MIN_KEEP_LINES or line_quality(kept) < MIN_QUALITY:
+                self._discard(f"only {line_quality(kept) * 100:.0f}% of it looks like a chart" if len(kept) else
+                              "no part of it looks like a chart")
+                return None
+            self.junk_runs = 0
+            if len(img) >= 50:
+                try:
+                    write_png(self.path[:-4] + "_raw.png", img)
+                    if cut:
+                        self.on_event("wefax", f"{cut} lines of noise after the end of the chart trimmed off")
+                        img = kept
+                    img = despeckle(img)
+                except Exception:
+                    pass
         write_png(self.path, img)
         self._last_save = len(self.lines)
         self.on_event("image", os.path.basename(self.path))
         return self.path
+
+    def _discard(self, why, quiet=False):
+        """Throw away the picture being drawn (and any file of it already written) because it is not a fax chart.
+        After JUNK_STOP of these in a row the caller is told (event "junk"): Auto-identify then stops the decoder."""
+        for path in {self.path, (self.path or "")[:-4] + "_raw.png" if self.path else None}:
+            if path and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        if not quiet:
+            self.on_event("wefax", f"Not a fax picture - dropped ({why})")
+        self.junk_runs += 1
+        self.reset()
+        if self.junk_runs >= JUNK_STOP:
+            self.junk_runs = 0
+            self.on_event("junk", "wefax")
