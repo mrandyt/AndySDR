@@ -691,6 +691,7 @@ class Server:
             "pager": r.pager.snapshot(),
             "datalink": r.datalink.snapshot(),
             "hfdl_log": list(getattr(r.decoders, "hfdl_log", []))[-100:],
+            "rtty_log": list(getattr(r.decoders, "rtty_log", []))[-200:],
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "ft8": r.decoders.ft8_history[-300:],
@@ -971,6 +972,8 @@ class Server:
                 r.set_priority(m.get("bank"), m.get("ch"))
             elif cmd == "record":
                 r.record(bool(m["on"]))
+            elif cmd == "rtty_clear":
+                r.decoders.rtty_log = []
             elif cmd == "decoder":
                 r.set_decoder(m.get("id", ""), m.get("sub", "auto"))
                 r.remember_run(m.get("id", ""), m.get("sub", "auto"))

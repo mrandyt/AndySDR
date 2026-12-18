@@ -287,6 +287,7 @@ function vfoFreq() { const l = disconeLive(); if (l && l.f) return l.f; const r 
 function vfoMode() { const l = disconeLive(); if (l && l.m) return String(l.m).toUpperCase(); const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
 function setRxView(id) {
   window.RXID = id;
+  try { decApplyFilter(); } catch (e) { /* the log filter is not ready yet */ }
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
   smooth = null; wfQueue.length = 0; wfOut.length = 0; wfPrev = null;   // start the trace and waterfall fresh for the new receiver
   // ...and forget the last receiver's picture: an idle receiver sends no spectrum, so the RSP2's L-band trace and its
@@ -371,6 +372,7 @@ function onJSON(m) {
     case "morse": onMorse(d); break;
     case "acars": addAcars(d); break;
     case "hfdl_msg": hfdlAdd(d); break;
+    case "rtty": rttyOn(d); break;
     case "hfdl_band": HFDL.band = `${d.label.replace(/ \(.*\)/, "")}${d.auto ? " (auto)" : ""}`; hfdlRender(); break;
     case "acars_info": acarsInfoShow(d); break;
     case "sonde": addSonde(d); break;
@@ -448,6 +450,7 @@ function onHello(h) {
   if (h.meshsdr) onMeshSdr(h.meshsdr);
   if (h.datalink) dlHello(h.datalink);
   if (h.hfdl_log) { HFDL.rows = h.hfdl_log; hfdlList(); }
+  if (h.rtty_log) { RTTY.rows = h.rtty_log; rttyList(); }
   $("chkZipLink").href = `/api/diagnostics.zip?token=${encodeURIComponent(token)}`;
   $("chkZipLink").hidden = !!isLocal; $("chkZipLocal").hidden = !isLocal;
   LH.rows = (h.lastheard || []).map((r) => Object.assign(r, { _rx: Date.now() - (r.live ? 0 : 60000) })); renderHeard(); lhDb(h.dmrdb);
@@ -1947,6 +1950,7 @@ function tabEffects(name) {
   if (name === "pag") { PAG.unseen = 0; pagBadge(); }
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
   if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
+  if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
   if (name === "sonde") { DL.unS = 0; dlBadges(); renderSondes(); }
   if (name === "ism") { ISM.unseen = 0; ismBadge(); renderIsm(); ismStat(); }
   if (name === "adsb") setTimeout(() => { adsbBadge(); renderAdsbTable(); adsbStat(); adsDraw(); }, 0);
@@ -2036,7 +2040,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rx3r", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
@@ -2274,14 +2278,36 @@ function renderDecoders() {
   renderState && S.freq && renderState();
 }
 $("decOff").onclick = () => send({ cmd: "decoder", id: "" });
-$("decClear").onclick = () => { $("decLog").textContent = ""; decLen = 0; };
+$("decClear").onclick = () => { $("decLog").textContent = ""; Object.keys(DECSRC).forEach((k) => (DECSRC[k] = 0)); decHiddenText(); };
 $("trunkWhich").onchange = () => send({ cmd: "trunk_list", which: $("trunkWhich").value });
 $("trunkSave").onclick = () => send({ cmd: "trunk_save", which: $("trunkWhich").value, text: $("trunkText").value });
 $("trunkBox").addEventListener("toggle", () => { if ($("trunkBox").open) trunkAsk(); });
 setInterval(() => { if ($("trunkBox") && $("trunkBox").open) send({ cmd: "trunk_status" }); }, 2000);
 $("decFetch").onclick = () => { decLine("Downloading missing decoder programs from GitHub …"); send({ cmd: "fetch_decoders" }); };
 $("dsdSub").onchange = () => { if (S.decoder === "dsd") send({ cmd: "decoder", id: "dsd", sub: $("dsdSub").value }); };
-let decLen = 0;
+/* The one DECODERS log gets lines from every receiver. Each line is tagged with its receiver and the "Show" box picks which to display. */
+const DECSRC = { lband: 0, stdc: 0, discone: 0, meteor: 0 };
+function decSrcOf(text, rxTag) {
+  if (rxTag === "rx3") return "discone";
+  if (rxTag === "rx2") return "meteor";
+  if (/^(Receiver 4:|STD-C)/.test(text || "")) return "stdc";     // the L-band dongle (STD-C safety bulletins and its SatDump lines)
+  return "lband";                                                  // everything else is the main radio (RSP2)
+}
+function decShown() { const v = $("decSrc").value; return v === "follow" ? (window.RXID || "lband") : v; }
+function decHiddenText() {
+  const sh = decShown(), el = $("decHidden");
+  const hid = sh === "all" ? 0 : Object.keys(DECSRC).reduce((a, k) => a + (k === sh ? 0 : DECSRC[k]), 0);
+  el.textContent = hid ? `· ${hid} line${hid === 1 ? "" : "s"} from the other receivers hidden` : "";
+}
+function decApplyFilter() {
+  const log = $("decLog");
+  log.dataset.show = decShown();
+  decHiddenText();
+  log.scrollTop = log.scrollHeight;
+}
+try { const v = localStorage.getItem("andysdr.decsrc"); if (v && [...$("decSrc").options].some((o) => o.value === v)) $("decSrc").value = v; } catch (e) { /* private mode */ }
+$("decSrc").onchange = () => { try { localStorage.setItem("andysdr.decsrc", $("decSrc").value); } catch (e) {} decApplyFilter(); };
+decApplyFilter();
 /* DSD-FME prints a line for every frame. The display shows what they add up to: "DMR · CC1 · idle", "DMR · CC1 · voice TS2",
    "DMR · CC1 · data" - so a locked but quiet channel no longer looks like a dead decoder (12 Dec). */
 let dsdSt = { t: 0, txt: "" };
@@ -2321,9 +2347,17 @@ function decLine(text, t, dec, rxTag) {
   const log = $("decLog");
   const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   const line = `[${t || new Date().toLocaleTimeString()}] ${text}\n`;
-  decLen = (decLen || 0) + line.length;
-  log.appendChild(document.createTextNode(line));            // add the line - not the whole log rebuilt each time (that made the box shake while decoding)
-  if (decLen > 120000) { log.textContent = log.textContent.slice(-90000); decLen = log.textContent.length; }
+  // every line is tagged with the receiver it came from, so the "Show" box above the log can hide the others (18 Dec:
+  // STD-C bulletins, SatDump progress and RTTY text all ran together in one list)
+  const src = (t === undefined && dec === undefined) ? "sys" : decSrcOf(text, rxTag);
+  const sp = document.createElement("span");
+  sp.dataset.src = src; sp.textContent = line;
+  log.appendChild(sp);                                       // add the line - not the whole log rebuilt each time (that made the box shake while decoding)
+  if (src in DECSRC) DECSRC[src]++;
+  if (log.childNodes.length > 1500) {
+    while (log.childNodes.length > 1100) { const n = log.firstChild; if (n.dataset && n.dataset.src in DECSRC && DECSRC[n.dataset.src] > 0) DECSRC[n.dataset.src]--; log.removeChild(n); }
+  }
+  decHiddenText();
   if (atBottom) log.scrollTop = log.scrollHeight;
   // the display's bottom line belongs to the receiver you are looking at: the RSP2's STD-C / AERO lines showed on
   // the discone's display (8 Dec)
@@ -2497,6 +2531,37 @@ function hfdlAdd(m) {
 $("hfdlStart").onclick = () => send(S.decoder === "hfdl" ? { cmd: "decoder", id: "" } : { cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value });
 $("hfdlBand").onchange = () => { if (S.decoder === "hfdl") send({ cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value }); };
 setInterval(() => { if ($("tab-hfdl").classList.contains("active")) hfdlRender(); }, 2000);
+/* ----- RTTY tab: the DWD weather text, kept apart from the shared decoder log ----- */
+const RTTY = { rows: [], st: {}, unseen: 0 };
+function rttyRender() {
+  const on = S.decoder === "rtty", st = RTTY.st || {};
+  $("rttyLed").className = "led" + (on ? (st.mark ? " on" : " amber on") : "");
+  $("rttyStart").textContent = on ? "■ Stop RTTY" : "▶ Start RTTY";
+  const el = $("rttyStat");
+  if (!on) el.textContent = "RTTY is off";
+  else if (!st.mark) el.textContent = "Listening – looking for the two RTTY tones…";
+  else el.textContent = `Tones found at ${st.mark} and ${st.space} Hz (${st.baud} baud, ${st.shift} Hz shift)` +
+    (st.snr != null ? ` · ${st.snr} dB above the noise` : "") + (st.quality != null ? ` · ${Math.round(st.quality * 100)}% clean characters` : "");
+}
+function rttyList() {
+  const log = $("rttyLog"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = RTTY.rows.map((r) => `${r.t}  ${r.freq ? (r.freq / 1000).toFixed(1) + " kHz  " : ""}${r.line}`).join("\n") + (RTTY.rows.length ? "\n" : "");
+  if (!RTTY.rows.length) log.textContent = S.decoder === "rtty" ? "Waiting for text …" : "Nothing yet. Tune a DWD RTTY channel and press Start RTTY.";
+  else if (atBottom || log.scrollTop === 0) log.scrollTop = log.scrollHeight;
+  const txt = RTTY.rows.map((r) => `${r.t}  ${r.freq ? (r.freq / 1000).toFixed(1) + " kHz  " : ""}${r.line}`).join("\r\n");
+  const a = $("rttySave"); if (a.dataset.url) URL.revokeObjectURL(a.dataset.url);
+  a.dataset.url = a.href = URL.createObjectURL(new Blob([txt + "\r\n"], { type: "text/plain" }));
+}
+function rttyOn(d) {
+  if (d.status) { RTTY.st = d.status; if ($("tab-rtty").classList.contains("active")) rttyRender(); return; }
+  if (!d.line) return;
+  RTTY.rows.push(d); if (RTTY.rows.length > 300) RTTY.rows.splice(0, RTTY.rows.length - 300);
+  if ($("tab-rtty").classList.contains("active")) rttyList();
+  else { RTTY.unseen++; const b = $("rttyBadge"); b.textContent = RTTY.unseen > 99 ? "99+" : RTTY.unseen; b.hidden = false; }
+}
+$("rttyStart").onclick = () => send({ cmd: "decoder", id: S.decoder === "rtty" ? "" : "rtty" });
+$("rttyClear").onclick = () => { RTTY.rows = []; send({ cmd: "rtty_clear" }); rttyList(); };
+setInterval(() => { if ($("tab-rtty").classList.contains("active")) rttyRender(); }, 2000);
 function dlHello(d) {
   DL.acars = d.acars || []; DL.sondes = {}; (d.sondes || []).forEach((r) => (DL.sondes[r.id] = r));
   DL.dirA = d.acars_dir || ""; DL.dirS = d.sonde_dir || "";
@@ -5706,6 +5771,8 @@ const HELP = {
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
+  rtty: ["RTTY", "Radio teletype: text sent as two alternating tones. The German weather service (DWD) sends sea forecasts and weather reports this way on 4583, 7646 and 10100.8 kHz (USB). Tune one (the HF weather button on the MEMORY page adds them) and press Start RTTY. Lines appear with the time and frequency, newest at the bottom. Garbled letters mean a weak signal. Save text keeps everything shown as a .txt file; Clear empties the list."],
+  decfilter: ["Show (decoder log)", "Every receiver writes into this one log. The box picks whose lines to show: the receiver on screen (follows the RX box at the top), all of them, or one receiver. Hidden lines are not lost, they come back when you change the choice."],
   hfwx: ["HF weather", "One click adds 12 weather channels to a bank: DWD (German weather service) weather fax on 3855, 7880 and 13882.5 kHz, DWD text forecasts by RTTY on 4583, 7646 and 10100.8 kHz, and VOLMET aviation weather read out by voice - Shannon on 3413, 5505, 8957 and 13264 kHz, RAF on 5450 and 11253 kHz. All are upper sideband (the dial for fax and RTTY sits 1.9 kHz below the listed frequency). Press the channel's PLAY button: fax and RTTY start their decoder by themselves (fax pictures go to WEATHER IMAGES), VOLMET is just listened to. Lower frequencies (3-5 MHz) work at night, higher ones (10-14 MHz) by day. Frequencies already in memory are skipped, so pressing it twice adds nothing new; a bank you have already filled keeps its name."],
   import: ["RadioReference UK import", "On radioreference.com open a UK county/agency database page and use its CSV download (premium) – or select the frequency table on the page, copy it and save it as a .txt file. Choose the file, pick the bank, and Import. AndySDR recognises Frequency, Alpha Tag, Description, Mode, Tag and Tone columns, converts FMN/AM/DMR/P25/NXDN/TETRA modes, and attaches the right decoder. Talkgroup lists (Decimal/Alpha Tag) are stored as talkgroups. Only the chosen bank is filled (100 channels) unless you raise 'using … bank(s)', which carries on into the following empty banks - banks you already use are never touched. The bank then shows the database file name, the file's date and when it was imported."],
   decoders: ["Decoders", "Pick what to decode on the current frequency. Digital voice uses DSD-FME (choose DMR, P25, NXDN, dPMR, YSF, M17, D-STAR or Auto; if a DMR or dPMR signal shows sync but only garbage, try the Inverted entry). AndySDR also centres the signal for the decoder automatically so a dongle's tuning error doesn't break decoding; pagers use multimon-ng (POCSAG & FLEX); WEFAX, SSTV and ADS-B aircraft tracking (1090 MHz, see the ADS-B tab) are built in; Meteor-M LRPT records the satellite pass and hands it to SatDump. Decoded text appears in the log and on the LCD bottom line; pager messages are also listed in the PAGER MESSAGES tab. Memory channels can start their decoder automatically."],
@@ -6116,7 +6183,7 @@ $("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
 
 // ---- starting a decoder yourself opens the window where its output appears
-const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
   pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);

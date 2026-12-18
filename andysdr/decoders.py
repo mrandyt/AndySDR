@@ -377,6 +377,8 @@ class DecoderManager:
         self.hfdl = None
         self.hfdl_status = {}
         self.hfdl_log = []         # newest non-ACARS HFDL messages (squitters, logons, position reports)
+        self.rtty_log = []         # newest RTTY lines (DWD weather text): kept so a reloaded page or another screen shows them too
+        self.rtty_status = {}
         self.datalink = None       # set by the radio: the ACARS / radiosonde message store
         self.acars_status = {}
         self.sonde_status = {}
@@ -520,7 +522,13 @@ class DecoderManager:
                 line, self._rtty_line = self._rtty_line[:80], self._rtty_line[80:]
             if line.strip():
                 self.log("RTTY: " + line.strip())
-                self.emit("rtty", {"line": line.strip()})
+                row = {"t": time.strftime("%H:%M:%S"), "freq": int(self.freq_fn() if self.freq_fn else 0), "line": line.strip()}
+                self.rtty_log = (self.rtty_log + [row])[-300:]
+                self.emit("rtty", row)
+
+    def _rtty_status(self, st):
+        self.rtty_status = st
+        self.emit("rtty", {"status": st})
 
     def _morse_text(self, t):
         self.morse_text = (self.morse_text + t)[-4000:]
@@ -728,7 +736,7 @@ class DecoderManager:
             elif dec_id == "rtty":
                 from .rtty import RttyDecoder
                 self._rtty_line = ""
-                self.rtty = RttyDecoder(on_text=self._rtty_text, on_status=lambda st: self.emit("rtty", {"status": st}))
+                self.rtty = RttyDecoder(on_text=self._rtty_text, on_status=self._rtty_status)
                 self.log("RTTY decoder running (50 baud, 450 Hz shift – DWD weather). Text appears here line by line.")
             elif dec_id == "wspr":
                 from .wspr import WsprDecoder
@@ -1418,8 +1426,9 @@ class DecoderManager:
             self.wspr = None
         if self.rtty:
             if self._rtty_line.strip():
-                self.log("RTTY: " + self._rtty_line.strip())
+                self._rtty_text("\n")                   # the unfinished last line goes to the log and the RTTY tab too
             self.rtty = None
+            self.rtty_status = {}
         self.morse = None
         self.acars = None
         self.sonde = None

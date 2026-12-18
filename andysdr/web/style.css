@@ -2170,3 +2170,10 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 /* the ADS-B area sits beside the radio panel, so its own width decides: under ~1250 px the map goes above the table */
 #tab-adsb { container-type: inline-size; }
 @container (max-width: 1250px) { .adsb-wrap { grid-template-columns: 1fr !important; } }
+
+/* DECODERS log: each line is tagged with its receiver; the "Show" box hides the others (lines tagged "sys" always show) */
+#decLog[data-show="lband"] > span:not([data-src="lband"]):not([data-src="sys"]),
+#decLog[data-show="stdc"] > span:not([data-src="stdc"]):not([data-src="sys"]),
+#decLog[data-show="discone"] > span:not([data-src="discone"]):not([data-src="sys"]),
+#decLog[data-show="meteor"] > span:not([data-src="meteor"]):not([data-src="sys"]) { display: none; }
+.dec-filter { margin: 4px 0; }
