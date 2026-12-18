@@ -10,6 +10,8 @@ Viterbi decoder and frame tables are ported here bit for bit (tests/test_hfdl_fe
 Stage 1 of the AndySDR port: this file holds the bit level (symbols -> bytes).  The radio part (channel filter, frame
 sync) and the message layers (MPDU / SPDU / LPDU / ACARS) follow in the next stages.
 """
+import time
+
 import numpy as np
 
 SYMRATE = 1800
@@ -496,3 +498,158 @@ class HfdlPhy:
         if self.on_frame:
             self.on_frame(f)
         return f
+
+
+# ================================================================================================ wideband front end
+IF_RATE = 240000
+CARRIER_OFFSET_HZ_ = 1440
+
+
+def band_groups(span_khz=165):
+    """Split the assigned HFDL frequencies into groups that fit the receiver's 240 kS/s window.
+    [{"center_hz": VFO frequency to tune to, "freqs": [kHz...], "label": "8 MHz (13)"}]"""
+    from .hfdl_systable import all_frequencies
+    freqs = sorted(all_frequencies())
+    groups, cur = [], [freqs[0]]
+    for f in freqs[1:]:
+        if f - cur[0] > span_khz:
+            groups.append(cur)
+            cur = [f]
+        else:
+            cur.append(f)
+    groups.append(cur)
+    out = []
+    for g in groups:
+        centre = int((g[0] + g[-1]) * 500 + CARRIER_OFFSET_HZ)       # kHz -> Hz, middle of the signals (they sit 1.44 kHz up)
+        out.append({"center_hz": centre, "freqs": [int(f) for f in g],
+                    "label": "%g MHz (%d ch)" % (round(centre / 1e6, 1), len(g))})
+    return out
+
+
+def group_order(groups, hour_utc):
+    """Group indices, most promising first for this time of day (UK: low bands at night, higher ones by day)."""
+    import math
+    day = max(0.0, math.sin(math.pi * (hour_utc - 6) / 14.0)) if 6 <= hour_utc <= 20 else 0.0
+    want = 5.0 + 9.0 * day                                            # MHz
+    return sorted(range(len(groups)), key=lambda i: abs(math.log(groups[i]["center_hz"] / 1e6 / want)))
+
+
+class _Chan:
+    def __init__(self, khz, on_frame):
+        self.khz = khz
+        self.phy = HfdlPhy(on_frame=on_frame)
+        self.zi = np.zeros(len(MF_TAPS) - 1, complex)
+        self.level = 0.0
+        self.frames = 0
+        self.good = 0
+        self.snr = None
+        self.last = 0.0
+
+
+class HfdlBand:
+    """Reads every HFDL channel inside the receiver's 240 kS/s window at once.
+
+    An FFT channelizer cuts each channel out (centre 1.44 kHz above the assigned frequency, 5.4 kS/s), the matched
+    filter and HfdlPhy do the rest, and hfdl_msg turns good PDUs into messages."""
+    NFFT = 128000                        # 0.533 s of input per block ...
+    ADV = 96000                          # ... of which 0.4 s is new
+    K = 2880                             # channel samples out of one block (5400 / 240000 * NFFT)
+    KADV = 2160
+    MARGIN = 360                         # channel samples thrown away at each end (overlap save)
+
+    def __init__(self, on_message=None, on_status=None):
+        from .hfdl_msg import Hfdl
+        self.on_message, self.on_status = on_message, on_status
+        self.msg = Hfdl()
+        self.center = 0
+        self.ch = {}
+        self.buf = np.zeros(0, np.complex64)
+        self.sync = 0
+        self.frames = 0
+        self.good = 0
+        self.bad = 0
+        self.last_status = 0.0
+        j = np.arange(self.K) - self.K // 2
+        f = j * (5400.0 / self.K)
+        w = np.ones(self.K)
+        edge = np.abs(f)
+        w[edge > 1700] = 0.0
+        m = (edge > 1300) & (edge <= 1700)
+        w[m] = 0.5 * (1 + np.cos(np.pi * (edge[m] - 1300) / 400.0))
+        self.win = w
+        self.t0 = time.time()
+
+    def set_channels(self, center_hz, freqs_khz):
+        """Receiver now centred on center_hz; decode these assigned frequencies (kHz).  Keeps the state of channels that stay."""
+        self.center = int(center_hz)
+        keep = {}
+        for k in freqs_khz:
+            keep[k] = self.ch.get(k) or _Chan(k, lambda fr, k=k: self._frame(k, fr))
+        if set(keep) != set(self.ch) or True:
+            self.buf = np.zeros(0, np.complex64)             # a new centre makes the old samples useless
+            for c in keep.values():
+                c.zi[:] = 0
+                c.phy = HfdlPhy(on_frame=lambda fr, k=c.khz: self._frame(k, fr))
+        self.ch = keep
+
+    # ------------------------------------------------------------------------------------------------ input
+    def process(self, iq):
+        x = np.asarray(iq, np.complex64)
+        if not len(x) or not self.ch:
+            return
+        self.buf = np.concatenate((self.buf, x))
+        while len(self.buf) >= self.NFFT:
+            self._block(self.buf[:self.NFFT])
+            self.buf = self.buf[self.ADV:]
+        now = time.time()
+        if self.on_status and now - self.last_status > 1.0:
+            self.last_status = now
+            self.on_status(self.status())
+
+    def _block(self, x):
+        X = np.fft.fft(x)
+        K = self.K
+        for khz, c in self.ch.items():
+            fc = khz * 1000.0 - self.center + CARRIER_OFFSET_HZ
+            kc = int(round(fc * self.NFFT / IF_RATE))
+            idx = (kc - K // 2 + np.arange(K)) % self.NFFT
+            y = np.fft.ifft(np.fft.ifftshift(X[idx] * self.win)) * (K / self.NFFT)
+            y = y[self.MARGIN:self.MARGIN + self.KADV]
+            c.level = 0.7 * c.level + 0.3 * float(np.mean(np.abs(y) ** 2))
+            ym, c.zi = signal_lfilter(MF_TAPS, y, c.zi)
+            c.phy.process(ym)
+    
+    def _frame(self, khz, fr):
+        c = self.ch.get(khz)
+        self.frames += 1
+        if c:
+            c.frames += 1
+        if not fr.crc_ok:
+            self.bad += 1
+            return
+        self.good += 1
+        if c:
+            c.good += 1
+            c.snr = fr.snr_db
+            c.last = time.time()
+        msgs = self.msg.decode(fr.pdu, khz)
+        for m in msgs:
+            m["bps"] = BIT_RATES[fr.m1]
+            m["snr"] = round(fr.snr_db, 1)
+            m["slot"] = "double" if PARAMS[fr.m1][1] > 100 else "single"
+            m["off_hz"] = round(fr.freq_hz, 1)
+        if msgs and self.on_message:
+            self.on_message(msgs)
+
+    def status(self):
+        per = []
+        for khz, c in sorted(self.ch.items()):
+            per.append({"khz": khz, "level_db": round(10 * np.log10(c.level + 1e-12), 1), "frames": c.frames, "good": c.good,
+                        "snr": None if c.snr is None else round(c.snr, 1), "ago": None if not c.last else round(time.time() - c.last)})
+        return {"center_hz": self.center, "channels": len(self.ch), "sync": sum(c.phy.found for c in self.ch.values()),
+                "frames": self.frames, "good": self.good, "bad": self.bad, "msgs": dict(self.msg.stats), "per": per}
+
+
+def signal_lfilter(taps, y, zi):
+    from scipy import signal
+    return signal.lfilter(taps, 1.0, y, zi=zi)
