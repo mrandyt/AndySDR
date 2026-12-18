@@ -28,7 +28,7 @@ from .dsp import (AUDIO_RATE, BLOCK_SECONDS, MODES, Receiver, Spectrum, find_pea
 from .memory import MemoryBank
 from .scheduler import Scheduler
 from .biasmon import BiasMonitor, judge
-from . import framesnr, freqcheck, gaincal, passlog, rigctl
+from . import framesnr, freqcheck, gaincal, hfreport, passlog, rigctl
 from .sstv import SstvDecoder
 
 log = logging.getLogger("andysdr.engine")
@@ -158,6 +158,10 @@ def survey_audit(rows, step, sweeps, hop=0):
         summary[x["cat"]] = summary.get(x["cat"], 0) + 1
     return out, summary
 
+
+# The daily HF survey (Settings / Scan tab): sweeps 0.15-28 MHz whenever the radio is idle and writes one report a day.
+HF_DAILY_DEFAULTS = {"on": False, "at": "08:00", "lo": 150000, "hi": 28000000, "step": 5000, "mode": "AM",
+                     "idle_min": 10, "push": True}
 
 AUTO_CENTRE_MIN = 150.0        # Hz - below this the VFO is close enough, leave it
 AUTO_CENTRE_MAX = 2500.0       # Hz - above this a measured offset is a neighbouring carrier, not cold-start drift: do not auto-jump
@@ -1111,6 +1115,8 @@ class Radio:
                                  "sub": self.decoders.sub, "scan": self.scan["state"],
                                  "recording": self.rec is not None,
                                  "survey": self.survey, "search_mode": self.s.get("search_mode")}
+                if self.survey and self.survey.get("tag") == "hf":
+                    self._hf_stash = self.survey              # the daily HF survey waits for the job and carries on after it
                 self.survey = None            # a band survey is paused for the pass, not ended: no report yet
             self._stop_scan()
             self._auto_reset()
@@ -2469,7 +2475,7 @@ class Radio:
                      "t": 0, "resume_at": 0}
         self._push_state(True)
 
-    def start_search(self, start=None, stop=None, step=None, mode=None, search_mode=None, duration=None):
+    def start_search(self, start=None, stop=None, step=None, mode=None, search_mode=None, duration=None, tag=None, resume=None):
         def do():
             if start:
                 self.s["search_start"] = int(start)
@@ -2500,6 +2506,12 @@ class Radio:
                                "until": time.time() + float(duration) if duration else None,
                                "gain": float(self.s["rf_gain"]), "auto_gain": bool(self.s.get("auto_gain")),
                                "thr": float(self.s["search_threshold_db"]), "antenna": getattr(self, "_ant_now", None) or self.s.get("antenna", "")}
+                if tag:
+                    self.survey["tag"] = tag              # "hf" = the daily HF survey (see _hf_clock)
+                if resume:                                # carry on with a survey that was set aside: same rows, same start time
+                    resume["hops"] = list(hops)
+                    resume["antenna"] = self.survey["antenna"]
+                    self.survey = resume
             else:
                 self.survey = None
             self._push_state(True)
@@ -2527,6 +2539,7 @@ class Radio:
 
     def _survey_clock(self, now):
         """Once a second: end a timed survey, start a planned one."""
+        self._hf_clock(now)
         sv = self.survey
         if sv and sv.get("until") and now >= sv["until"] and self.job is None:
             self._stop_scan()
@@ -2547,6 +2560,125 @@ class Radio:
             self._emit("event", {"level": "info", "text": f"Planned band survey starting: {p['lo'] / 1e6:g}–{p['hi'] / 1e6:g} MHz"})
             self.start_search(p["lo"], p["hi"], p["step"], p.get("mode"), "log", p.get("dur"))
 
+    # ------------------------------------------------------------------ daily HF survey (2.3.0)
+    def _hf_cfg(self):
+        c = dict(HF_DAILY_DEFAULTS)
+        c.update(self.s.get("hf_daily") or {})
+        return c
+
+    def set_hf_daily(self, cfg):
+        """Switch the daily HF survey on or off and set its report time, range and step."""
+        def do():
+            c = self._hf_cfg()
+            for k in ("on", "at", "lo", "hi", "step", "mode", "idle_min", "push"):
+                if k in (cfg or {}):
+                    c[k] = cfg[k]
+            c["on"] = bool(c["on"])
+            hh, mm = [int(x) for x in str(c["at"]).split(":")[:2]]
+            c["at"] = f"{hh % 24:02d}:{mm % 60:02d}"
+            self.s["hf_daily"] = c
+            self._hf_next = 0.0
+            if not c["on"]:
+                self._hf_stash = None
+                sv = getattr(self, "survey", None)
+                if sv and sv.get("tag") == "hf":
+                    self._hf_closing = True
+                    try:
+                        if sv["sweeps"]:
+                            self.hf_report(sv, final=True)   # switched off: report what there is so far
+                        self._stop_scan()
+                    finally:
+                        self._hf_closing = False
+            self.s.save()
+            self._push_state(True)
+        self.call(do)
+
+    def _hf_next_report(self, now):
+        c = self._hf_cfg()
+        hh, mm = [int(x) for x in c["at"].split(":")[:2]]
+        lt = time.localtime(now)
+        t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1))
+        return t if t > now + 5 else t + 86400
+
+    def _hf_idle(self, now):
+        """True when nobody is using the radio and nothing else owns it: the survey may take it."""
+        c = self._hf_cfg()
+        if self.job is not None or self.scan["state"] != "manual" or self.decoders.active or self.ft8hop.on or self.rec is not None:
+            return False
+        if self.scheduler_busy() or getattr(self, "_hfdl_hop", None):
+            return False
+        return now - float(getattr(self, "last_user", 0) or 0) >= float(c["idle_min"]) * 60
+
+    def _hf_clock(self, now):
+        """Once a second: finish the day's HF survey at the report time and start the next, or (re)start it when idle."""
+        c = self._hf_cfg()
+        if not c["on"] or not self.dev:
+            return
+        if not getattr(self, "_hf_next", 0):
+            self._hf_next = self._hf_next_report(now)
+        sv = getattr(self, "survey", None)
+        if sv is not None and sv is getattr(self, "_hf_stash", None):
+            self._hf_stash = None                            # it is running again: no longer set aside
+        mine = sv if sv and sv.get("tag") == "hf" else getattr(self, "_hf_stash", None)
+        if now >= self._hf_next:
+            self._hf_next = self._hf_next_report(now)
+            if mine:
+                self.hf_report(mine, final=True)
+                self._hf_stash = None
+                if sv is mine:                           # still sweeping: begin the next day's survey straight away
+                    self._hf_closing = True
+                    try:
+                        self._stop_scan()
+                    finally:
+                        self._hf_closing = False
+                    self._hf_start(c, None)
+                return
+        if sv is None and self._hf_idle(now) and now - getattr(self, "_hf_try", 0) > 20:
+            self._hf_try = now
+            stash, self._hf_stash = getattr(self, "_hf_stash", None), None
+            self._hf_start(c, stash)
+
+    def _hf_start(self, c, resume):
+        self.s["search_threshold_db"] = float(self.s.get("search_threshold_db", 8))
+        self.start_search(int(c["lo"]), int(c["hi"]), int(c["step"]), c["mode"], "log", None, tag="hf", resume=resume)
+        self._emit("event", {"level": "info", "text": "Daily HF survey " + ("carrying on" if resume else "started") +
+                             f": {c['lo'] / 1e6:g}-{c['hi'] / 1e6:g} MHz, report at {c['at']}"})
+
+    def hf_report(self, sv=None, final=False):
+        """The HF survey so far as one line per station.  final=True saves it (HTML + CSV) and sends it to the phone."""
+        sv = sv or getattr(self, "survey", None) or getattr(self, "_hf_stash", None)
+        if not sv:
+            return {"stations": [], "sweeps": 0, "running": False}
+        now = time.time()
+        names = {}
+        for b, c, e in self.memory.scan_list():
+            names.setdefault(int(round(e["freq"] / 1000)), e.get("name", ""))
+        rows = [{"freq": f, "count": r["count"], "peak": r["peak"], "first": r["first"], "last": r["last"],
+                 "hours": list(r["hours"]), "off": r.get("off")} for f, r in list(sv["rows"].items())]
+        hop = int(sv["hops"][1] - sv["hops"][0]) if len(sv.get("hops") or []) > 1 else 0
+        spurs = find_spurs([dict(r, off=r.get("off") or 0) for r in rows], hop, sv["step"]) if hop else set()
+        rep = hfreport.build(rows, sv["sweeps"], sv["step"], sv["t0"], now, sv["lo"], sv["hi"], spurs, names,
+                             {"gain": sv.get("gain"), "thr": sv.get("thr"), "antenna": " + ".join(sv.get("ants") or []) or sv.get("antenna")})
+        rep["running"] = not final
+        if final:
+            try:
+                folder = os.path.join(data_dir(), "surveys", "hf")
+                os.makedirs(folder, exist_ok=True)
+                base = time.strftime("hf_report_%Y%m%d_%H%M", time.localtime(now))
+                with open(os.path.join(folder, base + ".html"), "w", encoding="utf-8") as fh:
+                    fh.write(hfreport.to_html(rep))
+                with open(os.path.join(folder, base + ".csv"), "w", encoding="utf-8-sig", newline="") as fh:
+                    fh.write(hfreport.to_csv(rep))
+                rep["file"] = base
+            except OSError:
+                swallowed(log, "engine:hf_report_files")
+            self.s["hf_last_report"] = {"file": rep.get("file"), "t": now, "stations": len(rep["stations"]),
+                                        "text": hfreport.summary_text(rep)}
+            self.s.save()
+            self._emit("hf_report", rep)
+            self._emit("event", {"level": "info", "text": "HF report ready: " + hfreport.summary_text(rep)})
+        return rep
+
     def stop_scan(self):
         self.call(lambda: (self._stop_scan(), self._push_state(True)))
 
@@ -2554,6 +2686,11 @@ class Radio:
         if self.scan["state"] != "manual":
             self.scan = {"state": "manual"}
         sv = getattr(self, "survey", None)
+        if sv and sv.get("tag") == "hf":
+            self.survey = None
+            if not getattr(self, "_hf_closing", False):
+                self._hf_stash = sv                       # you took the radio: the day's HF survey waits and carries on later
+            return                                        # (its report is the daily one, not the pop-up survey report)
         if sv:
             self.survey = None
             rep = self.survey_report(sv, final=True)
@@ -2777,6 +2914,10 @@ class Radio:
                        "step": self.s["search_step"], "mode": self.s["search_mode"],
                        "threshold": self.s["search_threshold_db"],
                        "until": (self.survey or {}).get("until"), "plan": self.s.get("survey_plan")},
+            "hf_daily": dict(self._hf_cfg(), running=bool((self.survey or {}).get("tag") == "hf"),
+                             waiting=bool(getattr(self, "_hf_stash", None)), next=getattr(self, "_hf_next", 0) or None,
+                             sweeps=((self.survey or getattr(self, "_hf_stash", None)) or {}).get("sweeps", 0),
+                             last=self.s.get("hf_last_report")),
             "priority": self.priority,
             "lockouts": self.lockout_info(),
             "auto_identify": bool(self.s.get("auto_identify", True)),

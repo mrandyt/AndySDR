@@ -367,6 +367,16 @@
       <button class="btn" id="sPlan" hidden>⏰ Plan it</button>
       <span class="small" id="sPlanInfo"></span>
     </div>
+    <div class="row wrapline sv-time" data-help="search" id="hfDaily">
+      <b class="small">Daily HF survey (0.15–28 MHz):</b>
+      <label class="small"><input type="checkbox" id="hfOn"> on – sweeps whenever the radio is idle</label>
+      <label class="small">report at <input class="inp" id="hfAt" type="time" value="08:00"></label>
+      <label class="small"><input type="checkbox" id="hfPush" checked> send a summary to my phone (ntfy)</label>
+      <button class="btn" id="hfNow" title="Make the report now from what has been heard so far (the survey keeps running)">📋 Report now</button>
+      <button class="btn" id="hfOpen" hidden>Open last report</button>
+      <button class="btn" id="hfCsv" hidden>CSV</button>
+      <span class="small" id="hfInfo"></span>
+    </div>
     <div class="row wrapline presets" id="sPresets"></div>
     <div class="tablewrap">
       <table class="grid" id="actTable">

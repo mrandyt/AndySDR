@@ -22,7 +22,7 @@ TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 # ntfy priority 1 (min) .. 5 (urgent) and a small icon (ntfy turns tag names into emoji) for each kind of alert
 STYLE = {
     "emergency": (5, "rotating_light"), "watch": (4, "bust_in_silhouette"), "pager": (4, "pager"),
-    "priority": (4, "star"), "capture": (3, "satellite"), "pass": (3, "camera"), "test": (3, "white_check_mark"),
+    "priority": (4, "star"), "hfreport": (3, "bar_chart"), "capture": (3, "satellite"), "pass": (3, "camera"), "test": (3, "white_check_mark"),
 }
 
 

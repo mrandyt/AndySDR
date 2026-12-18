@@ -661,6 +661,7 @@ function meterFloor(id, lvl) {                // each receiver's noise floor: sn
 
 function renderState() {
   if (typeof renderSvPlan === "function") renderSvPlan();
+  if (typeof renderHfDaily === "function") renderHfDaily();
   if ($("lcdTone")) {
     const fm = ["NFM", "FM"].includes(S.mode);
     const mt = S.meteors ? `Meteors ${S.meteors.hour}/h · ${S.meteors.today} today` : S.navtex ? `NAVTEX ${S.navtex.state}` : "";
@@ -2245,6 +2246,30 @@ function renderSvPlan() {
     el.innerHTML = h;
     if ($("sPlanX")) $("sPlanX").onclick = () => send({ cmd: "survey_plan", plan: null });
   }
+}
+/* Daily HF survey: one report a day, one line per station */
+function hfSend() {
+  send({ cmd: "hf_daily", cfg: { on: $("hfOn").checked, at: $("hfAt").value || "08:00", push: $("hfPush").checked } });
+}
+$("hfOn").onchange = hfSend; $("hfAt").onchange = hfSend; $("hfPush").onchange = hfSend;
+$("hfNow").onclick = () => { send({ cmd: "hf_report" }); toast("Making the HF report from what has been heard so far…", "info"); };
+const hfUrl = (type) => S.hf_daily && S.hf_daily.last && S.hf_daily.last.file &&
+  `/api/hfreport?name=${encodeURIComponent(S.hf_daily.last.file)}&type=${type}&token=${encodeURIComponent(token)}`;
+$("hfOpen").onclick = () => hfUrl("html") && window.open(hfUrl("html"), "_blank");
+$("hfCsv").onclick = () => hfUrl("csv") && window.open(hfUrl("csv"), "_blank");
+function renderHfDaily() {
+  const h = S.hf_daily, el = $("hfInfo"); if (!h || !el) return;
+  const ae = document.activeElement;
+  if (ae !== $("hfOn")) $("hfOn").checked = !!h.on;
+  if (ae !== $("hfAt")) $("hfAt").value = h.at;
+  if (ae !== $("hfPush")) $("hfPush").checked = h.push !== false;
+  const hm = (t) => new Date(t * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  let t = "";
+  if (h.on) t += h.running ? `Sweeping now (${h.sweeps} sweeps so far). ` : h.waiting ? `Paused while the radio is in use (${h.sweeps} sweeps kept) – carries on when idle. ` : "Waiting for the radio to be idle. ";
+  if (h.on && h.next) t += `Next report ${hm(h.next)}. `;
+  if (h.last) t += `Last report ${hm(h.last.t)}: ${h.last.stations} stations.`;
+  if (el.textContent !== t) el.textContent = t;
+  $("hfOpen").hidden = $("hfCsv").hidden = !(h.last && h.last.file);
 }
 $("sGo").onclick = startSearch;
 $("sStopBtn").onclick = () => send({ cmd: "manual" });

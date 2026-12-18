@@ -300,6 +300,13 @@ class Server:
         self._install_wait.start()
 
     def _from_radio(self, kind, payload):
+        if kind == "hf_report":                       # the daily HF report is ready: a short summary goes to the phone
+            try:
+                from . import hfreport
+                if (self.s.get("hf_daily") or {}).get("push", True):
+                    self.ntfy.send({"kind": "hfreport", "title": "AndySDR HF report", "text": hfreport.summary_text(payload)})
+            except Exception:                         # noqa: BLE001
+                log.exception("hf report push")
         try:
             self.alerts.feed(kind, payload)       # the few events worth a notification on the tablet app
         except Exception:
@@ -450,6 +457,20 @@ class Server:
                 with open(p, "rb") as f:
                     data = f.read()
                 await self._send(writer, 200, data, "text/csv", extra={"Content-Disposition": f'attachment; filename="{name}"'})
+            return
+        if path == "/api/hfreport":                   # a saved daily HF report (html page or csv file)
+            base = os.path.basename((query.get("name") or [""])[0])
+            ext = (query.get("type") or ["html"])[0]
+            p = os.path.join(data_dir(), "surveys", "hf", base + (".csv" if ext == "csv" else ".html"))
+            if not base.startswith("hf_report_") or not os.path.isfile(p):
+                await self._send(writer, 404, b"No such report", "text/plain")
+            else:
+                with open(p, "rb") as f:
+                    data = f.read()
+                if ext == "csv":
+                    await self._send(writer, 200, data, "text/csv", extra={"Content-Disposition": f'attachment; filename="{base}.csv"'})
+                else:
+                    await self._send(writer, 200, data, "text/html; charset=utf-8")
             return
         if path == "/api/tm.wav":                     # Time machine: one recent call
             p = self.radio.tm.path((query.get("id") or [""])[0])
@@ -949,6 +970,10 @@ class Server:
                                m.get("search_mode"), m.get("duration"))
             elif cmd == "survey_plan":
                 r.plan_survey(m.get("plan"))
+            elif cmd == "hf_daily":                      # the daily HF survey: on/off, report time
+                r.set_hf_daily(m.get("cfg") or {})
+            elif cmd == "hf_report":                     # make the HF report now (the survey keeps running)
+                r.call(lambda: r.hf_report(final=True))
             elif cmd == "manual":
                 r.stop_scan()
             elif cmd == "recall":
