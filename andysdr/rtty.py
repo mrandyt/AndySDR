@@ -18,26 +18,45 @@ FIGS_C, LTRS_C = 27, 31
 
 
 class _Chain:
-    """One polarity: bits -> characters."""
+    """One polarity: bits -> characters.
+
+    Senders disagree about what a space does to the letters/figures shift.  DWD keeps the shift through a space
+    ("SA 19. 00Z:" is sent with one FIGS), many amateur stations drop back to letters on every space ("unshift on
+    space") and send FIGS again for the next number.  Reading DWD the second way printed "00Z" as "PPZ" and "13 C" as
+    "QE C" (18 Dec).  So both states are tracked, and a shift that would change nothing under one convention is a
+    wasted shift for it: the sender's convention wastes the fewest, and that one is used."""
 
     def __init__(self):
-        self.figs = False
+        self.figs_s = False       # strict: only a shift code changes the state (DWD)
+        self.figs_u = False       # a space also returns to letters
+        self.waste = [0.0, 0.0]   # shifts that changed nothing under: strict, unshift-on-space
         self.good = 1.0           # running fraction of characters with a clean stop bit
+
+    @property
+    def usos(self):
+        return self.waste[0] - self.waste[1] >= 2
+
+    @property
+    def figs(self):
+        return self.figs_u if self.usos else self.figs_s
 
     def char(self, code, stop_ok):
         self.good = 0.97 * self.good + 0.03 * (1.0 if stop_ok else 0.0)
         if not stop_ok:
+            return "\u00b7"       # a character that could not be read (shown as a dot, so a gap is not mistaken for a space)
+        self.waste = [w * 0.995 for w in self.waste]
+        if code in (FIGS_C, LTRS_C):
+            want = code == FIGS_C
+            if self.figs_s == want:
+                self.waste[0] += 1
+            if self.figs_u == want:
+                self.waste[1] += 1
+            self.figs_s = self.figs_u = want
             return ""
-        if code == FIGS_C:
-            self.figs = True
-            return ""
-        if code == LTRS_C:
-            self.figs = False
-            return ""
-        if code == 4:             # space: unshift-on-space, as most stations expect
-            self.figs = False
-            return " "
         c = (FIGS if self.figs else LTRS)[code]
+        if code == 4:             # space
+            self.figs_u = False
+            return " "
         if c in "\x00\x05\x0e\x0f":
             return ""
         return "\n" if c in "\r\n" else c
