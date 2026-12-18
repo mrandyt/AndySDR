@@ -4016,13 +4016,17 @@ function renderTop() {
   document.body.classList.toggle("rxv-other", other);
   const st = { scan: "SCANNING", search: "SEARCHING", hold: "HOLD", manual: "MANUAL" }[S.scan] || String(S.scan || "").toUpperCase();
   const vr = (window.RXID || "lband") !== "lband" ? rxView() : null, vd = viewDecoder();
-  set("tState", vr ? String(vr.doing || (vr.running ? "running" : "idle")).slice(0, 22).toUpperCase() : S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : st);
+  // HFDL hops between bands by itself, so say so here instead of MANUAL (Andy, 18 Dec: "why does it say manual? where is auto?")
+  const hfdlOn = !vr && !S.job && S.decoder === "hfdl" && !["scan", "search", "hold"].includes(S.scan);
+  const hfdlSub = parseInt(S.decoder_sub, 10);
+  const hfdlTxt = hfdlOn ? (hfdlSub > 0 ? "HFDL \u00b7 " + (hfdlSub / 1000).toFixed(2) + " MHZ" : "HFDL \u00b7 AUTO HOP") : "";
+  set("tState", vr ? String(vr.doing || (vr.running ? "running" : "idle")).slice(0, 22).toUpperCase() : S.job ? "JOB: " + (S.job.name || "").slice(0, 14).toUpperCase() : hfdlTxt || st);
   const autoOn = S.auto_identify !== false && ["lband", "discone"].includes(window.RXID || "lband");
   const dec = vd ? ((decoders.find((x) => x.id === vd) || {}).name || vd).replace(/\s*\(.*$/, "").slice(0, 18)
     : autoOn ? "AUTO · listening" : "OFF";              // 12 Dec: said OFF while Auto ID was on and waiting for a signal
   set("tDec", dec.toUpperCase());
   set("tLinks", String(S.listeners || 1));
-  $("tState").parentElement.classList.toggle("hot", S.scan === "scan" || S.scan === "search" || S.scan === "hold");
+  $("tState").parentElement.classList.toggle("hot", S.scan === "scan" || S.scan === "search" || S.scan === "hold" || hfdlOn);
   $("tDec").parentElement.classList.toggle("hot", !!vd);
   $("ledRx").classList.toggle("on", !!S.sq_open);
   $("ledScan").classList.toggle("on", S.scan === "scan" || S.scan === "search" || S.scan === "hold");
