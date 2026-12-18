@@ -1896,6 +1896,30 @@ $("pkBand").onchange = () => fillSections();
 $("pkSec").onchange = pickChanged;
 $("pkTune").onclick = () => pick && tuneBand(pick);
 $("pkSearch").onclick = () => pick && !pick.point && searchBand(pick);
+// HF weather (Andy, 18 Dec 2026: "anything weather related in hf for me?"). Dial frequencies are for USB:
+// DWD fax and RTTY are listed by their centre frequency, so the dial sits 1.9 kHz lower (same as the Scheduler presets);
+// VOLMET is aeronautical SSB, where the listed frequency is the dial frequency.
+const HF_WEATHER = [
+  { freq: 3853100, mode: "USB", name: "DWD fax 3855 (night)", tag: "HF weather fax", decoder: "wefax" },
+  { freq: 7878100, mode: "USB", name: "DWD fax 7880", tag: "HF weather fax", decoder: "wefax" },
+  { freq: 13880600, mode: "USB", name: "DWD fax 13882.5 (day)", tag: "HF weather fax", decoder: "wefax" },
+  { freq: 4581100, mode: "USB", name: "DWD RTTY 4583", tag: "HF weather text", decoder: "rtty" },
+  { freq: 7644100, mode: "USB", name: "DWD RTTY 7646", tag: "HF weather text", decoder: "rtty" },
+  { freq: 10098900, mode: "USB", name: "DWD RTTY 10100.8", tag: "HF weather text", decoder: "rtty" },
+  { freq: 3413000, mode: "USB", name: "Shannon VOLMET 3413 (night)", tag: "VOLMET", decoder: "" },
+  { freq: 5505000, mode: "USB", name: "Shannon VOLMET 5505", tag: "VOLMET", decoder: "" },
+  { freq: 8957000, mode: "USB", name: "Shannon VOLMET 8957", tag: "VOLMET", decoder: "" },
+  { freq: 13264000, mode: "USB", name: "Shannon VOLMET 13264 (day)", tag: "VOLMET", decoder: "" },
+  { freq: 5450000, mode: "USB", name: "RAF VOLMET 5450", tag: "VOLMET", decoder: "" },
+  { freq: 11253000, mode: "USB", name: "RAF VOLMET 11253", tag: "VOLMET", decoder: "" },
+];
+$("hfwBank").onchange = () => { $("hfwBank").dataset.touched = "1"; };
+$("hfwAdd").onclick = () => {
+  const bank = +$("hfwBank").value, b = MEM && MEM.banks[bank];
+  // only name the bank when it is empty or already the HF WEATHER bank - a bank you filled keeps its name
+  const nameIt = b && (!Object.keys(b.channels).length || b.name === "HF WEATHER");
+  send({ cmd: "mem_add_many", bank, bank_name: nameIt ? "HF WEATHER" : undefined, channels: HF_WEATHER });
+};
 $("pkMem").onclick = () => {
   const band = BANDPLAN[+$("pkBand").value];
   const keys = sectionsIn(band).filter((x) => x.point);
@@ -2075,6 +2099,14 @@ function renderMemory() {
   $("pkBank").innerHTML = Array.from({ length: 10 }, (_, b) => `<option value="${b}">Bank ${b} – ${esc(MEM.banks[b].name)} (${Object.keys(MEM.banks[b].channels).length})</option>`).join("");
   $("pkBank").value = pb || "9";
   $("csvBank").innerHTML = Array.from({ length: 10 }, (_, b) => `<option value="${b}" ${b === Math.max(1, curBank) ? "selected" : ""}>${b} – ${esc(MEM.banks[b].name)}</option>`).join("");
+  {   // HF weather picker: the bank already called HF WEATHER, else the first empty bank (never one you have filled)
+    const hb = $("hfwBank"), keep = hb.value;
+    const bks = Array.from({ length: 10 }, (_, i) => MEM.banks[i]);          // MEM.banks is an object keyed 0-9, not an array
+    const have = bks.findIndex((b) => b.name === "HF WEATHER");
+    const empty = bks.findIndex((b, i) => i > 0 && !Object.keys(b.channels).length);
+    hb.innerHTML = Array.from({ length: 10 }, (_, b) => `<option value="${b}">${b} \u2013 ${esc(MEM.banks[b].name)} (${Object.keys(MEM.banks[b].channels).length})</option>`).join("");
+    hb.value = keep !== "" && hb.dataset.touched ? keep : String(have >= 0 ? have : empty >= 0 ? empty : 9);
+  }
   const chs = MEM.banks[curBank].channels;
   const keys = Object.keys(chs).sort((a, b) => a - b);
   // pages: the list follows the station that is playing, otherwise it stays where you left it
@@ -5674,6 +5706,7 @@ const HELP = {
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
+  hfwx: ["HF weather", "One click adds 12 weather channels to a bank: DWD (German weather service) weather fax on 3855, 7880 and 13882.5 kHz, DWD text forecasts by RTTY on 4583, 7646 and 10100.8 kHz, and VOLMET aviation weather read out by voice - Shannon on 3413, 5505, 8957 and 13264 kHz, RAF on 5450 and 11253 kHz. All are upper sideband (the dial for fax and RTTY sits 1.9 kHz below the listed frequency). Press the channel's PLAY button: fax and RTTY start their decoder by themselves (fax pictures go to WEATHER IMAGES), VOLMET is just listened to. Lower frequencies (3-5 MHz) work at night, higher ones (10-14 MHz) by day. Frequencies already in memory are skipped, so pressing it twice adds nothing new; a bank you have already filled keeps its name."],
   import: ["RadioReference UK import", "On radioreference.com open a UK county/agency database page and use its CSV download (premium) – or select the frequency table on the page, copy it and save it as a .txt file. Choose the file, pick the bank, and Import. AndySDR recognises Frequency, Alpha Tag, Description, Mode, Tag and Tone columns, converts FMN/AM/DMR/P25/NXDN/TETRA modes, and attaches the right decoder. Talkgroup lists (Decimal/Alpha Tag) are stored as talkgroups. Only the chosen bank is filled (100 channels) unless you raise 'using … bank(s)', which carries on into the following empty banks - banks you already use are never touched. The bank then shows the database file name, the file's date and when it was imported."],
   decoders: ["Decoders", "Pick what to decode on the current frequency. Digital voice uses DSD-FME (choose DMR, P25, NXDN, dPMR, YSF, M17, D-STAR or Auto; if a DMR or dPMR signal shows sync but only garbage, try the Inverted entry). AndySDR also centres the signal for the decoder automatically so a dongle's tuning error doesn't break decoding; pagers use multimon-ng (POCSAG & FLEX); WEFAX, SSTV and ADS-B aircraft tracking (1090 MHz, see the ADS-B tab) are built in; Meteor-M LRPT records the satellite pass and hands it to SatDump. Decoded text appears in the log and on the LCD bottom line; pager messages are also listed in the PAGER MESSAGES tab. Memory channels can start their decoder automatically."],
   biaspanel: ["Bias-T panel", "Shows whether the bias-T (antenna power) is on and can reach your antenna (RSP2: Antenna B only), the receiver noise floor over the last two minutes, and receiver overloads. No SDR can measure the current it supplies, so a drop in noise floor is used to spot lost power. 'Run power check' switches bias-T off for 6 s then on for 8 s and tells you how many dB the powered antenna or LNA adds - if there is no change, nothing is being powered. Do not run it during a scheduled capture."],
