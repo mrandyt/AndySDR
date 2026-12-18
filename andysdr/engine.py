@@ -57,6 +57,8 @@ AG_QUIET_DB = 10.0       # auto RF gain: the channel is "quiet" when it is this 
 AG_RECOVER_S = 6.0       # ... for this long: the gain then climbs back one step (so a weak caller after a strong one is still heard)
 AG_OVL_DROP = 0.5        # when the receiver itself reports ADC overload, the gain may be eased down this fraction of the range
 AG_DROP_MAX_DB = 20.0    # ... and whatever the fractions work out at, never further down than this in total
+SV_SETTLE_S = 2.0        # daily HF survey: after easing the gain down, wait this long (the receiver must settle) before the next step
+SV_RECOVER_S = 120.0     # ... and after this long with no overload at all the gain climbs back one step, towards the knob
 
 # Decoders the automatic gain must leave alone. Two kinds. Those that are handed raw IQ (ADS-B, MeshCore, the
 # sensor bands, AERO, the satellites) have no VFO channel worth measuring, so the level the automatic gain reads is
@@ -271,7 +273,12 @@ class Radio:
         self.ag_hold_t = 0.0      # ... no climbing back before this time
         self.ag_ovl_seen = 0      # ... ADC overload events counted by the receiver so far
         self.ag_ovl_t = 0.0       # ... when the receiver last reported an overload
-        self.pass_images = 0      # pictures that came out while the pass was running
+        self.sv_gain = None       # daily HF survey: the gain it had eased down to (the next sweep starts there, not at the knob)
+        self.sv_ovl_seen = None   # ... ADC overload events the receiver had counted at the last look (None = not looked yet)
+        self.sv_ovl_t = 0.0       # ... when the receiver last overloaded during the survey
+        self.sv_t = 0.0           # ... when the gain last moved
+        self.sv_log_t = 0.0
+        self.pass_images = 0     # pictures that came out while the pass was running
         self.job_gain = None      # RF gain chosen for the satellite pass being recorded (None = the knob's value)
         self.pass_meter = None    # measures the signal during a satellite pass
         self.hunt = None          # the weather balloon hunter, while a "sondehunt" job runs
@@ -1736,6 +1743,51 @@ class Radio:
         """
         return max(1.0, min(AG_STEP_FRAC * span, AG_STEP_MAX_DB))
 
+    def _survey_gain_tick(self, now):
+        """The daily HF survey sweeps the whole of HF at the RF GAIN knob, and in the evening the strong shortwave broadcasters
+        swamp the receiver at that gain (the RSP2 counts ADC overloads; the survey then lists false signals and the station-health
+        alert fires).  So while the survey runs, every time the receiver reports an overload the gain eases down a step (3 dB, never
+        more than 20 dB below the knob), and after two quiet minutes it climbs back a step.  It works whether or not Auto RF gain is
+        on, only for the survey, and never goes above the knob.  The next sweep starts from the gain it had reached."""
+        dev = self.dev
+        ceiling = self._knob()
+        ovl = int(getattr(dev, "overloads", 0) or 0)
+        if self.sv_ovl_seen is None or ovl < self.sv_ovl_seen:        # first look, or the receiver was re-opened
+            self.sv_ovl_seen = ovl
+        new = ovl - self.sv_ovl_seen
+        self.sv_ovl_seen = ovl
+        if new > 0:
+            self.sv_ovl_t = now
+        lo, hi = dev.gain_range()
+        span = max(1.0, float(hi) - float(lo))
+        step = self._ag_step(span)
+        floor = max(float(lo), ceiling - AG_DROP_MAX_DB)
+        if self.ag_cur is None:                                       # the survey has just (re)started
+            start = ceiling if self.sv_gain is None else max(floor, min(ceiling, self.sv_gain))
+            self.ag_cur = start
+            self.sv_t = now
+            if start != ceiling:
+                dev.set_gain(start)
+            return
+        if new > 0:
+            if self.ag_cur > floor and now - self.sv_t >= SV_SETTLE_S:
+                self.ag_cur = max(floor, self.ag_cur - step)
+                self.sv_gain = self.ag_cur
+                self.sv_t = now
+                dev.set_gain(self.ag_cur)
+                if now - self.sv_log_t > 10:
+                    self.sv_log_t = now
+                    log.info("HF survey: receiver overload - gain eased to %.1f (knob %.1f)", self.ag_cur, ceiling)
+        elif self.ag_cur < ceiling and now - self.sv_ovl_t >= SV_RECOVER_S and now - self.sv_t >= SV_RECOVER_S:
+            self.ag_cur = min(ceiling, self.ag_cur + step)
+            self.sv_gain = self.ag_cur
+            self.sv_t = now
+            dev.set_gain(self.ag_cur)
+        elif self.ag_cur > ceiling:                                   # the knob was turned down by hand: it wins
+            self.ag_cur = ceiling
+            self.sv_gain = ceiling
+            dev.set_gain(ceiling)
+
     def _autogain_tick(self, now):
         """Auto RF gain (optional): the RF GAIN knob is the most gain you want. When a signal in the channel is so strong that it
         distorts (a digital decoder will not lock on a distorted signal), ease the gain down a step at a time; going to another
@@ -1743,6 +1795,12 @@ class Radio:
         dev = self.dev
         if dev is None:
             return
+        sv = getattr(self, "survey", None)
+        if sv is not None and sv.get("tag") == "hf" and self.scan["state"] != "manual" and self.job_gain is None \
+                and not self.s["agc"] and not getattr(dev, "agc", False):
+            self._survey_gain_tick(now)                  # the daily HF survey: its own gain rule (below)
+            return
+        self.sv_ovl_seen = None                          # (the survey's overload count starts afresh next time)
         ceiling = self._knob()
         steady = getattr(getattr(self, "decoders", None), "active", None) in AG_STEADY
         if not self.s.get("auto_gain") or self.job_gain is not None or self.s["agc"] or getattr(dev, "agc", False) \
