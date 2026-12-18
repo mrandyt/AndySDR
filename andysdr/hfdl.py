@@ -659,7 +659,7 @@ class HfdlBand:
             floor = float(np.percentile(h, 10)) + 1e-12
             peak = float(h.max()) + 1e-12
             rh = c.phy.rho_hist
-            per.append({"khz": khz, "level_db": round(float(10 * np.log10(c.level + 1e-12)), 1),
+            per.append({"khz": khz, "gs": _gs_names(khz), "level_db": round(float(10 * np.log10(c.level + 1e-12)), 1),
                         "floor_db": round(float(10 * np.log10(floor)), 1), "burst_db": round(float(10 * np.log10(peak / floor)), 1),
                         "rho": round(max(rh), 2) if rh else 0.0, "frames": c.frames, "good": c.good,
                         "snr": None if c.snr is None else round(c.snr, 1), "ago": None if not c.last else round(time.time() - c.last)})
@@ -669,6 +669,13 @@ class HfdlBand:
                 "in_db": round(float(10 * np.log10(getattr(self, "in_p", 0.0) + 1e-12)), 1),
                 "floor_db": round(float(np.median(floors)), 1) if floors else None,
                 "need_rho": SYNC_THRESHOLD, "per": per}
+
+
+def _gs_names(khz):
+    """Short names of the ground stations that use this assigned frequency, e.g. "Shannon, Reykjavik"."""
+    from .hfdl_systable import STATIONS, all_frequencies
+    ids = all_frequencies().get(int(khz), [])
+    return ", ".join(STATIONS[i][0].split(",")[0] for i in ids if i in STATIONS)
 
 
 def signal_lfilter(taps, y, zi):

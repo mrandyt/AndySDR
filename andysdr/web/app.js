@@ -1922,6 +1922,7 @@ function tabEffects(name) {
   if (name === "mesh") { meshRead(meshConv); renderMesh(); setTimeout(() => $("meshMsgs").scrollTop = 1e9, 0); }
   if (name === "pag") { PAG.unseen = 0; pagBadge(); }
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
+  if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
   if (name === "sonde") { DL.unS = 0; dlBadges(); renderSondes(); }
   if (name === "ism") { ISM.unseen = 0; ismBadge(); renderIsm(); ismStat(); }
   if (name === "adsb") setTimeout(() => { adsbBadge(); renderAdsbTable(); adsbStat(); adsDraw(); }, 0);
@@ -2011,7 +2012,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "sonde", "ism", "ft8", "morse", "rx3r", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec)", ["rx2"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
@@ -2419,7 +2420,7 @@ $("hfdlBand").innerHTML = '<option value="auto">AUTO (follows the time of day)</
 function hfdlRender() {
   const on = S.decoder === "hfdl", st = DL.status.hfdl || {};
   $("hfdlLed").className = "led" + (on ? (st.good ? " on" : " amber on") : "");
-  $("hfdlBox").hidden = !(on || HFDL.rows.length);
+  hfdlChannels(on, st);
   $("hfdlStart").textContent = on ? "■ Stop HFDL" : "▶ Start HFDL";
   if (!on) { $("hfdlStat").textContent = "HFDL is off"; }
   else {
@@ -2436,6 +2437,20 @@ function hfdlRender() {
   }
   $("hfdlCount").textContent = HFDL.rows.length ? `${HFDL.rows.length} message${HFDL.rows.length === 1 ? "" : "s"}` : "";
 }
+function hfdlChannels(on, st) {
+  const tb = $("hfdlChan").querySelector("tbody");
+  $("hfdlBandName").textContent = on && st.center_hz ? `– around ${(st.center_hz / 1e6).toFixed(2)} MHz${HFDL.band ? " (" + HFDL.band + ")" : ""}` : "";
+  if (!on || !st.per || !st.per.length) { tb.innerHTML = '<tr><td colspan="7" class="muted">' + (on ? "Waiting for the first readings…" : "Start HFDL to see the channels.") + "</td></tr>"; return; }
+  tb.innerHTML = st.per.map((p) => {
+    const w = Math.max(0, Math.min(100, p.burst_db * 5));          // 20 dB over the noise fills the bar
+    const col = p.burst_db >= 6 ? "#2bb673" : p.burst_db >= 3 ? "#d9a21b" : "#5a7a8a";
+    const frames = p.frames ? `${p.good} good / ${p.frames - p.good} bad` : "–";
+    const ago = p.ago == null ? "–" : p.ago < 90 ? p.ago + " s ago" : Math.round(p.ago / 60) + " min ago";
+    return `<tr><td>${p.khz}</td><td>${esc(p.gs || "")}</td><td>${p.level_db.toFixed(0)} dB</td>` +
+      `<td><span style="display:inline-block;width:110px;height:8px;background:#1b2a33;border-radius:4px;vertical-align:middle"><span style="display:block;height:8px;width:${w}%;background:${col};border-radius:4px"></span></span> ` +
+      `+${Math.max(0, p.burst_db).toFixed(0)} dB</td><td>${p.rho.toFixed(2)}</td><td>${frames}</td><td>${ago}</td></tr>`;
+  }).join("");
+}
 function hfdlRow(m) {
   const f = (m.freq / 1000).toFixed(0);
   return `<tr><td class="t">${esc(m.t)}</td><td class="f" data-f="${m.freq}">${f}</td><td>${m.bps || ""}</td><td>${m.snr != null ? m.snr + " dB" : ""}</td>` +
@@ -2444,11 +2459,12 @@ function hfdlRow(m) {
 function hfdlList() { $("hfdlTable").querySelector("tbody").innerHTML = HFDL.rows.slice(-150).reverse().map(hfdlRow).join(""); hfdlRender(); }
 function hfdlAdd(m) {
   HFDL.rows.push(m); if (HFDL.rows.length > 400) HFDL.rows.splice(0, HFDL.rows.length - 400);
-  if ($("tab-acars").classList.contains("active")) hfdlList(); else hfdlRender();
+  if ($("tab-hfdl").classList.contains("active")) hfdlList();
+  else { HFDL.unseen = (HFDL.unseen || 0) + 1; const b = $("hfdlBadge"); b.textContent = HFDL.unseen; b.hidden = false; hfdlRender(); }
 }
 $("hfdlStart").onclick = () => send(S.decoder === "hfdl" ? { cmd: "decoder", id: "" } : { cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value });
 $("hfdlBand").onchange = () => { if (S.decoder === "hfdl") send({ cmd: "decoder", id: "hfdl", sub: $("hfdlBand").value }); };
-setInterval(() => { if ($("tab-acars").classList.contains("active")) hfdlRender(); }, 2000);
+setInterval(() => { if ($("tab-hfdl").classList.contains("active")) hfdlRender(); }, 2000);
 function dlHello(d) {
   DL.acars = d.acars || []; DL.sondes = {}; (d.sondes || []).forEach((r) => (DL.sondes[r.id] = r));
   DL.dirA = d.acars_dir || ""; DL.dirS = d.sonde_dir || "";
@@ -6063,7 +6079,7 @@ $("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
 
 // ---- starting a decoder yourself opens the window where its output appears
-const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "acars", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+const DEC_HOME = { morse: "morse", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
   pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);

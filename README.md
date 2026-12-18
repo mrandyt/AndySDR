@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.2.1** – **HFDL shows what it hears**: a line under the HFDL controls gives the input level, the noise level, the loudest recent bursts and the best frame-sync score, so you can see whether anything is arriving on the loop, plus the HFDL button now sits under DATA & MESSAGES in the DIGITAL panel.
+**Latest: 2.2.2** – **HFDL has its own tab** in DATA & MESSAGES (next to AIRCRAFT TEXT): the Start button and band picker, a live table of every channel in the band being listened to (ground station, level, a bar for how far it rose above the noise, sync score, frames decoded) and the traffic list.
+
+Previous (2.2.1): – **HFDL shows what it hears**: a line under the HFDL controls gives the input level, the noise level, the loudest recent bursts and the best frame-sync score, so you can see whether anything is arriving on the loop, plus the HFDL button now sits under DATA & MESSAGES in the DIGITAL panel.
 
 Previous (2.2.0): – **HFDL, the long-range aircraft data link on shortwave**: AIRCRAFT TEXT has a new *Start HFDL* button. With the loop on the RSP2 it reads every HFDL ground-station channel in a band at once (about 3 to 22 MHz), hops between the best bands for the time of day or stays on the one you pick, and lists logons, position and performance reports and the ACARS text of ocean-crossing airliners (marked HFDL). Written from scratch in Python, with the frame format and the system table taken from the GPL dumphfdl project.
 

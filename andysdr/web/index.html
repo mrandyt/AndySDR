@@ -280,6 +280,7 @@
     <button class="tab" data-tab="pag">PAGER MESSAGES <span class="tab-badge" id="pagBadge" hidden>0</span></button>
     <button class="tab" data-tab="adsb">ADS-B <span class="tab-badge" id="adsbBadge" hidden>0</span></button>
     <button class="tab" data-tab="acars">AIRCRAFT TEXT <span class="tab-badge" id="acarsBadge" hidden>0</span></button>
+    <button class="tab" data-tab="hfdl">HFDL <span class="tab-badge" id="hfdlBadge" hidden>0</span></button>
     <button class="tab" data-tab="sonde">SONDES <span class="tab-badge" id="sondeBadge" hidden>0</span></button>
     <button class="tab" data-tab="ism">SENSORS <span class="tab-badge" id="ismBadge" hidden>0</span></button>
     <button class="tab" data-tab="ft8">FT8 / WSPR <span class="tab-badge" id="ft8Badge" hidden>0</span></button>
@@ -594,6 +595,22 @@
   </div>
 
   <!-- AIRCRAFT TEXT (ACARS) -->
+  <div class="tabpage" id="tab-hfdl">
+    <div class="row wrapline" data-help="hfdl">
+      <button class="btn primary" id="hfdlStart" title="Starts reading HFDL, the long-range aircraft data link on shortwave (3-22 MHz). Uses the HF loop on the RSP2. AUTO listens to the best bands for the time of day, a minute or two each.">▶ Start HFDL</button>
+      <label class="small muted" title="AUTO hops between the bands most likely to be open now (low bands at night, higher by day). Pick one band to stay on it.">HFDL band <select class="inp" id="hfdlBand"><option value="auto">AUTO (follows the time of day)</option></select></label>
+      <span class="led" id="hfdlLed"></span> <span class="small" id="hfdlStat">HFDL is off</span>
+      <div class="small muted" id="hfdlLevels" style="width:100%" title="Is anything arriving? Burst = how far the loudest moment of the last 40 seconds rose above that channel's quiet level (a real HFDL signal shows +6 dB or more). Sync score = how well the start-of-frame pattern matched, best of the last 40 seconds; a frame needs 0.35."></div>
+    </div>
+    <p class="small muted" style="margin:6px 0">HFDL is the long-range data link ocean-crossing airliners use on shortwave. Ground stations (Shannon, Reykjavik, New York …) send a beacon every half minute and aircraft answer with logons, positions and ACARS text. The table shows every assigned channel in the band being listened to; the bars show how far each channel rose above its own noise in the last 40 seconds.</p>
+    <h4 style="margin:8px 0 4px">Channels in this band <span class="muted small" id="hfdlBandName"></span></h4>
+    <div class="tablewrap" style="max-height:20em;overflow:auto"><table class="grid" id="hfdlChan"><thead><tr><th>kHz</th><th>Ground station</th><th>Level</th><th>Burst (last 40 s)</th><th>Sync score</th><th>Frames</th><th>Last decoded</th></tr></thead><tbody><tr><td colspan="7" class="muted">Start HFDL to see the channels.</td></tr></tbody></table></div>
+    <div id="hfdlBox" class="small" style="margin:10px 0 0;width:100%">
+      <h4 style="margin:4px 0">Aircraft and ground-station traffic <span class="muted small" id="hfdlCount"></span></h4>
+      <div class="tablewrap" style="max-height:24em;overflow:auto"><table class="grid" id="hfdlTable"><thead><tr><th>Time</th><th>kHz</th><th>bit/s</th><th>SNR</th><th>From</th><th>To</th><th>What</th></tr></thead><tbody></tbody></table></div>
+      <div class="muted small">ACARS text from HFDL is also listed in AIRCRAFT TEXT (marked HFDL).</div>
+    </div>
+  </div>
   <div class="tabpage" id="tab-acars">
     <div class="row wrapline" data-help="acars">
       <button class="btn primary" id="acarsStart" title="Switches to AM and starts reading ACARS on the frequency you are tuned to">▶ Start ACARS</button>
@@ -607,17 +624,6 @@
       <span class="muted small" id="acarsCount"></span>
       <a class="btn" id="acarsExport" href="#" download>Export CSV</a>
       <button class="btn danger" id="acarsClear">Clear list</button>
-    </div>
-    <div class="row wrapline" data-help="hfdl">
-      <button class="btn primary" id="hfdlStart" title="Starts reading HFDL, the long-range aircraft data link on shortwave (3-22 MHz). Uses the HF loop on the RSP2. AUTO listens to the best bands for the time of day, a few minutes each.">▶ Start HFDL</button>
-      <label class="small muted" title="AUTO hops between the bands most likely to be open now (low bands at night, higher by day). Pick one band to stay on it.">HFDL band <select class="inp" id="hfdlBand"><option value="auto">AUTO (follows the time of day)</option></select></label>
-      <span class="led" id="hfdlLed"></span> <span class="small" id="hfdlStat">HFDL is off</span>
-      <div class="small muted" id="hfdlLevels" style="width:100%" title="Is anything arriving? Burst = how far the loudest moment of the last 40 seconds rose above that channel's quiet level (a real HFDL signal shows +6 dB or more). Sync score = how well the start-of-frame pattern matched, best of the last 40 seconds; a frame needs 0.35."></div>
-      <div id="hfdlBox" class="small" style="margin:6px 0 0;width:100%" hidden>
-        <h4 style="margin:4px 0">HFDL ground-station and aircraft traffic <span class="muted small" id="hfdlCount"></span></h4>
-        <div class="tablewrap" style="max-height:14em;overflow:auto"><table class="grid" id="hfdlTable"><thead><tr><th>Time</th><th>kHz</th><th>bit/s</th><th>SNR</th><th>From</th><th>To</th><th>What</th></tr></thead><tbody></tbody></table></div>
-        <div class="muted small">ACARS text from HFDL is also listed in the table below (marked HFDL).</div>
-      </div>
     </div>
     <div class="row wrapline aero-row" data-help="aero">
       <button class="btn primary" id="aeroStart" title="Starts reading Inmarsat AERO (aircraft messages relayed by the 1545 MHz satellite) on the frequency you are tuned to. Needs an L-band antenna.">▶ Start AERO</button>
