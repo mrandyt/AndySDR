@@ -89,6 +89,8 @@ class ZombieSats:
         self._calc_t = 0.0
         self._calc_obs = None
         self._tle_busy = False
+        self._tle_try = 0.0
+        self.fetch_n = self.fetch_total = 0
         self.session = None                  # {"id", "i", "t0", "until", "freq", "mode", "was_manual"}
         self.stop_flag = threading.Event()
         self.path = os.path.join(data_dir(), "zombie_heard.json")
@@ -110,27 +112,55 @@ class ZombieSats:
     def _tle_wanted(self):
         return [z["norad"] for z in CATALOGUE if self.planner.tle_age(z["norad"]) is None or self.planner.tle_age(z["norad"]) > satpass.TLE_MAX_AGE]
 
+    def _fetch_one(self, n):
+        """One orbit download with a hard 20 s limit (a stuck DNS lookup cannot be timed out by urllib). -> (ok, why)"""
+        box = {}
+
+        def go():
+            try:
+                box["t"] = self.planner.fetch(satpass.TLE_URL % n)
+            except Exception as e:                               # noqa: BLE001 - offline, blocked ...
+                box["e"] = e
+        th = threading.Thread(target=go, name="zombie-fetch", daemon=True)
+        th.start()
+        th.join(20)
+        if th.is_alive():
+            return False, "CelesTrak did not answer within 20 s"
+        if "e" in box:
+            return False, f"{type(box['e']).__name__}: {box['e']}"
+        txt = box.get("t") or ""
+        t = satpass.parse_tle(txt)
+        if not t:
+            return False, f"no orbit for NORAD {n} (CelesTrak said: {' '.join(txt.split())[:80] or 'nothing'})"
+        with self.planner.lock:
+            self.planner.tle[str(n)] = {"l1": t[0], "l2": t[1], "t": time.time()}
+        return True, ""
+
     def refresh_tles(self, force=False):
-        if self._tle_busy:
+        """Download missing / old orbits. At most one try every 15 minutes by itself (CelesTrak blocks addresses that
+        ask too often), or every 30 s when the button is pressed."""
+        now = time.time()
+        if self._tle_busy or now - self._tle_try < (30 if force else 900):
             return
         want = [z["norad"] for z in CATALOGUE] if force else self._tle_wanted()
         if not want:
             return
+        self._tle_try = now
+        self._tle_busy = True
+        self.fetch_n, self.fetch_total = 0, len(want)
 
         def run():
-            self._tle_busy = True
-            err = ""
+            first = ""
             try:
                 for n in want:
-                    try:
-                        t = satpass.parse_tle(self.planner.fetch(satpass.TLE_URL % n))
-                        if t:
-                            with self.planner.lock:
-                                self.planner.tle[str(n)] = {"l1": t[0], "l2": t[1], "t": time.time()}
-                        else:
-                            err = f"CelesTrak has no orbit for {n}"
-                    except Exception as e:                       # noqa: BLE001 - offline etc.
-                        err = f"orbit download failed: {e}"
+                    ok, why = self._fetch_one(n)
+                    self.fetch_n += 1
+                    if not ok:
+                        log.warning("zombie orbit %s: %s", n, why)
+                        first = first or why
+                    self._emit()
+                    if self.fetch_n < len(want):
+                        time.sleep(0.8)
                 try:
                     with open(self.planner.path + ".tmp", "w", encoding="utf-8") as f:
                         json.dump(self.planner.tle, f)
@@ -138,7 +168,10 @@ class ZombieSats:
                 except OSError:
                     pass
                 self._calc_t = 0.0                                # new orbits: work the passes out again
-                self.err = err
+                self.err = first
+            except Exception as e:                               # noqa: BLE001
+                log.exception("zombie orbits")
+                self.err = f"orbit download failed: {e}"
             finally:
                 self._tle_busy = False
                 self._emit()
@@ -176,7 +209,7 @@ class ZombieSats:
         now = now or time.time()
         obs = self.planner.observer()
         out = {"t": now, "have_sgp4": satpass.HAVE_SGP4, "observer": list(obs[:2]) if obs else None, "err": self.err,
-               "fetching": self._tle_busy, "calculating": self._calc_busy, "sats": [], "recent": self.recent[:30],
+               "fetching": self._tle_busy, "fetch": [self.fetch_n, self.fetch_total], "calculating": self._calc_busy, "sats": [], "recent": self.recent[:30],
                "session": self._session_info(now), "live": dict(self.live)}
         if obs and not self._calc_busy and (obs != self._calc_obs or now - self._calc_t > 600) \
                 and any(str(z["norad"]) in self.planner.tle for z in CATALOGUE):

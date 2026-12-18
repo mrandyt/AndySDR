@@ -3705,8 +3705,8 @@ function zombRender() {
   let st;
   if (!d.have_sgp4) st = "The satellite-prediction library (sgp4) is missing from this copy of AndySDR.";
   else if (!d.observer) st = "Set your position first (boxes above) so AndySDR can work out when each one is overhead.";
-  else if (d.fetching) st = "Downloading orbit data …";
-  else if (d.err) st = d.err;
+  else if (d.fetching) st = "Downloading orbit data … " + (d.fetch && d.fetch[1] ? d.fetch[0] + " of " + d.fetch[1] : "");
+  else if (d.err) st = "Orbit download problem: " + d.err + " (press Refresh orbits to try again)";
   else if (d.calculating && !d.sats.some((s) => s.passes)) st = "Working out passes …";
   else st = d.sats.filter((s) => s.el > 0).length + " above your horizon now · " + d.sats.filter((s) => s.heard).length + " of " + d.sats.length + " ever heard here";
   if (ses) st = `Listening to ${ses.name} on ${(ses.freq / 1e6).toFixed(4)} MHz (Doppler-corrected) · ${Math.ceil(ses.left / 60)} min left`

@@ -138,6 +138,52 @@ def test_listen_follow_and_detect():
     assert saved["heard"]["ao7"]["n"] == 1 and saved["recent"][0]["id"] == "ao7"
 
 
+def test_orbit_download_throttle_and_errors():
+    import threading
+    z, rx, em = make()
+    calls = []
+
+    def bad(url):
+        calls.append(url)
+        raise OSError("blocked")
+    z.planner.fetch = bad
+    z.planner.tle.pop("7530", None)
+    z.refresh_tles()
+    for _ in range(300):
+        if not z._tle_busy:
+            break
+        time.sleep(0.1)
+    assert len(calls) == len(zombiesats.CATALOGUE) and "blocked" in z.err, (len(calls), z.err)
+    z.refresh_tles()                                    # a second automatic try straight away must NOT hit the server again
+    time.sleep(0.3)
+    assert len(calls) == len(zombiesats.CATALOGUE)
+    # a hung download gives up after the limit instead of wedging the tab
+    z2, _, _ = make()
+    gate = threading.Event()
+    z2.planner.fetch = lambda url: gate.wait(60)
+    t0 = time.time()
+    orig = threading.Thread.join
+    ok, why = False, ""
+
+    def quick_join(self, timeout=None):
+        return orig(self, 0.3 if timeout == 20 else timeout)
+    threading.Thread.join = quick_join
+    try:
+        ok, why = z2._fetch_one(7530)
+    finally:
+        threading.Thread.join = orig
+        gate.set()
+    assert not ok and "did not answer" in why
+    # a good reply is stored
+    z3, _, _ = make()
+    z3.planner.tle.clear()
+    z3.planner.fetch = lambda url: "AO-7\n" + L1 + "\n" + L2 + "\n"
+    assert z3._fetch_one(7530) == (True, "") and "7530" in z3.planner.tle
+    z3.planner.fetch = lambda url: "No GP data found"
+    ok, why = z3._fetch_one(965)
+    assert not ok and "No GP data found" in why
+
+
 def test_dongle_off():
     z, rx, em = make()
     rx._cfg["enabled"] = False
