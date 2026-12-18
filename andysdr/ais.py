@@ -456,16 +456,23 @@ class _Chan:
 
 
 class AisDecoder:
-    """Both AIS channels out of one 960 kS/s dongle stream. process(iq, centre_hz) -> None; messages go to on_msg(msg, chan, db)."""
+    """Both AIS channels out of one IQ stream. process(iq) -> None; messages go to on_msg(msg, chan, db).
+    The stream may run at any multiple of 240 kS/s (960 kS/s for the dongle, 2.4 MS/s for the RSP2); ``centre`` is the
+    hardware centre frequency."""
 
-    def __init__(self, on_msg, centre=AIS_CENTRE):
+    def __init__(self, on_msg, centre=AIS_CENTRE, fs_in=FS_IN):
         self.centre = int(centre)
+        self.fs_in = int(fs_in)
+        if self.fs_in % FS_MID or self.fs_in < FS_MID:
+            raise ValueError(f"AIS needs a sample rate that is a multiple of {FS_MID} (got {self.fs_in})")
+        self.dec1 = self.fs_in // FS_MID
+        self.s1 = _S1 if self.fs_in == FS_IN else sps.firwin(16 * self.dec1 + 1, 45000, fs=self.fs_in)
         self.n0 = 0
         self.n1 = 0
         self.n2 = 0
-        self.zi1 = np.zeros(len(_S1) - 1, np.complex64)
+        self.zi1 = np.zeros(len(self.s1) - 1, np.complex64)
         self.zi2 = [np.zeros(len(_S2) - 1, np.complex64) for _ in range(2)]
-        self.k1 = 0                  # samples already used by the decimate-by-4
+        self.k1 = 0                  # samples already used by the first decimator
         self.k2 = [0, 0]
         self.ch = [_Chan(1, on_msg), _Chan(2, on_msg)]
         self.fch = (AIS1 - MID, AIS2 - MID)
@@ -479,12 +486,12 @@ class AisDecoder:
         x = np.asarray(x, np.complex64)
         if not len(x):
             return
-        y = x * self._phasor(MID - self.centre, self.n0, len(x), FS_IN)
-        self.n0 += len(x)
-        y, self.zi1 = sps.lfilter(_S1, 1.0, y, zi=self.zi1)
-        first = (-self.k1) % 4
-        y = y[first::4]
-        self.k1 = (self.k1 + len(x)) % 4
+        y = x * self._phasor(MID - self.centre, self.n0, len(x), self.fs_in)
+        self.n0 = (self.n0 + len(x)) % self.fs_in
+        y, self.zi1 = sps.lfilter(self.s1, 1.0, y, zi=self.zi1)
+        first = (-self.k1) % self.dec1
+        y = y[first::self.dec1]
+        self.k1 = (self.k1 + len(x)) % self.dec1
         if not len(y):
             return
         for i, f in enumerate(self.fch):
@@ -493,7 +500,7 @@ class AisDecoder:
             first = (-self.k2[i]) % 5
             self.ch[i].feed(z[first::5])
             self.k2[i] = (self.k2[i] + len(y)) % 5
-        self.n2 += len(y)
+        self.n2 = (self.n2 + len(y)) % FS_MID
 
     def stats(self):
         return {"bursts": [c.bursts for c in self.ch], "decoded": [c.decoded for c in self.ch],

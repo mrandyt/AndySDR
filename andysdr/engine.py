@@ -66,7 +66,7 @@ AG_DROP_MAX_DB = 20.0    # ... and whatever the fractions work out at, never fur
 # left - FM voice, pagers, packet - is what the automatic gain was written for, where only the frequency carries
 # meaning and backing off a distorting signal genuinely helps.
 AG_STEADY = frozenset({"adsb", "meshsdr", "ism", "aero", "goes", "metop", "lrpt", "acars", "wefax", "sstv",
-                       "vdl2", "ft8", "wspr", "rtty", "sonde", "hfdl"})
+                       "vdl2", "ft8", "wspr", "rtty", "sonde", "hfdl", "ais"})
 FREQ_CHECK_EVERY_S = 6.0     # how often to check where the carrier really is during a pass
 
 AUTO_MODE_VOTES = 4          # readings in a row, all taken on a real signal, before the demodulator is changed
@@ -198,6 +198,7 @@ class Radio:
         self.ais = AisTable(pos_fn=lambda: (settings.get("adsb_lat"), settings.get("adsb_lon"))
                             if settings.get("adsb_lat") is not None and settings.get("adsb_lon") is not None else None)
         self.decoders.adsb = self.adsb
+        self.decoders.ais_table = self.ais
         self.meshsdr = MeshSdr(settings, self._emit)
         self.decoders.meshsdr = self.meshsdr
         # Lets a trunking decoder retune AndySDR to follow a call onto its voice channel and back again. Inside the
@@ -311,7 +312,7 @@ class Radio:
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) (discone): ADS-B, VDL2, search, meteor showers, manual listening
         from .zombiesats import ZombieSats              # old 'dead' satellites that still transmit (2.2.8)
-        self.zombies = ZombieSats(settings, self.scheduler.sats, self._emit, lambda: self.rx3)
+        self.zombies = ZombieSats(settings, self.scheduler.sats, self._emit, lambda: self.rx3, lambda: self)
         self.passrx3 = PassRx3(self)         # the discone dongle helping the dipole with weaker Meteor passes
         from .lbandrx import LbandRx
         self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF
@@ -542,6 +543,9 @@ class Radio:
     def _hw_center_for(self, f, fs):
         if self.decoders.active == "adsb":
             return int(f)                     # ADS-B uses the whole 2 MHz around 1090 MHz
+        if self.decoders.active == "ais":
+            from .ais import AIS_CENTRE
+            return AIS_CENTRE                 # both ship channels, 100 kHz clear of the centre
         # keep the wanted signal away from the DC spike at the centre
         return int(f + fs * 0.25)
 
@@ -825,6 +829,8 @@ class Radio:
             self.decoders.stop()              # moved off the sensor band: rtl_433 would only be listening to nothing
         if self.decoders.active == "adsb" and abs(f - ADSB_FREQ) > 1000000:
             self.decoders.stop()              # tuned away from 1090 MHz: the aircraft decoder is no use here
+        if self.decoders.active == "ais" and abs(f - 162000000) > 1000000:
+            self.decoders.stop()              # tuned away from the ship channels
         if (self.decoders.active == "hfdl" and not getattr(self, "_hfdl_own", False) and self.decoders.hfdl
                 and abs(f - self.decoders.hfdl.center) > 20000):
             self.decoders.stop()              # moved off the HFDL window by hand: its channels are no longer in the samples
@@ -884,7 +890,7 @@ class Radio:
         self.call(do)
 
     def _auto_feed(self, out):
-        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl"):
+        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl", "ais"):
             return
         # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
         if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
@@ -1987,6 +1993,8 @@ class Radio:
         def do():
             if dec_id == "adsb":
                 self._begin_adsb()
+            elif dec_id == "ais":
+                self._begin_ais()
             elif dec_id == "meshsdr":
                 self.start_meshsdr()
             elif dec_id == "hfdl":
@@ -2167,6 +2175,37 @@ class Radio:
         def do():
             if self.decoders.active == "ism":
                 self.decoders.stop()
+            self._push_state(True)
+        self.call(do)
+
+    def _begin_ais(self):
+        """AIS ships on the RSP2: centre the hardware on the two ship channels (161.975 + 162.025 MHz) and start the
+        ship decoder.  Uses the antenna input picked for VHF (the discone)."""
+        from .ais import AIS_CENTRE, MID, FS_MID
+        self._stop_scan()
+        self._auto_reset()
+        self.channel = None
+        if self.dev and (self.dev.sample_rate % FS_MID or self.dev.sample_rate < 960000):
+            self.s["sample_rate"] = 2400000            # the ship decoder needs a multiple of 240 kS/s
+            self._open_device(self.dev.key)
+        if not self.decoders.start("ais"):
+            return
+        self.freq = MID
+        self._auto_antenna(MID)                         # coming from HF: back off the Hi-Z input
+        self.dev.set_center(AIS_CENTRE)
+        self.discard = 3
+        self.spec_fresh = False
+        self._emit("event", {"level": "info", "text": "AIS: RSP2 tuned to the ship channels (161.975 + 162.025 MHz)"})
+        self._emit("device", self.device_info())
+
+    def start_ais(self):
+        self.call(lambda: (self._begin_ais(), self._push_state(True)))
+
+    def stop_ais(self):
+        def do():
+            if self.decoders.active == "ais":
+                self.decoders.stop()
+                self._tune(self.freq, force=True)
             self._push_state(True)
         self.call(do)
 
@@ -3019,6 +3058,13 @@ class Radio:
             self._emit("spectrum", {"center": self.dev.center, "fs": fs, "freq": self.freq,
                                     "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
 
+            zs = getattr(self, "zombies", None)
+            if zs is not None and zs.session is not None and zs.session.get("via") == "rsp2":
+                try:
+                    zs.probe(spec_db, self.dev.center, fs, zs.session["freq"])     # looking for the zombie's carrier
+                except Exception:      # noqa: BLE001
+                    swallowed(log, "engine:zombie_probe")
+
             out = self.rx.process(iq, self.offset())
             self.level_db = out["level_db"]
             self.sq_open = out["squelch_open"]
@@ -3033,7 +3079,7 @@ class Radio:
                 last_pri = time.time()
                 self._priority_check(spec_db)
 
-            if self.decoders.active in ("adsb", "goes", "metop", "meshsdr", "ism", "aero"):
+            if self.decoders.active in ("adsb", "goes", "metop", "meshsdr", "ism", "aero", "ais"):
                 self.decoders.feed_iq(iq, fs, self.offset())    # these decoders work on the raw samples; no audio
             elif produce:
                 try:

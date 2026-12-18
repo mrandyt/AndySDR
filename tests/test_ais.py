@@ -86,29 +86,29 @@ def test_against_pyais():
     assert p["name"] == "TEST BUOY" and abs(p["lat"] - 51.0) < 1e-4, p
 
 
-def channel_signal(msg_list, f_rf, centre, secs, fofs, snr_db, gap_s=0.35):
+def channel_signal(msg_list, f_rf, centre, secs, fofs, snr_db, gap_s=0.35, fs=ais.FS_IN):
     """960 kS/s IQ holding bursts of ``msg_list`` one after another on channel ``f_rf``, with a carrier offset."""
-    n = int(secs * ais.FS_IN)
+    n = int(secs * fs)
     x = np.zeros(n, np.complex64)
     t0 = 0.12
     for m in msg_list:
         burst = ais.modulate(ais.frame_bits(ais.encode(m)))
-        b960 = sps.resample_poly(burst, 20, 1).astype(np.complex64)
-        i0 = int((t0 + rng.uniform(0, 0.01)) * ais.FS_IN)
-        t = (np.arange(len(b960)) + i0) / ais.FS_IN
+        b960 = sps.resample_poly(burst, fs // ais.FS_CH, 1).astype(np.complex64)
+        i0 = int((t0 + rng.uniform(0, 0.01)) * fs)
+        t = (np.arange(len(b960)) + i0) / fs
         x[i0:i0 + len(b960)] += b960 * np.exp(2j * np.pi * (f_rf - centre + fofs) * t).astype(np.complex64)
-        t0 += len(b960) / ais.FS_IN + gap_s
+        t0 += len(b960) / fs + gap_s
     return x
 
 
-def add_noise(x, snr_db):
-    s2 = 10 ** (-snr_db / 10) * (15000.0 / ais.FS_IN) ** -1 * 0.5      # noise per component so SNR is in a ~15 kHz channel
+def add_noise(x, snr_db, fs=ais.FS_IN):
+    s2 = 10 ** (-snr_db / 10) * (15000.0 / fs) ** -1 * 0.5      # noise per component so SNR is in a ~15 kHz channel
     return x + (rng.normal(0, np.sqrt(s2 / 1.0), len(x)) + 1j * rng.normal(0, np.sqrt(s2 / 1.0), len(x))).astype(np.complex64) * 0.5
 
 
-def run_decoder(x, block=96000, centre=162100000):
+def run_decoder(x, block=96000, centre=162100000, fs=ais.FS_IN):
     got = []
-    d = ais.AisDecoder(lambda m, c, db: got.append((c, m, db)), centre=centre)
+    d = ais.AisDecoder(lambda m, c, db: got.append((c, m, db)), centre=centre, fs_in=fs)
     for i in range(0, len(x), block):
         d.process(x[i:i + block])
     return got, d
@@ -129,6 +129,25 @@ def test_radio_chain():
     # the position survived the whole chain
     m1 = [m for c, m, _ in got if m["type"] == 1][0]
     assert abs(m1["lat"] - 50.8012) < 1e-4 and abs(m1["lon"] + 1.1034) < 1e-4, m1
+
+
+def test_rsp2_rate():
+    """The same chain on the RSP2's 2.4 MS/s stream (decimate by 10), odd block sizes, two centre frequencies."""
+    fs = 2400000
+    a, b = [MSGS[0], MSGS[1]], [MSGS[3], MSGS[4]]
+    for centre in (162100000, 162000000):
+        x = channel_signal(a, ais.AIS1, centre, 1.8, 1500, 25, fs=fs) + channel_signal(b, ais.AIS2, centre, 1.8, -2000, 25, fs=fs)
+        x = add_noise(x, 25, fs=fs)
+        got, d = run_decoder(x, block=123457, centre=centre, fs=fs)
+        keys = sorted((c, m["type"], m["mmsi"]) for c, m, _ in got)
+        want = sorted([(1, m["type"], m["mmsi"]) for m in a] + [(2, m["type"], m["mmsi"]) for m in b])
+        print("2.4 MS/s centre", centre, "decoded", len(got), "of", len(want))
+        assert keys == want, (centre, keys, want)
+    try:
+        ais.AisDecoder(lambda *a: None, fs_in=2000000)
+        raise AssertionError("2.0 MS/s should be refused")
+    except ValueError:
+        pass
 
 
 def test_no_false_decodes():

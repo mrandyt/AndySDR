@@ -725,7 +725,7 @@ class Rx3:
                     zp = getattr(self.radio, "zombies", None)
                     if zp is not None and zp.session is not None:        # listening for a zombie satellite: look for its carrier
                         try:
-                            zp.probe(db, self.center, FS, self.m_freq)
+                            zp.probe(db, self.center, FS, zp.session["freq"])
                         except Exception:                            # noqa: BLE001
                             log.exception("zombie probe")
                     q = self._wf_bytes(db)
@@ -1144,7 +1144,7 @@ class Rx3:
             st = t.stats(now)
             self.detail = f"{st['ships']} ships, {st['msgs']} messages" if st["msgs"] else "listening on 161.975 + 162.025 MHz"
             try:
-                self.radio._emit("ais", {"ships": t.snapshot(now), "stats": st, "active": True})
+                self.radio._emit("ais", {"ships": t.snapshot(now), "stats": st, "active": True, "src": "dongle"})
             except Exception:                            # noqa: BLE001
                 pass
             self._push()

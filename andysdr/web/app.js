@@ -3489,16 +3489,19 @@ function aisList() {
   return a;
 }
 function aisStat() {
-  const r = window.RX3S, st = AIS.stats || {}, run = !!(r && r.running && r.mode === "ais");
+  const r = window.RX3S, st = AIS.stats || {}, dongle = $("aisRx").value === "dongle";
+  const run = AIS.active || !!(r && r.running && r.mode === "ais"), src = AIS.src || (r && r.running && r.mode === "ais" ? "dongle" : "");
   let t;
-  if (run) t = `Listening on 161.975 + 162.025 MHz · ${st.ships || 0} ships (${st.with_pos || 0} with a position) · ${st.msgs || 0} messages · ${st.rate || 0}/s`;
-  else if (r && r.enabled === false) t = "The discone dongle is switched off – ▶ Start AIS turns it on";
-  else if (r && r.running) t = `The discone is busy with: ${r.doing || r.mode}. ▶ Start AIS switches it to ships (ADS-B on the discone pauses meanwhile).`;
-  else t = r && r.error ? "Not running: " + r.error : "AIS is off";
+  if (run) t = `${src === "dongle" ? "Discone dongle" : "RSP2"} listening on 161.975 + 162.025 MHz · ${st.ships || 0} ships (${st.with_pos || 0} with a position) · ${st.msgs || 0} messages · ${st.rate || 0}/s`;
+  else if (dongle && r && r.enabled === false) t = "The discone dongle is switched off – ▶ Start AIS turns it on";
+  else if (dongle && r && r.running) t = `The discone dongle is busy with: ${r.doing || r.mode}. ▶ Start AIS switches it to ships (ADS-B on the discone pauses meanwhile).`;
+  else if (dongle) t = r && r.error ? "Not running: " + r.error : "AIS is off";
+  else t = "AIS is off – ▶ Start AIS tunes the RSP2 to the ship channels (it stops whatever the RSP2 was doing)";
   $("aisStat").textContent = t;
   $("aisStart").disabled = run; $("aisStop").disabled = !run;
+  $("aisRx").disabled = run;
   const n = $("aisNote");
-  n.textContent = run && !st.msgs ? "Nothing yet. Ships only transmit every few seconds to a few minutes, and the signal travels in a straight line: an aerial that sees the sea or a river helps most. Watch the waterfall in DISCONE DETAILS for short bursts at 161.975 and 162.025 MHz." :
+  n.textContent = run && !st.msgs ? "Nothing yet. Ships only transmit every few seconds to a few minutes, and the signal travels in a straight line: an aerial that sees the sea or a river helps most. Watch the waterfall for short bursts at 161.975 and 162.025 MHz." :
     "Map style, units and your position come from the ADS-B tab. A ship's name and type arrive in a separate, slower message, so they appear a little after its position.";
 }
 function aisRenderTable() {
@@ -3539,7 +3542,8 @@ function aisDetail() {
   $("aisDetX").onclick = () => { AIS.sel = null; aisRenderTable(); aisDraw(); };
 }
 function onAis(d) {
-  AIS.list = d.ships || []; AIS.stats = d.stats || {}; AIS.active = !!d.active; AIS.t = performance.now();
+  AIS.list = d.ships || []; AIS.stats = d.stats || {}; AIS.active = !!d.active; AIS.src = d.active ? d.src || "" : ""; AIS.t = performance.now();
+  if (d.rx && !AIS.rxSet) { $("aisRx").value = d.rx; AIS.rxSet = true; }
   if (!AIS.view.user) aisFit();
   if (aisTabOpen()) { aisRenderTable(); aisDraw(); }
   else if (AIS.stats.msgs) { const b = $("aisBadge"); b.textContent = AIS.list.length; b.hidden = !AIS.list.length; }
@@ -3676,8 +3680,9 @@ function aisRender() {
     aisRenderTable(); aisDraw();
   });
 })();
-$("aisStart").onclick = () => { send({ cmd: "rx3_cfg", enabled: true, job: "ais" }); toast("Switching the discone to AIS ships …", "info"); };
-$("aisStop").onclick = () => { send({ cmd: "rx3_cfg", job: "back" }); toast("Back to the discone's usual job", "info"); };
+$("aisStart").onclick = () => { const rx = $("aisRx").value; send({ cmd: "ais_start", rx }); toast(rx === "dongle" ? "Switching the discone dongle to AIS ships …" : "Tuning the RSP2 to AIS ships …", "info"); };
+$("aisStop").onclick = () => { send({ cmd: "ais_stop" }); toast("AIS stopped", "info"); };
+$("aisRx").onchange = () => { AIS.rxSet = true; aisStat(); };
 $("aisClear").onclick = () => { AIS.list = []; AIS.stats = {}; AIS.sel = null; send({ cmd: "ais_clear" }); aisRenderTable(); aisDraw(); aisStat(); };
 $("aisFit").onclick = () => { AIS.view.user = false; aisFit(); aisDraw(); };
 $("aisZoomIn").onclick = () => aisZoom(1); $("aisZoomOut").onclick = () => aisZoom(-1);
@@ -3695,6 +3700,7 @@ const AZN = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const zombAz = (a) => AZN[Math.round(a / 45) % 8] + " " + Math.round(a) + "°";
 function onZombie(d) {
   ZOMB.d = d; ZOMB.t = performance.now();
+  if (d.rx && !ZOMB.rxSet) { $("zombRx").value = d.rx; ZOMB.rxSet = true; }
   if (zombTabOpen()) zombRender();
 }
 function zombRender() {
@@ -3709,7 +3715,7 @@ function zombRender() {
   else if (d.err) st = "Orbit download problem: " + d.err + " (press Refresh orbits to try again)";
   else if (d.calculating && !d.sats.some((s) => s.passes)) st = "Working out passes …";
   else st = d.sats.filter((s) => s.el > 0).length + " above your horizon now · " + d.sats.filter((s) => s.heard).length + " of " + d.sats.length + " ever heard here";
-  if (ses) st = `Listening to ${ses.name} on ${(ses.freq / 1e6).toFixed(4)} MHz (Doppler-corrected) · ${Math.ceil(ses.left / 60)} min left`
+  if (ses) st = `${ses.via === "dongle" ? "Discone dongle" : "RSP2"} listening to ${ses.name} on ${(ses.freq / 1e6).toFixed(4)} MHz (Doppler-corrected) · ${Math.ceil(ses.left / 60)} min left`
     + (d.live && d.live.db != null ? ` · carrier check: ${d.live.db} dB above the noise${Math.abs(d.live.off) < 2500 ? ", " + (d.live.off > 0 ? "+" : "") + d.live.off + " Hz from predicted" : ""}` : "");
   $("zombStat").textContent = st;
   $("zombStop").hidden = !ses;
@@ -3736,11 +3742,12 @@ function zombRender() {
 }
 $("zombList").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-zl]");
-  if (b) { send({ cmd: "zombie_listen", id: b.dataset.zl, i: +b.dataset.i }); return; }
+  if (b) { ZOMB.rxSet = true; send({ cmd: "zombie_listen", id: b.dataset.zl, i: +b.dataset.i, rx: $("zombRx").value }); return; }
   const tr = e.target.closest("tr[data-z]");
   if (tr) { ZOMB.open = ZOMB.open === tr.dataset.z ? "" : tr.dataset.z; zombRender(); }
 });
 $("zombStop").onclick = () => send({ cmd: "zombie_stop" });
+$("zombRx").onchange = () => { ZOMB.rxSet = true; };
 $("zombRefresh").onclick = () => { send({ cmd: "zombie_status", force: true }); toast("Downloading fresh orbit data …", "info"); };
 $("zombClear").onclick = () => { if (confirm("Clear the list of zombies heard?")) send({ cmd: "zombie_clear" }); };
 $("zombPosSet").onclick = () => { send({ cmd: "sat_observer", lat: $("zombLat").value.trim().replace(",", "."), lon: $("zombLon").value.trim().replace(",", ".") }); setTimeout(() => send({ cmd: "zombie_status", force: true }), 600); };
@@ -6090,11 +6097,11 @@ const HELP = {
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
-  ais: ["AIS ships", "AIS is the radio beacon every large ship and many boats carry (VHF 161.975 and 162.025 MHz). Press Start AIS: the discone dongle switches from its normal job (ADS-B planes, meteors) to listening to both AIS channels, and each ship that is heard appears on the map and in the table with its name, type, speed, course and position. A ship reports where it is every few seconds to a few minutes, so give it a minute or two. Range is about line of sight - near the coast or a river, 20-40 miles for ships, less indoors. Stop returns the discone to what it was doing before. Ships only appear if you can hear them: no ships means no AIS signal reached the aerial, not a fault."],
+  ais: ["AIS ships", "AIS is the radio beacon every large ship and many boats carry (VHF 161.975 and 162.025 MHz). Choose the receiver (RSP2 if the discone is plugged into it, or the discone's own dongle) and press Start AIS: it tunes to both AIS channels, and each ship that is heard appears on the map and in the table with its name, type, speed, course and position. A ship reports where it is every few seconds to a few minutes, so give it a minute or two. Range is about line of sight - near the coast or a river, 20-40 miles for ships, less indoors. Stop ends it (the discone dongle goes back to what it was doing before; the RSP2 stays where it is). Ships only appear if you can hear them: no ships means no AIS signal reached the aerial, not a fault."],
   aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
   aismap: ["AIS map", "Your own position (set in the ADS-B tab) is marked. Ships are coloured by type and point the way they are heading. Drag to move the map, wheel or the + / − buttons to zoom, Fit zooms to all ships. Click a ship to see its details underneath. The map picture needs internet; without it you still get the ships on a plain grid."],
   aistable: ["AIS table", "One row per ship. Click a column heading to sort (click again to reverse). Click a row to highlight the ship on the map. Faded rows have not been heard for several minutes. Distance and bearing are from your position."],
-  zomb: ["Zombie satellites", "Old satellites that were declared dead years ago, yet their transmitters still switch on - usually when sunlight lights their solar panels. The list shows which are above your horizon, when the next one rises, and the Doppler-corrected frequency to tune. Press a ▶ frequency button during a pass: the discone tunes there and follows the Doppler shift by itself for up to 25 minutes (Stop listening ends it sooner and puts the discone back). Most of them send only a steady carrier - a whistle that glides down in pitch as the satellite passes - so it is easy to miss; use the 137 MHz dipole aerial if you can. AndySDR also watches the spectrum and logs a possible carrier when a steady signal at least 6 dB above the noise sits within 2.5 kHz of where the orbit says it should be. Needs the discone switched on (DISCONE DETAILS), your position set, and an internet connection for the first orbit download. AO-7 is by far the easiest: its Mode B beacon is on 145.972 MHz."],
+  zomb: ["Zombie satellites", "Old satellites that were declared dead years ago, yet their transmitters still switch on - usually when sunlight lights their solar panels. The list shows which are above your horizon, when the next one rises, and the Doppler-corrected frequency to tune. Pick the receiver in Listen with (RSP2 if the discone is plugged into it), then press a ▶ frequency button during a pass: it tunes there and follows the Doppler shift by itself for up to 25 minutes (Stop listening ends it sooner; tuning the RSP2 yourself also ends it). A bare carrier is heard as a whistle in USB. Most of them send only a steady carrier - a whistle that glides down in pitch as the satellite passes - so it is easy to miss; use the 137 MHz dipole aerial if you can. AndySDR also watches the spectrum and logs a possible carrier when a steady signal at least 6 dB above the noise sits within 2.5 kHz of where the orbit says it should be. Needs your position set (and, for the discone dongle, switched on in DISCONE DETAILS), and an internet connection for the first orbit download. AO-7 is by far the easiest: its Mode B beacon is on 145.972 MHz."],
   zombpos: ["Zombie satellites: my position", "Type your latitude and longitude as decimals (e.g. 51.5074 and -0.1278; west of Greenwich and south of the equator are negative) and press Set. It is shared with the satellite scheduler and ADS-B, so you only need to do it once."],
   rtty: ["RTTY", "Radio teletype: text sent as two alternating tones. The German weather service (DWD) sends sea forecasts and weather reports this way on 4583, 7646 and 10100.8 kHz (USB). Tune one (the HF weather button on the MEMORY page adds them) and press Start RTTY. Lines appear with the time and frequency, newest at the bottom. A dot (·) marks a character that could not be read; garbled letters mean a weak signal. Save text keeps everything shown as a .txt file; Clear empties the list."],
   decfilter: ["Show (decoder log)", "Every receiver writes into this one log. The box picks whose lines to show: the receiver on screen (follows the RX box at the top), all of them, or one receiver. Hidden lines are not lost, they come back when you change the choice."],
@@ -6508,7 +6515,7 @@ $("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
 
 // ---- starting a decoder yourself opens the window where its output appears
-const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb",
+const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb", ais: "ais",
   pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);

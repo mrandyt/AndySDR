@@ -113,6 +113,8 @@ DECODERS = {
                "help": "Narrow FM, 400-406 MHz. Reads the Vaisala RS41 balloons the Met Office launches: position, height, speed and serial. See the SONDES tab."},
     "adsb":   {"name": "ADS-B aircraft 1090 MHz (built in)", "exe": None,
                "help": "Tunes to 1090 MHz and tracks aircraft (callsign, position, altitude, speed). See the ADS-B tab."},
+    "ais":    {"name": "AIS ships 161.975 / 162.025 MHz (built in)", "exe": None,
+               "help": "Marine VHF. Reads the position beacons ships broadcast (name, type, speed, course, position) and plots them in the AIS SHIPS tab. Needs an aerial with a view of the sea or a river; range is about line of sight."},
     "meshsdr": {"name": "MeshCore with just an SDR (built in, receive only)", "exe": None,
                "help": "Decodes MeshCore LoRa packets straight from the SDR: lists repeaters, room servers and other nodes from their adverts and reads public / #hashtag channel messages. No LoRa board needed. See the MESHCORE tab."},
     "ism":    {"name": "ISM sensors: weather stations, thermometers, TPMS, doorbells (rtl_433)", "exe": "rtl_433",
@@ -396,6 +398,10 @@ class DecoderManager:
         self.netdmr = None         # BrandMeister listener while the "bm" sub-mode is on
         self.meshsdr = None        # set by the radio: the SDR-only MeshCore receiver (takes IQ)
         self.ism = None            # set by the radio: the ISM sensor table (IsmSensors) that rtl_433's output fills
+        self.ais_table = None      # set by the radio: the ship table (AisTable) the AIS decoder fills
+        self.aisdec = None         # AisDecoder while the AIS decoder runs on this receiver's IQ
+        self._ais_t = 0.0
+        self.ais_msgs = 0
 
     # ------------------------------------------------------------------
     def available(self):
@@ -795,6 +801,14 @@ class DecoderManager:
                 self.ism.set_status(True, f, "")
                 self.log(f"rtl_433 started on {f / 1e6:.4f} MHz – sensors appear in the SENSORS tab as they transmit "
                          "(many send only every 30-60 seconds, so give it a few minutes)")
+            elif dec_id == "ais":
+                if self.ais_table is None:
+                    raise RuntimeError("AIS ship table not available")
+                self.aisdec = None                       # built with the first block (it needs the sample rate)
+                self.ais_msgs = 0
+                self._ais_t = 0.0
+                self.log("AIS decoder running on 161.975 + 162.025 MHz - ships appear in the AIS SHIPS tab. Ships transmit every few "
+                         "seconds to a few minutes, so give it a minute or two; the signal travels in a straight line.")
             elif dec_id == "meshsdr":
                 if self.meshsdr is None:
                     raise RuntimeError("MeshCore SDR receiver not available")
@@ -1409,6 +1423,12 @@ class DecoderManager:
             self.adsb.stop()
         if self.active == "meshsdr" and self.meshsdr:
             self.meshsdr.stop()
+        if self.active == "ais":
+            self.aisdec = None
+            try:
+                self.emit("ais", {"ships": self.ais_table.snapshot(), "stats": self.ais_table.stats(), "active": False, "src": "rsp2"})
+            except Exception:                                # noqa: BLE001
+                pass
         if self.active == "ism" and self.ism:
             self.ism.set_status(False, 0, "")
         if self.aero:
@@ -1624,12 +1644,39 @@ class DecoderManager:
         """Decoders that work on the raw IQ stream (ADS-B, GOES) instead of demodulated audio."""
         if self.active == "adsb" and self.adsb:
             self.adsb.feed(iq, fs)
+        elif self.active == "ais":
+            self._ais_feed(iq, fs)
         elif self.active == "meshsdr" and self.meshsdr:
             self.meshsdr.feed(iq, fs, offset)
         elif self.active in ("goes", "metop", "ism") and self.bridge:
             self.bridge.feed(iq, fs, offset)
         elif self.active == "aero" and self.aero:
             self.aero.feed(iq, fs, offset)
+
+    def _ais_msg(self, msg, chan, db):
+        self.ais_msgs += 1
+        self.ais_table.update(msg, chan, time.time(), db)
+
+    def _ais_feed(self, iq, fs):
+        """AIS on this receiver's IQ: both ship channels are cut out of the stream by the AIS decoder."""
+        from .ais import AisDecoder, AIS_CENTRE
+        fs = int(fs)
+        if self.aisdec is None or self.aisdec.fs_in != fs:
+            try:
+                self.aisdec = AisDecoder(self._ais_msg, centre=AIS_CENTRE, fs_in=fs)
+            except ValueError as e:
+                if time.time() - self._ais_t > 30:
+                    self._ais_t = time.time()
+                    self.log(f"AIS: {e}")
+                return
+        self.aisdec.process(iq)
+        now = time.time()
+        if now - self._ais_t >= 2.0:
+            self._ais_t = now
+            self.ais_table.prune(now)
+            st = self.ais_table.stats(now)
+            self.status = f"{st.get('ships', 0)} ships"
+            self.emit("ais", {"ships": self.ais_table.snapshot(now), "stats": st, "active": True, "src": "rsp2"})
 
     def _watch_images(self, out):
         """Report new PNGs a long-running SatDump process writes."""

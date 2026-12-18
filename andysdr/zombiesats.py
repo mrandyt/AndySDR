@@ -78,11 +78,12 @@ HIT_OFF = 2500.0                     # ... if it is within this many Hz of where
 
 
 class ZombieSats:
-    def __init__(self, settings, planner, emit, rx3_fn):
+    def __init__(self, settings, planner, emit, rx3_fn, radio_fn=None):
         self.s = settings
         self.planner = planner               # the scheduler's SatPlanner: orbits, observer, TLE cache
         self.emit = emit
         self.rx3_fn = rx3_fn
+        self.radio_fn = radio_fn            # the main Radio (the RSP2); None in the tests that only use the dongle
         self.lock = threading.RLock()
         self.passes = {}                     # id -> (computed_at, key, [pass])
         self._calc_busy = False
@@ -210,7 +211,7 @@ class ZombieSats:
         obs = self.planner.observer()
         out = {"t": now, "have_sgp4": satpass.HAVE_SGP4, "observer": list(obs[:2]) if obs else None, "err": self.err,
                "fetching": self._tle_busy, "fetch": [self.fetch_n, self.fetch_total], "calculating": self._calc_busy, "sats": [], "recent": self.recent[:30],
-               "session": self._session_info(now), "live": dict(self.live)}
+               "session": self._session_info(now), "rx": self.s.get("zombie_rx") or "rsp2", "live": dict(self.live)}
         if obs and not self._calc_busy and (obs != self._calc_obs or now - self._calc_t > 600) \
                 and any(str(z["norad"]) in self.planner.tle for z in CATALOGUE):
             self._calc_passes(now)
@@ -246,17 +247,23 @@ class ZombieSats:
         s = self.session
         if not s:
             return None
-        return {"id": s["id"], "i": s["i"], "freq": s["freq"], "mode": s["mode"], "left": max(0, round(s["until"] - now)),
+        return {"id": s["id"], "i": s["i"], "freq": s["freq"], "mode": s["mode"], "via": s["via"], "left": max(0, round(s["until"] - now)),
                 "name": BY_ID[s["id"]]["name"]}
 
-    def listen(self, sid, i=0):
-        """Tune the discone to a zombie and follow its Doppler shift. Returns (ok, text)."""
+    def listen(self, sid, i=0, rx="rsp2"):
+        """Tune a receiver to a zombie and follow its Doppler shift. rx = "rsp2" (the RSP2 with the discone on it) or
+        "dongle" (the discone's own RTL-SDR dongle, Receiver 3). Returns (ok, text)."""
         z = BY_ID.get(sid)
         if not z:
             return False, "unknown satellite"
-        rx = self.rx3_fn()
-        if rx is None or not rx.cfg()["enabled"]:
-            return False, "The discone dongle is switched off - turn it on in DISCONE DETAILS (tick On), then try again."
+        via = "dongle" if rx == "dongle" else "rsp2"
+        radio = self.radio_fn() if self.radio_fn else None
+        dongle = self.rx3_fn()
+        if via == "dongle":
+            if dongle is None or not dongle.cfg()["enabled"]:
+                return False, "The discone dongle is switched off - turn it on in DISCONE DETAILS (tick On), or choose the RSP2 instead."
+        elif radio is None or getattr(radio, "dev", None) is None:
+            return False, "The RSP2 is not running."
         obs = self.planner.observer()
         sat = self.planner.satrec(z["norad"]) if obs else None
         i = max(0, min(int(i or 0), len(z["freqs"]) - 1))
@@ -264,41 +271,62 @@ class ZombieSats:
         if sat is None:
             self.refresh_tles()
             return False, ("Set your position first (the ADS-B tab, or the boxes above), and wait a moment for the orbit download"
-                           if not obs else "The orbit for this satellite has not been downloaded yet - try again in a few seconds.")
+                           if not obs else "The orbit for this satellite has not been downloaded yet - press Refresh orbits and try again in a minute.")
         self.stop(quiet=True)
-        f0 = satpass.doppler_freq(sat, obs[0], obs[1], obs[2], time.time(), hz)
-        was_manual = bool(rx.manual)
-        rx.manual_on(True)
-        rx.manual_tune(freq=f0, mode=mode)
-        try:
-            rx.manual_set(audio=True)
-        except Exception:                                        # noqa: BLE001
-            pass
+        bias = 1000 if mode == "CW" else 0              # a bare carrier: tune 1 kHz low so it is heard as a 1 kHz whistle on either side
+        if mode == "CW":
+            mode = "USB"
+        now = time.time()
+        f0 = satpass.doppler_freq(sat, obs[0], obs[1], obs[2], now, hz)
+        s = {"id": sid, "i": i, "t0": now, "until": now + SESSION_S, "freq": f0, "nominal": hz, "mode": mode, "bias": bias,
+             "via": via, "norad": z["norad"], "was_manual": False}
+        if via == "dongle":
+            s["was_manual"] = bool(dongle.manual)
+            dongle.manual_on(True)
+            dongle.manual_tune(freq=f0 - bias, mode=mode)
+            try:
+                dongle.manual_set(audio=True)
+            except Exception:                                    # noqa: BLE001
+                pass
+        else:
+            if getattr(radio.decoders, "active", None):
+                radio.set_decoder(None)                          # an AIS / ADS-B / HFDL decoder would keep the RSP2 busy
+            radio.set_frequency(int(f0 - bias), mode)
         self.stop_flag.clear()
         self._acc, self._streak = None, 0
         self.live = {"db": None, "off": None}
-        self.session = {"id": sid, "i": i, "t0": time.time(), "until": time.time() + SESSION_S, "freq": f0, "nominal": hz, "mode": mode,
-                        "was_manual": was_manual, "norad": z["norad"]}
+        self.session = s
         threading.Thread(target=self._follow, name="zombie-follow", daemon=True).start()
         self._emit()
-        la = satpass.look_angles(sat, obs[0], obs[1], obs[2], time.time())
+        la = satpass.look_angles(sat, obs[0], obs[1], obs[2], now)
         up = f"above your horizon now ({la[0]:.0f} degrees)" if la and la[0] > 0 else "NOT above your horizon right now - it will be heard only during its pass"
-        return True, f"Listening for {z['name']} on {hz / 1e6:.4f} MHz ({label}), {up}. Following its Doppler shift."
+        who = "the RSP2" if via == "rsp2" else "the discone dongle"
+        return True, f"Listening on {who} for {z['name']} on {hz / 1e6:.4f} MHz ({label}), {up}. Following its Doppler shift."
 
     def _follow(self):
         s = self.session
+        last = None
         while s is self.session and not self.stop_flag.wait(1.5):
-            rx = self.rx3_fn()
             obs = self.planner.observer()
             sat = self.planner.satrec(s["norad"])
-            if rx is None or not obs or sat is None or time.time() > s["until"]:
-                break
-            if not rx.manual:                                    # you took the discone over: let go
+            if not obs or sat is None or time.time() > s["until"]:
                 break
             f = satpass.doppler_freq(sat, obs[0], obs[1], obs[2], time.time(), s["nominal"])
             s["freq"] = f
             try:
-                rx.manual_tune(freq=f)
+                if s["via"] == "dongle":
+                    rx = self.rx3_fn()
+                    if rx is None or not rx.manual:              # you took the discone dongle over: let go
+                        break
+                    rx.manual_tune(freq=f - s["bias"])
+                else:
+                    radio = self.radio_fn()
+                    if radio is None or getattr(radio, "dev", None) is None:
+                        break
+                    if last is not None and abs(radio.freq - last) > 3000:
+                        break                                    # you tuned the RSP2 yourself: let go
+                    last = int(f - s["bias"])
+                    radio.set_frequency(last)
             except Exception:                                    # noqa: BLE001
                 log.exception("zombie retune")
             self._emit()
@@ -311,12 +339,13 @@ class ZombieSats:
             return
         self.session = None
         self.stop_flag.set()
-        rx = self.rx3_fn()
-        if rx is not None and not s.get("was_manual"):
-            try:
-                rx.manual_on(False)
-            except Exception:                                    # noqa: BLE001
-                pass
+        if s["via"] == "dongle":
+            rx = self.rx3_fn()
+            if rx is not None and not s.get("was_manual"):
+                try:
+                    rx.manual_on(False)
+                except Exception:                                # noqa: BLE001
+                    pass
         if not quiet:
             self._emit()
 

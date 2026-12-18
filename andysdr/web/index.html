@@ -634,8 +634,9 @@
   <!-- AIS SHIPS -->
   <div class="tabpage" id="tab-ais">
     <div class="row wrapline" data-help="ais">
-      <button class="btn primary" id="aisStart" title="Switches the discone dongle to AIS: it listens to both ship channels (161.975 and 162.025 MHz) at once and builds the ship list">▶ Start AIS (162 MHz)</button>
-      <button class="btn" id="aisStop" title="Puts the discone back on its usual job (ADS-B, meteor showers …)">■ Stop</button>
+      <label class="small">Listen with <select id="aisRx" title="Which receiver listens: the RSP2 (the discone is plugged into it) or the discone's own little Nooelec dongle (Receiver 3)"><option value="rsp2">RSP2</option><option value="dongle">Discone dongle (Receiver 3)</option></select></label>
+      <button class="btn primary" id="aisStart" title="Tunes the chosen receiver to AIS: it listens to both ship channels (161.975 and 162.025 MHz) at once and builds the ship list">▶ Start AIS (162 MHz)</button>
+      <button class="btn" id="aisStop" title="Stops AIS (the discone dongle goes back to its usual job)">■ Stop</button>
       <span class="adsb-stat" id="aisStat"></span>
       <span class="grow"></span>
       <a class="btn" id="aisExport" href="#" download="ais-ships.csv">Export CSV</a>
@@ -670,6 +671,7 @@
       <b>Zombie satellites</b>
       <span class="adsb-stat" id="zombStat"></span>
       <span class="grow"></span>
+      <label class="small">Listen with <select id="zombRx" title="Which receiver the ▶ buttons use: the RSP2 (the discone is plugged into it) or the discone's own little Nooelec dongle (Receiver 3)"><option value="rsp2">RSP2</option><option value="dongle">Discone dongle (Receiver 3)</option></select></label>
       <button class="btn" id="zombStop" hidden>■ Stop listening</button>
       <button class="btn" id="zombRefresh" title="Downloads fresh orbit data (needs internet)">⟳ Refresh orbits</button>
       <button class="btn danger" id="zombClear" title="Forget the list of zombies heard">Clear heard</button>
@@ -680,11 +682,11 @@
       <button class="btn sm" id="zombPosSet">Set</button>
       <span class="muted small">Same position the satellite scheduler and ADS-B use.</span>
     </div>
-    <p class="small muted" style="margin:6px 0">Old satellites that were switched off years ago but whose transmitters still wake up, usually when sunlight hits their solar panels. Most send only a steady carrier: you hear a whistle whose pitch glides down as the satellite passes (that is the Doppler shift). They are weak (about 50 mW from a low orbit), so hearing one is a catch. Press a ▶ button during a pass: the discone tunes to the right frequency and follows the Doppler shift for you, and AndySDR watches the spectrum for the carrier. Click a row to read about that satellite.</p>
-    <div class="tablewrap"><table class="grid" id="zombTable"><thead><tr><th>Satellite</th><th>Next pass (your sky)</th><th>Frequency MHz</th><th>Heard here</th><th>Listen (discone)</th></tr></thead><tbody id="zombList"></tbody></table></div>
+    <p class="small muted" style="margin:6px 0">Old satellites that were switched off years ago but whose transmitters still wake up, usually when sunlight hits their solar panels. Most send only a steady carrier: you hear a whistle whose pitch glides down as the satellite passes (that is the Doppler shift). They are weak (about 50 mW from a low orbit), so hearing one is a catch. Press a ▶ button during a pass: the receiver you picked tunes to the right frequency and follows the Doppler shift for you (you hear the carrier as a whistle that glides in pitch), and AndySDR watches the spectrum for it. Click a row to read about that satellite.</p>
+    <div class="tablewrap"><table class="grid" id="zombTable"><thead><tr><th>Satellite</th><th>Next pass (your sky)</th><th>Frequency MHz</th><th>Heard here</th><th>Listen</th></tr></thead><tbody id="zombList"></tbody></table></div>
     <h4 style="margin:10px 0 4px">Possible carriers heard</h4>
     <div class="small" id="zombRecent"></div>
-    <div class="muted small" style="margin-top:8px">Frequencies are from the March 2026 monitoring list at emitters.space (Melbourne) and AMSAT for AO-7. They drift and come and go, so a quiet pass proves little. Orbits come from CelesTrak; some of these old objects have poor orbits, so allow a minute or two of timing error. Best heard with the 137 MHz dipole aerial, but the discone works for the stronger ones (AO-7 is the easiest).</div>
+    <div class="muted small" style="margin-top:8px">Frequencies are from the March 2026 monitoring list at emitters.space (Melbourne) and AMSAT for AO-7. They drift and come and go, so a quiet pass proves little. Orbits come from CelesTrak; some of these old objects have poor orbits, so allow a minute or two of timing error. Best heard with the 137 MHz dipole aerial, but the discone works for the stronger ones (AO-7 is the easiest). The RSP2 hears weak signals better than the little dongle.</div>
   </div>
 
   <!-- AIRCRAFT TEXT (ACARS) -->

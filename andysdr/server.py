@@ -716,7 +716,7 @@ class Server:
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "zombie": r.zombies.status(),
-            "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": getattr(getattr(r, "rx3", None), "mode", None) == "ais"},
+            "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": _ais_src(r) is not None, "src": _ais_src(r), "rx": r.s.get("ais_rx") or "rsp2"},
             "ft8": r.decoders.ft8_history[-300:],
             "stdc": list(getattr(r.decoders, "stdc_recent", [])),
             "morse": {"text": r.decoders.morse_text[-2000:], "status": r.decoders.morse_status,
@@ -1478,11 +1478,32 @@ class Server:
                 r.adsb.clear()
             elif cmd == "ais_clear":
                 r.ais.clear()
+            elif cmd == "ais_start":
+                rx = "dongle" if m.get("rx") == "dongle" else "rsp2"
+                r.s["ais_rx"] = rx
+                r.s.save()
+                loop = asyncio.get_running_loop()
+                if rx == "dongle":
+                    if r.decoders.active == "ais":
+                        r.stop_ais()
+                    await loop.run_in_executor(None, lambda: r.rx3.configure(enabled=True, job="ais"))
+                else:
+                    if getattr(r.rx3, "mode", None) == "ais":
+                        await loop.run_in_executor(None, lambda: r.rx3.configure(job="back"))
+                    r.start_ais()
+            elif cmd == "ais_stop":
+                if r.decoders.active == "ais":
+                    r.stop_ais()
+                if getattr(r.rx3, "mode", None) == "ais":
+                    await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(job="back"))
             elif cmd == "zombie_status":
                 r.zombies.refresh_tles(bool(m.get("force")))
                 self._reply(c, "zombie", r.zombies.status())
             elif cmd == "zombie_listen":
-                ok, text = await asyncio.get_running_loop().run_in_executor(None, lambda: r.zombies.listen(str(m.get("id", "")), m.get("i", 0)))
+                zrx = "dongle" if m.get("rx") == "dongle" else "rsp2"
+                r.s["zombie_rx"] = zrx
+                r.s.save()
+                ok, text = await asyncio.get_running_loop().run_in_executor(None, lambda: r.zombies.listen(str(m.get("id", "")), m.get("i", 0), zrx))
                 self._reply(c, "event", {"level": "info" if ok else "warn", "text": text})
                 self._reply(c, "zombie", r.zombies.status())
             elif cmd == "zombie_stop":
@@ -1654,6 +1675,15 @@ class Server:
 
 
 # ------------------------------------------------------------------- WebSocket framing
+def _ais_src(r):
+    """Where AIS is running now: "rsp2", "dongle" (the discone's own dongle) or None."""
+    if getattr(r.decoders, "active", None) == "ais":
+        return "rsp2"
+    if getattr(getattr(r, "rx3", None), "mode", None) == "ais":
+        return "dongle"
+    return None
+
+
 def _ws_frame(payload, opcode):
     n = len(payload)
     if n < 126:

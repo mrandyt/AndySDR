@@ -89,16 +89,16 @@ def test_no_position():
     z, rx, em = make(obs=False)
     st = z.status()
     assert st["observer"] is None
-    ok, text = z.listen("ao7")
+    ok, text = z.listen("ao7", 0, "dongle")
     assert not ok and "position" in text
 
 
 def test_listen_follow_and_detect():
     z, rx, em = make()
-    ok, text = z.listen("ao7", 0)
+    ok, text = z.listen("ao7", 0, "dongle")
     assert ok, text
-    assert rx.manual and rx.mode == "CW" and rx.audio is True and rx.freqs
-    f0 = rx.freqs[-1]
+    assert rx.manual and rx.mode == "USB" and rx.audio is True and rx.freqs
+    f0 = rx.freqs[-1] + 1000                              # a bare carrier is tuned 1 kHz low
     assert abs(f0 - 145972000) < 4500
     # synthetic spectrum: 960 kHz span, centre 250 kHz above the channel, noise + a carrier 300 Hz off the predicted Doppler
     n, fs = 2048, 960000.0
@@ -122,7 +122,7 @@ def test_listen_follow_and_detect():
     assert z.heard["ao7"]["n"] == 1
     # a carrier far from where the orbit says (5 kHz off) is not accepted
     z2, rx2, em2 = make()
-    z2.listen("ao7", 0)
+    z2.listen("ao7", 0, "dongle")
     c2 = base.copy()
     c2[int(round((f0 + 5500 - centre) / (fs / n))) + n // 2] += 14
     for _ in range(6):
@@ -184,10 +184,65 @@ def test_orbit_download_throttle_and_errors():
     assert not ok and "No GP data found" in why
 
 
+class FakeDecoders:
+    active = None
+
+
+class FakeRadio:
+    def __init__(self):
+        self.dev = object()
+        self.decoders = FakeDecoders()
+        self.freq = 0
+        self.mode = None
+        self.calls = []
+
+    def set_frequency(self, f, mode=None):
+        self.freq = f
+        self.calls.append(("tune", f, mode))
+        if mode:
+            self.mode = mode
+
+    def set_decoder(self, dec, sub="auto"):
+        self.calls.append(("decoder", dec))
+        self.decoders.active = dec
+
+
+def test_rsp2_path():
+    z, rx, em = make()
+    radio = FakeRadio()
+    radio.decoders.active = "ais"
+    z.radio_fn = lambda: radio
+    ok, text = z.listen("ao7", 0, "rsp2")
+    assert ok, text
+    assert ("decoder", None) in radio.calls and radio.decoders.active is None, radio.calls      # AIS had to step aside
+    tune = [c for c in radio.calls if c[0] == "tune"][0]
+    assert tune[2] == "USB" and abs(tune[1] + 1000 - 145972000) < 4500, tune
+    assert z.session["via"] == "rsp2" and not rx.manual, "the dongle must be left alone"
+    assert z.status()["session"]["via"] == "rsp2"
+    # the detector works on the RSP2's own spectrum (4096 bins over 2.4 MHz)
+    n, fs = 4096, 2400000.0
+    f = z.session["freq"]
+    centre = f + 600000
+    rng = np.random.default_rng(2)
+    base = -75 + rng.normal(0, 1.0, n)
+    car = base.copy()
+    car[int(round((f - 200 - centre) / (fs / n))) + n // 2] += 15
+    for _ in range(6):
+        z._probe_t = 0.0
+        z.probe(car + rng.normal(0, 0.4, n), centre, fs, f)
+    assert z.recent and z.recent[0]["id"] == "ao7", (z.recent, z.live)
+    z.stop()
+    assert z.session is None and not rx.manual
+    # no RSP2 -> a plain message
+    z.radio_fn = lambda: None
+    ok, text = z.listen("ao7", 0, "rsp2")
+    assert not ok and "RSP2" in text
+
+
 def test_dongle_off():
     z, rx, em = make()
     rx._cfg["enabled"] = False
-    ok, text = z.listen("ao7")
+    ok, text = z.listen("ao7", 0, "dongle")
     assert not ok and "switched off" in text
 
 
