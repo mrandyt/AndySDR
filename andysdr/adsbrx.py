@@ -16,6 +16,7 @@ import time
 import numpy as np
 
 from . import devices
+from .dsp import Spectrum
 
 log = logging.getLogger("andysdr.adsbrx")
 
@@ -24,6 +25,8 @@ ADSB_FREQ = 1090000000               # centred on 1090 MHz direct, the demodulat
 BLOCK = FS // 10
 STALL_SECS = 4.0
 DEFAULT_GAIN = 44.0
+SPEC_EVERY = 0.25                    # s between spectrum frames for the screen (4 waterfall rows a second is plenty here)
+SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale), as Receivers 3 and 4
 DISCARD_BLOCKS = 4                   # after (re)opening: let the tuner settle before the decoder sees samples
 
 
@@ -46,6 +49,9 @@ class AdsbRx:
         self.reopens = 0
         self.started = False             # True while this receiver is the one feeding the shared ADS-B decoder
         self._found = ([], 0.0)
+        self.spec = Spectrum(2048)
+        self._spec_t = 0.0
+        self._wlo = None
 
     # ---------------------------------------------------------------- settings
     def cfg(self):
@@ -235,9 +241,34 @@ class AdsbRx:
                 self.radio.adsb.feed(iq, FS)
             except Exception:                            # noqa: BLE001
                 log.exception("rx5 adsb feed")
+            if now - self._spec_t >= SPEC_EVERY:
+                self._spec_t = now
+                self._spectrum(iq)
             if now - last_push > 2.0:
                 last_push = now
                 self._push()
+
+    def _spectrum(self, iq):
+        """The ADS-B dongle's own spectrum and waterfall for the screen (RX drop-down > ADS-B)."""
+        try:
+            db = self.spec.process(iq, alpha=0.5)
+        except Exception:                                # noqa: BLE001
+            return
+        if db is None:
+            return
+        try:
+            self.radio._emit("spectrum5", {"center": ADSB_FREQ, "fs": FS, "freq": ADSB_FREQ,
+                                           "data": self._wf_bytes(db).tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+        except Exception:                                # noqa: BLE001
+            log.exception("rx5 spectrum")
+
+    def _wf_bytes(self, db):
+        """dB -> 0..255, the colour scale following the noise floor (as Receivers 3 and 4 do)."""
+        ok = np.isfinite(db)
+        fl = float(np.percentile(db[ok], 20)) if ok.any() else SPEC_MIN_DB
+        self._wlo = fl - 6.0 if self._wlo is None else 0.9 * self._wlo + 0.1 * (fl - 6.0)
+        lo = min(self._wlo, SPEC_MIN_DB)
+        return np.clip((np.nan_to_num(db, nan=lo) - lo) / (SPEC_MAX_DB - lo) * 255, 0, 255).astype(np.uint8)
 
     def _reopen(self, dev):
         log.warning("rx5: no samples from the ADS-B dongle - reopening it")

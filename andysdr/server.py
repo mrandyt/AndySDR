@@ -365,8 +365,8 @@ class Server:
             frame = _ws_frame(hdr + payload["data"], 2)
             for c in targets:
                 c.push(frame, droppable=True)
-        elif kind == "spectrum4":
-            return                                 # Receiver 4's waterfall only goes to screens that tag streams
+        elif kind in ("spectrum4", "spectrum5"):
+            return                                 # Receivers 4 and 5: the waterfall only goes to screens that tag streams
         elif kind == "audio3":
             frame = _ws_frame(b"\x05" + payload, 2)
             for c in targets:

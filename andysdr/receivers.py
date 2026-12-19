@@ -25,8 +25,9 @@ ROLES = {
     "meteor":  {"name": "137 MHz", "antenna": "V-dipole",                    "use": "Meteor weather pictures"},
     "discone": {"name": "Discone", "antenna": "Discone (own dongle)",        "use": "ADS-B; helps the dipole with weaker Meteor passes"},
     "stdc":    {"name": "L-band",  "antenna": "L-band patch via injector",   "use": "Inmarsat STD-C ship messages"},
+    "adsb":    {"name": "ADS-B",   "antenna": "1080-1090 MHz aerial (own dongle)", "use": "Aircraft tracking (ADS-B)"},
 }
-ORDER = ("lband", "meteor", "discone", "stdc")
+ORDER = ("lband", "meteor", "discone", "stdc", "adsb")
 
 # Status keys every receiver reports, whatever it is underneath.
 KEYS = ("id", "name", "antenna", "use", "device", "running", "doing",
@@ -208,15 +209,48 @@ class StdcReceiver(Receiver):
         raise NotImplementedError("Receiver 4 only runs STD-C - switch RX to L-band or Discone for other decoders")
 
 
+class AdsbReceiver(Receiver):
+    """Receiver 5: the spare dongle on the 1080-1090 MHz aerial, running ADS-B all the time (adsbrx.AdsbRx)."""
+    can_tune = False
+
+    def _raw(self):
+        s = self.radio.rx5.status()
+        run = bool(s.get("running"))
+        n = s.get("aircraft")
+        if run:
+            doing = "ADS-B 1090 MHz"
+            if n is not None:
+                doing = "%s aircraft \u00b7 %s msg/s" % (n, s.get("rate") if s.get("rate") is not None else 0)
+                if s.get("max_range"):
+                    doing += " \u00b7 max %s NM" % s.get("max_range")
+        else:
+            doing = ""
+        return {"device": s.get("device") or "", "running": run, "doing": doing,
+                "freq": 1090000000.0, "mode": "ADSB", "gain": _num(s.get("gain")), "gain_min": 0.0,
+                "gain_max": 50.0, "level": _num(s.get("level")),
+                "locked": (True if (run and n) else None), "error": s.get("error") or "",
+                "decoder": "adsb" if run else ""}
+
+    def tune(self, freq, mode=None):
+        raise NotImplementedError("The ADS-B dongle is fixed on 1090 MHz")
+
+    def set_gain(self, g):
+        self.radio.rx5.configure(gain=float(g))
+
+    def set_decoder(self, dec_id, sub="auto"):
+        raise NotImplementedError("Receiver 5 only runs ADS-B")
+
+
 class ReceiverHub:
-    """Holds the three receivers in a fixed order and answers for all of them."""
+    """Holds the receivers in a fixed order and answers for all of them."""
 
     def __init__(self, radio):
         self.radio = radio
         self._rx = {"lband": MainReceiver(radio, "lband"),
                     "meteor": SatReceiver(radio, "meteor"),
                     "discone": DisconeReceiver(radio, "discone"),
-                    "stdc": StdcReceiver(radio, "stdc")}
+                    "stdc": StdcReceiver(radio, "stdc"),
+                    "adsb": AdsbReceiver(radio, "adsb")}
 
     def ids(self):
         return list(ORDER)
@@ -227,9 +261,14 @@ class ReceiverHub:
         return self._rx[rid]
 
     def list(self):
-        # Receiver 4 only appears once it is switched on in Settings (most setups have three receivers)
-        return [self._rx[i].status() for i in ORDER
-                if i != "stdc" or (getattr(self.radio, "rx4", None) is not None and self.radio.rx4.cfg()["enabled"])]
+        # Receivers 4 and 5 only appear once they are switched on in Settings (most setups have three receivers)
+        def shown(i):
+            if i == "stdc":
+                return getattr(self.radio, "rx4", None) is not None and self.radio.rx4.cfg()["enabled"]
+            if i == "adsb":
+                return getattr(self.radio, "rx5", None) is not None and self.radio.rx5.cfg()["enabled"]
+            return True
+        return [self._rx[i].status() for i in ORDER if shown(i)]
 
     def command(self, rid, action, **kw):
         """Run one action on one receiver; returns (ok, message)."""
@@ -268,7 +307,7 @@ class ReceiverHub:
 #   type 6  spectrum:  <B B d d d> (6, receiver index, centre Hz, sample rate, tuned Hz) + data
 #   type 7  audio:     <B B>       (7, receiver index) + 16-bit PCM
 STREAMS = {"spectrum": ("lband", "spec"), "satspec": ("meteor", "spec"), "spectrum3": ("discone", "spec"),
-           "spectrum4": ("stdc", "spec"),
+           "spectrum4": ("stdc", "spec"), "spectrum5": ("adsb", "spec"),
            "audio": ("lband", "audio"), "audio3": ("discone", "audio")}
 
 

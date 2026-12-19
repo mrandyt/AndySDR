@@ -71,6 +71,15 @@ function rx4Chip() {
   return `<div class="rxs-chip ${on ? "on" : "off"}" title="Fourth receiver: STD-C on its own dongle (${esc(d.device || "")})"><i class="rxs-dot ${lk ? "ok" : ""}"></i><div><small>RECEIVER 4</small><b>STD-C dongle</b><span>${esc(line)}</span></div></div>`;
 }
 
+function rx5Chip() {
+  // Receiver 5: ADS-B on its own dongle (Settings > Receivers > Fifth receiver). Click it to open the ADS-B tab.
+  const d = window.RX5S;
+  if (!d || !d.enabled) return `<div class="rxs-chip off" title="A spare RTL-SDR on a 1080-1090 MHz aerial can run ADS-B all the time (Settings > Receivers > Fifth receiver)"><i class="rxs-dot"></i><div><small>RECEIVER 5</small><b>spare</b><span>not in use</span></div></div>`;
+  const on = !!d.running, n = d.aircraft;
+  const line = on ? (n != null ? `${n} aircraft \u00b7 ${d.rate != null ? d.rate : 0} msg/s${d.max_range ? " \u00b7 " + d.max_range + " NM" : ""}` : "starting") : (d.error || "off");
+  return `<div class="rxs-chip ${on ? "on" : "off"}" role="button" tabindex="0" data-go5 title="Fifth receiver: ADS-B on its own dongle (${esc(d.device || "")}). Click to open the ADS-B tab."><i class="rxs-dot ${on && n ? "ok" : ""}"></i><div><small>RECEIVER 5</small><b>ADS-B dongle</b><span>${esc(line)}</span></div></div>`;
+}
+
 function rxStripRender() {
   const el = rx2$("rxStrip"); if (!el || !S) return;
   if (document.activeElement && document.activeElement.id === "rxsAnt") return;   // don't close the antenna list while it is open
@@ -86,11 +95,14 @@ function rxStripRender() {
     <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (HF loop), B (discone - keep bias-T off), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
     <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>
     ${rx3Chip()}
-    ${rx4Chip()}`;
+    ${rx4Chip()}
+    ${rx5Chip()}`;
   const ant = rx2$("rxsAnt");
   if (ant) { ant.onclick = (e) => e.stopPropagation(); ant.onchange = () => send({ cmd: "device_setting", key: "antenna", value: ant.value }); }
   const g3 = el.querySelector("[data-go3]");
   if (g3) g3.onclick = () => { const c = document.getElementById("rx3Card"); if (c) c.open = true; window.showSettings("receivers", "rx3Card"); };
+  const g5 = el.querySelector("[data-go5]");
+  if (g5) g5.onclick = () => showTab("adsb");
   const go = el.querySelector("[data-go]");
   go.onclick = () => showTab("rx2");
   const b = rx2$("rx2Badge"); if (b) b.hidden = st.k !== "rec" && st.k !== "view";

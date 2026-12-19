@@ -104,7 +104,7 @@ function connect() {
     else if (t === 5 && window.rx3Audio) rx3Audio(ev.data.slice(1));
     else if (t === 6) {                             // remaster: the receiver this screen is viewing, one format
       const i = dv.getUint8(1), a = [dv.getFloat64(2, true), dv.getFloat64(10, true), dv.getFloat64(18, true)];
-      if (!lbv && i === ({ meteor: 1, discone: 2, stdc: 3 })[window.RXID]) onSpectrum(...a, new Uint8Array(ev.data, 26));
+      if (!lbv && i === ({ meteor: 1, discone: 2, stdc: 3, adsb: 4 })[window.RXID]) onSpectrum(...a, new Uint8Array(ev.data, 26));
       if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, new Uint8Array(ev.data, 26));
       else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, new Uint8Array(ev.data, 26));
     } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
@@ -240,7 +240,7 @@ function viewDecoder(id) {                            // the decoder running on 
   const r = (window.RXS || []).find((x) => x.id === id);
   return r ? (r.decoder || "") : "";
 }
-const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 ADS-B", stdc: "L-band \u00b7 STD-C" };
+const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 ADS-B", stdc: "L-band \u00b7 STD-C", adsb: "ADS-B \u00b7 1090 MHz" };
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
 function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
@@ -272,6 +272,7 @@ function wheelTune(dir) {                             // scroll tunes the receiv
   if (freqLocked) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
   const id = window.RXID || "lband";
   if (id === "lband") { send({ cmd: "step", dir }); return; }
+  if (id === "adsb") { toast("The ADS-B dongle is fixed on 1090 MHz", "info"); return; }
   const f0 = vfoFreq(); if (!(f0 > 0)) return;
   const step = exactStep(viewStep());
   send({ cmd: "tune", freq: Math.round(Math.round((f0 + dir * step) / step) * step) });   // on the channel grid; routed to the viewed receiver
@@ -355,7 +356,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "receivers": if (Array.isArray(d)) { window.RXS = d; renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; { const sel = $("tRxSel"), h5 = d.some((r) => r.id === "adsb") || window.RXID === "adsb"; if (sel && h5 !== !!sel.querySelector('option[value="adsb"]')) renderTopRx(); } renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); hfdlRender(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -416,7 +417,7 @@ function onJSON(m) {
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
-    case "rx5": window.RX5S = d; renderRx5(d); break;
+    case "rx5": window.RX5S = d; renderRx5(d); if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": if (d.tag === "navtex") nvxRows(d); else renderHist(d); break;
@@ -3972,7 +3973,8 @@ function topRxName(d) {
 }
 function renderTopRx() {
   const sel = $("tRxSel"); if (!sel) return;
-  sel.innerHTML = Object.entries(RX_NAMES).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+  const have5 = (window.RXS || []).some((r) => r.id === "adsb") || window.RXID === "adsb";   // Receiver 5 is listed once it is switched on
+  sel.innerHTML = Object.entries(RX_NAMES).filter(([v]) => v !== "adsb" || have5).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
   sel.value = window.RXID || "lband";
   renderRxLights();
 }

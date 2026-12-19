@@ -162,5 +162,30 @@ me = types.SimpleNamespace(s=D, rx5=types.SimpleNamespace(run=True), _emit=lambd
 Engine._begin_adsb(me)
 check("RSP2 leaves ADS-B alone while the dongle runs it", emitted and "own dongle" in emitted[0][1]["text"])
 
+# the receiver list on the screen: Receiver 5 is listed only once switched on, has its own spectrum stream and gain control
+radio.rx5 = rx
+radio.s["rx5_enabled"] = False
+hub = R.ReceiverHub(radio)
+check("Receiver 5 hidden while off", "adsb" not in [x["id"] for x in hub.list()])
+radio.s["rx5_enabled"] = True
+radio.s["rx5_device"] = "rtlsdr:SPARE"
+shown = [x for x in hub.list() if x["id"] == "adsb"]
+check("Receiver 5 listed once on", len(shown) == 1 and shown[0]["mode"] == "ADSB" and shown[0]["freq"] == 1090000000.0)
+check("its spectrum is stream index 4", R.tagged("spectrum5", {"center": 1.0, "fs": 2.0, "freq": 3.0, "data": b"x"})[2][1] == 4
+      and R.tagged("spectrum5", {"center": 1.0, "fs": 2.0, "freq": 3.0, "data": b"x"})[0] == "adsb")
+ok, msg = hub.command("adsb", "tune", freq=1090000000)
+check("cannot be tuned by hand", not ok and "1090" in msg)
+ok, msg = hub.command("adsb", "decoder", value="dmr")
+check("only runs ADS-B", not ok)
+ok, msg = hub.command("adsb", "gain", value=40)
+check("gain knob works", ok and radio.s["rx5_gain"] == 40.0)
+ev = []
+radio._emit = lambda k, d: ev.append((k, d))
+rx._spectrum((0.05 * (np.random.randn(2400000 // 10) + 1j * np.random.randn(2400000 // 10))).astype(np.complex64))
+sp = [d for k, d in ev if k == "spectrum5"]
+check("its own spectrum goes to the screen", len(sp) == 1 and len(sp[0]["data"]) == 2048 and sp[0]["center"] == 1090000000
+      and sp[0]["fs"] == 2400000)
+check("order has five receivers", R.ORDER == ("lband", "meteor", "discone", "stdc", "adsb") and R.rx_index("adsb") == 4)
+
 print("FAILED: %s" % fails if fails else "adsbrx OK")
 sys.exit(1 if fails else 0)
