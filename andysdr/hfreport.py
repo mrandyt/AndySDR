@@ -218,7 +218,8 @@ def hours_covered(t0, t1):
     while t < t1:
         hrs.add(time.localtime(t).tm_hour)
         t += 900
-    hrs.add(time.localtime(t1).tm_hour)
+    # the last second the survey ran: a report made at exactly 08:00 did not cover any of hour 08
+    hrs.add(time.localtime(max(t0, t1 - 1)).tm_hour)
     return max(1, len(hrs))
 
 

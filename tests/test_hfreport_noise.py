@@ -38,7 +38,13 @@ ALL = range(24)
 
 # ---- hours_covered ------------------------------------------------------------------------------------------------
 check("a whole day covers 24 hours", hfreport.hours_covered(T0, T1) == 24)
-check("a two-hour run covers 2 or 3 clock hours", 2 <= hfreport.hours_covered(T0, T0 + 7200) <= 3)
+check("a two-hour run covers 2 clock hours", hfreport.hours_covered(T0, T0 + 7200) == 2)
+_a = time.mktime((2026, 12, 19, 6, 25, 0, 0, 0, -1))
+_b = time.mktime((2026, 12, 19, 8, 0, 0, 0, 0, -1))
+check("a run 06:25-08:00 (report made on the hour) covers hours 6 and 7 only", hfreport.hours_covered(_a, _b) == 2)
+_rep = hfreport.build([row(23_400_000, 1515, -45.0, [6, 7], _a, _b)], 1515, 5000, _a, _b, 150_000, 28_000_000)
+check("a steady line heard in both hours of a 06:25-08:00 run is marked noise (real 08:00 report)",
+      _rep["stations"][0]["noise"] is True)
 check("never less than 1", hfreport.hours_covered(T0, T0) == 1)
 
 # ---- classify: the steady-line rule -------------------------------------------------------------------------------
