@@ -215,6 +215,7 @@
     <span class="grow"></span>
     <span class="zoombar" data-help="zoom"><button class="btn mini" id="zoomOut" title="Zoom out">−</button><span id="zoomTxt" class="zoomtxt">Full</span><button class="btn mini" id="zoomIn" title="Zoom in">+</button><button class="btn mini" id="zoomFit" title="Show the whole span">Fit</button><label class="mini"><input type="checkbox" id="zoomFollow" checked> Follow</label></span>
     <label class="mini"><input type="checkbox" id="scopeAuto" checked> Auto</label>
+    <label class="mini" id="rx4HoldLbl" hidden title="While STD-C is locked, clicks and scrolls on the spectrum cannot move the tuning. If the lock is lost away from the STD-C channel for 3 minutes, it goes back to it. Untick to move the tuning by hand."><input type="checkbox" id="rx4Hold" checked> 🔒 Hold</label>
     <button class="btn mini" id="rx4CentreBtn" hidden title="Moves the tuning onto the carrier AndySDR measured on this receiver, to within a few Hz. Grey until a carrier has been found. The STD-C lock carries on.">⌖ Centre</button>
     <label class="mini">Range <input type="range" id="scopeLo" min="-140" max="-40" value="-115"></label>
     <label class="mini">Top <input type="range" id="scopeHi" min="-80" max="0" value="-25"></label>

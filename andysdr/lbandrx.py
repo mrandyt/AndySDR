@@ -11,7 +11,7 @@ L-band list every screen shows.  It looks after itself the way the main receiver
   * lock keeper: unlocked for LOCK_KEEP_RESTART_S with a carrier clearly there -> restart the decoder once
   * stall watchdog: no samples for STALL_SECS -> close and reopen the dongle
 
-Settings: rx4_enabled, rx4_device, rx4_gain (dB), rx4_freq (Hz), rx4_bias (bias-T on/off), rx4_ppm, rx4_bw (extra channel filter, Hz, 0 = none).
+Settings: rx4_hold (keep a locked STD-C tuning), rx4_home (the STD-C channel), rx4_enabled, rx4_device, rx4_gain (dB), rx4_freq (Hz), rx4_bias (bias-T on/off), rx4_ppm, rx4_bw (extra channel filter, Hz, 0 = none).
 """
 import logging
 import os
@@ -43,6 +43,11 @@ AUTO_CENTRE_FAR_AGREE = 400.0        # Hz: "the same reading" for the far case
 AUTO_CENTRE_FAR_WITHIN_S = 120.0     # ... seen again within this long
 AUTO_CENTRE_FAR_SNR = 8.0            # dB: and the carrier must be clearly there
 AUTO_CENTRE_EVERY = 18.0
+HOLD_TOL_HZ = 100.0                  # Hold: a screen tune this close to the current frequency is a fine nudge, not a move
+HOLD_LEARN_S = 60.0                  # locked this long -> this frequency is the "home" STD-C channel
+HOLD_RETURN_S = 180.0                # unlocked this long and away from home -> go back to it
+HOLD_OFF_HZ = 500.0                  # "away from home" means further than this
+HOLD_PAUSE_S = 600.0                 # a deliberate screen tune pauses the automatic return for this long
 LOCK_KEEP_RESTART_S = 150.0          # unlocked this long with a carrier there -> restart the decoder
 LOCK_KEEP_GAP_S = 600.0              # ... but not more often than this
 SPEC_EVERY = 0.05                    # s between spectrum frames for the screen (~20 waterfall rows a second)
@@ -75,6 +80,9 @@ class LbandRx:
         self._unlocked_since = None
         self._restarted_t = 0.0
         self._centre_t = 0.0
+        self._locked_since = None
+        self._manual_t = 0.0
+        self._home_t = 0.0
         self._spec_t = 0.0
         self.spec = Spectrum(2048)
 
@@ -85,17 +93,29 @@ class LbandRx:
                 "gain": _f(s.get("rx4_gain"), DEFAULT_GAIN), "freq": int(_f(s.get("rx4_freq"), DEFAULT_FREQ)),
                 "bias": bool(s.get("rx4_bias", False)), "ppm": _f(s.get("rx4_ppm"), 0.0),
                 "bw": BW_MIN <= _f(s.get("rx4_bw"), 0) <= BW_MAX and int(_f(s.get("rx4_bw"), 0)) or 0,
-                "mode": s.get("rx4_mode") if s.get("rx4_mode") in RX4_MODES else "stdc"}
+                "mode": s.get("rx4_mode") if s.get("rx4_mode") in RX4_MODES else "stdc",
+                "hold": bool(s.get("rx4_hold", True)),           # keep a locked STD-C signal locked (19 Dec)
+                "home": int(_f(s.get("rx4_home"), 0))}           # the STD-C frequency that was locked last (0 = not learned yet)
 
     def configure(self, **kw):
         """Change any of enabled / device / gain / freq / bias / ppm.  Device, bias and enable restart the receiver;
         gain and frequency are changed live."""
         c = self.cfg()
+        screen = bool(kw.pop("_screen", False))          # a click / scroll / VFO entry on the spectrum, as against Settings
+        mode_after = str(kw["mode"]) if kw.get("mode") in RX4_MODES else c["mode"]
         if "freq" in kw:
             f = int(_f(kw["freq"], c["freq"]))
             if not RTL_MIN_HZ <= f <= RTL_MAX_HZ:
                 raise ValueError(f"{f / 1e6:.4f} MHz is outside what the dongle can tune (24-1766 MHz)")
             self.s["rx4_freq"] = f
+            if not screen and mode_after == "stdc":      # typed in Settings for STD-C: that is the channel to hold
+                self.s["rx4_home"] = f
+        elif "mode" in kw and mode_after == "stdc" and c["mode"] != "stdc" and c["hold"] and c["home"]:
+            self.s["rx4_freq"] = c["home"]               # back from AERO: the STD-C channel, not the AERO one
+        if "hold" in kw:
+            self.s["rx4_hold"] = bool(kw["hold"])
+            if self.s["rx4_hold"] and not self.cfg()["home"] and mode_after == "stdc":
+                self.s["rx4_home"] = self.cfg()["freq"]
         if "gain" in kw:
             self.s["rx4_gain"] = max(0.0, min(50.0, _f(kw["gain"], c["gain"])))
         if "ppm" in kw:
@@ -138,6 +158,18 @@ class LbandRx:
             if "ppm" in kw:
                 self.dev.set_ppm(self.cfg()["ppm"])
         self._push()
+
+    def screen_tune(self, freq):
+        """A tune from the spectrum or VFO.  While STD-C is locked and Hold is on, a move of more than a nudge is refused:
+        a stray scroll or click took the lock away for 3 h on 19 Dec."""
+        c = self.cfg()
+        f = int(freq)
+        locked = bool((getattr(self.runner, "stats", None) or {}).get("lock")) if (self.run and self.runner is not None) else False
+        if c["hold"] and c["mode"] == "stdc" and locked and abs(f - c["freq"]) > HOLD_TOL_HZ:
+            self._push()                                 # put the cursor back where it is
+            raise ValueError("STD-C is locked, so the tuning is held. Untick Hold in the spectrum toolbar to move it.")
+        self._manual_t = time.time()
+        self.configure(freq=f, _screen=True)
 
     def _apply_bw(self):
         """Give the running decoder's IQ feed the chosen channel width (no restart, no gap in the samples)."""
@@ -382,9 +414,35 @@ class LbandRx:
         if locked:
             self.last_lock = now
             self._unlocked_since = None
+            if self._locked_since is None:
+                self._locked_since = now
+            c = self.cfg()
+            if c["mode"] == "stdc" and now - self._locked_since >= HOLD_LEARN_S and c["home"] != c["freq"]:
+                self.s["rx4_home"] = c["freq"]           # a channel that stays locked is the one to come back to
+                self._save()
             return
+        self._locked_since = None
         if self._unlocked_since is None:
             self._unlocked_since = now
+        c = self.cfg()
+        if (c["hold"] and c["mode"] == "stdc" and c["home"] and now - self._unlocked_since > HOLD_RETURN_S
+                and abs(c["freq"] - c["home"]) > HOLD_OFF_HZ and now - self._manual_t > HOLD_PAUSE_S
+                and now - self._home_t > HOLD_RETURN_S):
+            self._home_t = now
+            log.info("rx4: unlocked %.0f s away from the STD-C channel - back to %.6f MHz", now - self._unlocked_since, c["home"] / 1e6)
+            self._log("unlocked and away from the STD-C channel - back to %.4f MHz" % (c["home"] / 1e6))
+            self.s["rx4_freq"] = c["home"]
+            self.trim = 0.0
+            self._save()
+            try:
+                self._retune()
+                self._stop_decoder()
+                self._start_decoder()
+            except Exception:                            # noqa: BLE001
+                log.exception("rx4: going back to the STD-C channel")
+            self._unlocked_since = now
+            self._push()
+            return
         # warm-up auto-centre: follow a small drift in software
         # STD-C only: it is one lone carrier.  An AERO channel has neighbours a few kHz either side, so the reading hops between
         # them (19 Dec: +413, -2030, +306, -171 Hz every 18 s) and drags the tuning off - there use the Centre on carrier button.

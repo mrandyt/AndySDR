@@ -200,7 +200,7 @@ class StdcReceiver(Receiver):
                 "locked": s.get("locked"), "error": s.get("error") or "", "decoder": "aero" if s.get("running") else ""}
 
     def tune(self, freq, mode=None):
-        self.radio.rx4.configure(freq=int(freq))
+        self.radio.rx4.screen_tune(int(freq))
 
     def set_gain(self, g):
         self.radio.rx4.configure(gain=float(g))

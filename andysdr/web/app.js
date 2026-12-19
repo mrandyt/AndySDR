@@ -2946,6 +2946,7 @@ $("aeroMode").onchange = () => {
   if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value });
 };
 $("rx4CentreBtn").onclick = () => send({ cmd: "rx4_centre" });
+$("rx4Hold").onchange = () => { send({ cmd: "rx4_cfg", hold: $("rx4Hold").checked }); toast($("rx4Hold").checked ? "Hold on – a locked STD-C signal can no longer be moved by the spectrum" : "Hold off – you can move the STD-C tuning by hand", "info"); };
 $("aeroCentre").onclick = () => send({ cmd: lbRx4() && (S.hf_only || S.decoder !== "aero") ? "rx4_centre" : "aero_centre" });   // the L-band receiver (Receiver 4) has its own
 
 // ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
@@ -6636,6 +6637,7 @@ function renderRx4Centre() {                         // the ⌖ button beside th
   const b = $("rx4CentreBtn"); if (!b) return;
   const r4 = window.RX4S || {}, show = (window.RXID || "lband") === "stdc" && !!r4.enabled;
   b.hidden = !show;
+  const hl = $("rx4HoldLbl"); if (hl) { hl.hidden = !show; if (document.activeElement !== $("rx4Hold")) $("rx4Hold").checked = r4.hold !== false; }
   b.disabled = !(r4.running && r4.off_hz != null);
   b.title = b.disabled ? "Grey until a carrier has been found - wait for the SNR to show." : (r4.off_hz != null ? `The carrier is ${r4.off_hz > 0 ? "+" : ""}${r4.off_hz} Hz from the cursor. Press to move the tuning onto it (the lock carries on).` : "");
 }

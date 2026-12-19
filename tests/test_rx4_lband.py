@@ -264,5 +264,66 @@ ok, err = hub2.command("meteor", "bandwidth", value=25000)
 check("width: other receivers still refuse it", not ok)
 rx.configure(bw=0)
 
+# 13. Hold: keep a locked STD-C signal locked (19 Dec: a stray scroll cost 3 h)
+rx.configure(mode="stdc", freq=1537096100)
+r3 = FakeRunner.made[-1]
+check("hold: on by default", rx.cfg()["hold"] is True)
+check("hold: a frequency typed in Settings for STD-C becomes the home channel", rx.cfg()["home"] == 1537096100)
+r3.stats = {"lock": True}
+try:
+    rx.screen_tune(1537645800)
+    check("hold: a spectrum tune while locked is refused", False)
+except ValueError as e:
+    check("hold: a spectrum tune while locked is refused", "held" in str(e) and rx.cfg()["freq"] == 1537096100)
+rx.screen_tune(1537096150)
+check("hold: a nudge under 100 Hz is allowed", rx.cfg()["freq"] == 1537096150)
+rx.configure(freq=1537096100)
+rx.runner.stats = {"lock": True}                          # a retune starts a new decoder: lock it again
+ok, err = R.ReceiverHub(radio).command("stdc", "tune", freq=1537645800)
+check("hold: the receiver list tune command reports the refusal", not ok and "Hold" in err)
+rx.configure(hold=False)
+rx.screen_tune(1537645800)
+check("hold: with Hold off the spectrum tunes freely", rx.cfg()["freq"] == 1537645800)
+rx.configure(hold=True, freq=1537096100)
+rx.runner.stats = {"lock": True}
+# locked long enough -> the channel is learned
+rx._locked_since = None
+t = 5000.0
+rx._keep(t)
+rx.s["rx4_home"] = 0
+rx._keep(t + 61)
+check("hold: a channel locked for a minute is learned as home", rx.cfg()["home"] == 1537096100)
+# lost the lock off the channel: back after 3 minutes
+rx.runner.stats = {"lock": False}
+rx.runner.meas = None
+rx.s["rx4_freq"] = 1537645800
+rx._manual_t = 0.0
+n = len(FakeRunner.made)
+rx._unlocked_since = None
+rx._keep(t + 100)
+check("hold: not yet - unlocked for no time", rx.cfg()["freq"] == 1537645800)
+rx._keep(t + 100 + 181)
+check("hold: unlocked 3 min away from home -> back to the STD-C channel", rx.cfg()["freq"] == 1537096100)
+check("hold: the decoder was restarted on the right channel", len(FakeRunner.made) == n + 1)
+# a deliberate tune while unlocked pauses the return
+rx.runner.stats = {"lock": False}
+rx._unlocked_since = None; rx._home_t = 0.0
+rx.screen_tune(1537645800)
+rx._manual_t = time.time()
+rx._keep(time.time())
+rx._keep(time.time() + 400)
+check("hold: a deliberate tune pauses the automatic return", rx.cfg()["freq"] == 1537645800)
+# AERO -> STD-C goes back to the home channel
+rx.configure(hold=True)
+rx.s["rx4_home"] = 1537096100
+rx.configure(mode="auto", freq=1545820000)
+check("hold: AERO frequency in Settings does not replace the STD-C home", rx.cfg()["home"] == 1537096100 and rx.cfg()["freq"] == 1545820000)
+rx.configure(mode="stdc")
+check("hold: back to STD-C from AERO returns to the home channel", rx.cfg()["freq"] == 1537096100)
+rx.configure(mode="auto", freq=1545820000)
+rx._keep(time.time() + 1000); rx._keep(time.time() + 1500)
+check("hold: nothing is forced in AERO mode", rx.cfg()["freq"] == 1545820000)
+rx.configure(mode="stdc")
+
 print("ALL OK" if not fails else "FAILED")
 sys.exit(1 if fails else 0)
