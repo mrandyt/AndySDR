@@ -13,7 +13,7 @@ import numpy as np
 
 from . import aero, capturemeta, devices, ft8, satmerge
 from .adsb import ADSB_FREQ, Adsb
-from .rx3 import adsb_on_rsp2_only
+from .rx3 import adsb_on_dongle, adsb_on_rsp2_only, discone_skips_adsb
 from .meshsdr import MeshSdr
 from .ism import IsmSensors
 from .datalink import DatalinkStore
@@ -329,10 +329,13 @@ class Radio:
         self.passrx3 = PassRx3(self)         # the discone dongle helping the dipole with weaker Meteor passes
         from .lbandrx import LbandRx
         self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF
+        from .adsbrx import AdsbRx
+        self.rx5 = AdsbRx(self)              # an optional fifth dongle on a 1090 MHz aerial: ADS-B all the time, RSP2 free for HF
         from .receivers import ReceiverHub
         self.receivers = ReceiverHub(self)    # one common face over all three receivers (remaster stage 1)
         threading.Timer(8.0, lambda: self.rx3.restart()).start()
         threading.Timer(12.0, lambda: self.rx4.restart()).start()
+        threading.Timer(14.0, lambda: self.rx5.restart()).start()
         threading.Timer(20.0, lambda: self.resume_run()).start()
         self.biasmon = BiasMonitor()
         self._bias_emit = 0.0
@@ -416,6 +419,10 @@ class Radio:
         except Exception:
             swallowed(log, "engine:rx4")
         try:
+            self.rx5.shutdown()
+        except Exception:
+            swallowed(log, "engine:rx5")
+        try:
             self.mesh.stop()
         except Exception:
             swallowed(log, "engine:238")
@@ -457,7 +464,7 @@ class Radio:
         if dev is None:
             # saved receiver not found.  Never take a dongle the 2nd / 3rd receiver is set to use; an SDRplay that has
             # gone (another program holds it, its service hung) is waited for on the simulator, not swapped for a dongle
-            spare = {self.s.get("satrx_device"), self.s.get("rx3_device"), self.s.get("rx4_device")}
+            spare = {self.s.get("satrx_device"), self.s.get("rx3_device"), self.s.get("rx4_device"), self.s.get("rx5_device")}
             real = [d for d in self.dev_list if d.kind != "sim" and d.key not in spare]
             if str(key).startswith("sdrplay") or not real or key == "sim":
                 dev = self.dev_list[-1]
@@ -631,6 +638,13 @@ class Radio:
             if r4.error and now - getattr(self, "_rx4_alert", 0) > 3600:
                 self._rx4_alert = now
                 self._health_alert("Receiver 4 (L-band dongle) not running", r4.error + " – AndySDR tries again every minute.")
+        r5 = getattr(self, "rx5", None)
+        if r5 is not None and r5.cfg()["enabled"] and not r5.run and now - getattr(self, "_rx5_t", now - 50) > 60:
+            self._rx5_t = now                             # Receiver 5 stopped or its dongle went: try again each minute
+            threading.Thread(target=r5.restart, name="rx5-retry", daemon=True).start()
+            if r5.error and now - getattr(self, "_rx5_alert", 0) > 3600:
+                self._rx5_alert = now
+                self._health_alert("Receiver 5 (ADS-B dongle) not running", r5.error + " – AndySDR tries again every minute.")
         dev = self.dev
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))
@@ -2211,6 +2225,10 @@ class Radio:
     # ------------------------------------------------------------------ ADS-B
     def _begin_adsb(self):
         """Tune to 1090 MHz, centre the hardware exactly on it and start the aircraft decoder."""
+        r5 = getattr(self, "rx5", None)
+        if adsb_on_dongle(self.s) and r5 is not None and r5.run:
+            self._emit("event", {"level": "info", "text": "ADS-B runs on its own dongle (Receiver 5) - the RSP2 stays free"})
+            return
         self._stop_scan()
         self._auto_reset()
         self.channel = None
@@ -2326,7 +2344,7 @@ class Radio:
                         self.s["adsb_antenna"] = antenna
                         self.s.save()
                     self._ant_before_adsb = str(self.s.get("antenna") or "")
-                    if not adsb_on_rsp2_only(self.s):
+                    if not discone_skips_adsb(self.s):
                         self.rx3.manual_on(True)          # leaves the discone's ADS-B job and hands the decoder back
                     # (RSP2-only: the discone is not on ADS-B and keeps its own job)
                     for _ in range(30):                   # ...wait until it really has (it runs on its own thread)
@@ -2336,7 +2354,7 @@ class Radio:
                     self.start_adsb()
                 else:
                     self.stop_adsb()
-                    if not adsb_on_rsp2_only(self.s):
+                    if not discone_skips_adsb(self.s):
                         self.rx3.manual_on(False)         # the discone goes back to its ADS-B watch
                     prev = getattr(self, "_ant_before_adsb", "")
                     if prev and not self.s.get("antenna_hf"):

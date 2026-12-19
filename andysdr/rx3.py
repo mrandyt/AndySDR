@@ -63,11 +63,21 @@ def adsb_on_rsp2_only(s):
     return str(s.get("adsb_rx", "") or "") == "rsp2"
 
 
+def adsb_on_dongle(s):
+    """True when ADS-B is set to run on the dedicated ADS-B dongle (Receiver 5, 19 Dec)."""
+    return str(s.get("adsb_rx", "") or "") == "dongle"
+
+
+def discone_skips_adsb(s):
+    """The discone never takes the aircraft job when ADS-B is set to the RSP2 only or to the ADS-B dongle."""
+    return str(s.get("adsb_rx", "") or "") in ("rsp2", "dongle")
+
+
 def job_of(s):
     j = str(s.get("rx3_job", "adsb") or "adsb")
     j = OLD_JOBS.get(j, j)
     j = j if j in JOBS else "adsb"
-    return "vdl2" if j == "adsb" and adsb_on_rsp2_only(s) else j     # RSP2-only: the discone listens for VDL2 aircraft data instead
+    return "vdl2" if j == "adsb" and discone_skips_adsb(s) else j     # ADS-B on the RSP2 / its own dongle: the discone listens for VDL2 aircraft data instead
 
 
 def shower_now(now=None):
@@ -97,7 +107,7 @@ def wanted_mode(s, now=None):
         mins = t.tm_hour * 60 + t.tm_min
         if mins >= 22 * 60 + 45 or mins < 1 * 60 + 45:
             return "sonde"
-    return "vdl2" if adsb_on_rsp2_only(s) else "adsb"   # between showers and balloons: aircraft (VDL2 when ADS-B is RSP2-only)
+    return "vdl2" if discone_skips_adsb(s) else "adsb"   # between showers and balloons: aircraft (VDL2 when ADS-B is on the RSP2 / its own dongle)
 
 
 
@@ -462,9 +472,10 @@ class Rx3:
         taken = {getattr(getattr(self.radio, "dev", None), "key", None)}
         if rx2 is not None:
             taken.add(rx2.cfg()["device"])
-        rx4 = getattr(self.radio, "rx4", None)
-        if rx4 is not None and rx4.cfg()["enabled"]:
-            taken.add(rx4.cfg()["device"])
+        for nm in ("rx4", "rx5"):
+            rxn = getattr(self.radio, nm, None)
+            if rxn is not None and rxn.cfg()["enabled"]:
+                taken.add(rxn.cfg()["device"])
         tidx = {getattr(d, "index", None) for d in found if d.key in taken} - {None}      # also hide the other twin of a dongle already in use
         return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
 

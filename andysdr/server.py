@@ -1162,7 +1162,7 @@ class Server:
                            "password": str, "mute_digital_audio": bool, "dsd_audio_via_andysdr": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool,
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool, "alert_health": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
-                           "adsb_rx": lambda v: v if v in ("rsp2", "discone") else "",
+                           "adsb_rx": lambda v: v if v in ("rsp2", "discone", "dongle") else "",
                            "after_job": lambda v: v if v in ("adsb", "park", "ft8", "previous") else "adsb", "park_freq": lambda v: int(min(2e9, max(1e5, float(v)))),
                            "stations_folder": lambda v: str(v or "").strip().strip('"')[:260],
                            "ism_pins": lambda v: {str(k)[:120]: str(n)[:30] for k, n in dict(v).items()} if isinstance(v, dict) else {},
@@ -1620,6 +1620,16 @@ class Server:
                 except ValueError as e:
                     self._reply(c, "event", {"level": "warn", "text": str(e)})
                 self._reply(c, "rx4", r.rx4.status())
+            elif cmd == "rx5_cfg":
+                kw = {k: m[k] for k in ("enabled", "device", "gain", "bias", "ppm", "keep") if k in m}
+                try:
+                    await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx5.configure(**kw))
+                except ValueError as e:
+                    self._reply(c, "event", {"level": "warn", "text": str(e)})
+                self._reply(c, "rx5", r.rx5.status())
+            elif cmd == "rx5_status":
+                await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx5.candidates(True))
+                self._reply(c, "rx5", r.rx5.status())
             elif cmd == "rx4_status":
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx4.candidates(True))
                 self._reply(c, "rx4", r.rx4.status())

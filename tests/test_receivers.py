@@ -194,7 +194,7 @@ def test_adsb_on_rsp2_only():
     r = FakeRadio()
     r.s = dict(O)
     ok, err = receivers.ReceiverHub(r).command("discone", "decoder", value="adsb")
-    assert not ok and "RSP2 only" in err, (ok, err)
+    assert not ok and "RSP2 or its own dongle" in err, (ok, err)
     # after a restart: back on the RSP2 only when nothing else runs and the main receiver is the RSP2
     def boot(s, job=None, active=None, key="sdrplay:180800E611"):
         calls = []

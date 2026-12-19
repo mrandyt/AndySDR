@@ -416,6 +416,7 @@ function onJSON(m) {
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
+    case "rx5": window.RX5S = d; renderRx5(d); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
     case "msg_results": if (d.tag === "navtex") nvxRows(d); else renderHist(d); break;
@@ -3206,7 +3207,7 @@ const adsSetLS = (k, v) => { try { localStorage.setItem("andysdr_adsb_" + k, v);
 const adsMet = () => $("adsbUnits").value === "met";
 const adsMapStyle = () => $("adsbTiles").value || "bright";
 const adsLight = () => { const m = adsMapStyle(); return m === "bright" || m === "plain"; };
-const adsRunning = () => S.decoder === "adsb" || (typeof viewDecoder === "function" && viewDecoder("discone") === "adsb");
+const adsRunning = () => S.decoder === "adsb" || (typeof viewDecoder === "function" && viewDecoder("discone") === "adsb") || !!(window.RX5S && window.RX5S.running);
 const adsTabOpen = () => $("tab-adsb").classList.contains("active");
 const adsAlt = (a) => (a == null ? null : adsMet() ? Math.round(a * 0.3048) : a);
 const adsSpd = (v) => (v == null ? null : adsMet() ? Math.round(v * 1.852) : Math.round(v));
@@ -3344,15 +3345,28 @@ $("adsbTable").querySelector("tbody").addEventListener("click", (e) => {
 });
 // ADS-B can run on the discone (default) or on the RSP2 when a 1090 MHz aerial is plugged into it (17 Dec)
 const adsOnRsp2 = () => adsLS("rx", "discone") === "rsp2";
-function adsRxUi() { $("adsbRx").value = adsOnRsp2() ? "rsp2" : "discone"; $("adsbAntL").hidden = !adsOnRsp2(); $("adsbAnt").value = adsLS("ant", "Antenna B"); }
+const adsOnDongle = () => adsLS("rx", "discone") === "dongle";
+function adsRxUi() { $("adsbRx").value = adsOnRsp2() ? "rsp2" : adsOnDongle() ? "dongle" : "discone"; $("adsbAntL").hidden = !adsOnRsp2(); $("adsbAnt").value = adsLS("ant", "Antenna B"); }
 $("adsbRx").onchange = () => {
+  const was = adsLS("rx", "discone");
   if (adsRunning()) send({ cmd: S.decoder === "adsb" ? "adsb_rsp2" : "adsb_stop", on: false, main: true });   // stop where it runs now
+  if (was === "dongle" && $("adsbRx").value !== "dongle") send({ cmd: "rx5_cfg", enabled: false, keep: true });   // the dongle stops feeding the decoder
   adsSetLS("rx", $("adsbRx").value); adsRxUi();
-  send({ cmd: "settings", values: { adsb_rx: $("adsbRx").value } });     // RSP2 = the discone never runs ADS-B
+  send({ cmd: "settings", values: { adsb_rx: $("adsbRx").value } });     // RSP2 / dongle = the discone never runs ADS-B
+  if ($("adsbRx").value === "dongle" && !(window.RX5S && window.RX5S.device)) toast("Pick the ADS-B dongle in Settings → Receivers → Fifth receiver", "info");
 };
 $("adsbAnt").onchange = () => adsSetLS("ant", $("adsbAnt").value);
-$("adsbStart").onclick = () => send(adsOnRsp2() ? { cmd: "adsb_rsp2", on: true, antenna: $("adsbAnt").value, main: true } : { cmd: "adsb_start" });
-$("adsbStop").onclick = () => send(S.decoder === "adsb" ? { cmd: "adsb_rsp2", on: false, main: true } : { cmd: "adsb_stop" });
+$("adsbStart").onclick = () => {
+  if (adsOnDongle()) {
+    if (!(window.RX5S && window.RX5S.device)) { toast("Pick the ADS-B dongle in Settings → Receivers → Fifth receiver first", "warn"); return; }
+    send({ cmd: "rx5_cfg", enabled: true }); return;
+  }
+  send(adsOnRsp2() ? { cmd: "adsb_rsp2", on: true, antenna: $("adsbAnt").value, main: true } : { cmd: "adsb_start" });
+};
+$("adsbStop").onclick = () => {
+  if (adsOnDongle()) { send({ cmd: "rx5_cfg", enabled: false, keep: true }); return; }
+  send(S.decoder === "adsb" ? { cmd: "adsb_rsp2", on: false, main: true } : { cmd: "adsb_stop" });
+};
 adsRxUi();
 $("adsbClear").onclick = () => { if (confirm("Clear the aircraft list?")) { send({ cmd: "adsb_clear" }); ADS.trails.clear(); ADS.list = []; renderAdsbTable(); adsDraw(); } };
 $("adsbPosSet").onclick = () => {
@@ -6238,7 +6252,7 @@ const HELP = {
   bptab: ["UK band plan list", "Every UK allocation, amateur sub-band and key frequency the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz). Type a name or a frequency (e.g. 156.8) to find it, pick a category or click the coloured legend, untick sub-bands for the big picture. Tune goes straight there in the right mode; Search loads the band into the Live Activity search so you can find everything active in it. 'Where am I?' lists the bands your VFO is in."],
   mesh: ["MeshCore messaging", "Text chat over the MeshCore LoRa mesh. Your SDRs can only receive, so AndySDR sends and receives through a MeshCore companion board (Heltec V3/V4, RAK4631, T-Deck, T-Beam, Xiao…) flashed with Companion firmware from flasher.meshcore.co.uk – USB Serial firmware for a cable, Bluetooth or Wi-Fi firmware otherwise. Plug it in, pick its COM port (★ = looks like a radio board) and press Connect; AndySDR reconnects by itself next time. Channels on the left: Public and any #hashtag channel anyone can join (+ Join, e.g. #uk), or private channels with a shared key. Contacts are nodes heard advertising – click one for a private, end-to-end encrypted message (✓ = sent, ✓✓ = delivered). Send advert announces you to nearby nodes. UK users normally use the UK/EU narrow preset (869.618 MHz, 62.5 kHz, SF8, CR8) – licence-exempt, the board keeps to the power and duty-cycle limits. Watch on SDR tunes your receiver to the mesh frequency so you can see the packets on the waterfall. Messages are kept in %APPDATA%\\AndySDR\\meshcore_messages.jsonl and work from remote PCs and phones too."],
   adsb: ["ADS-B aircraft (1090 MHz)", "Tracks aircraft that broadcast ADS-B (nearly every airliner and many smaller aircraft). Press ▶ Start ADS-B: AndySDR tunes to 1090 MHz, centres the receiver exactly on it and decodes the aircraft messages itself – no other program is needed. The table shows callsign, hex address (ICAO), airline and country (from the callsign/address), altitude, speed, heading, climb rate, squawk, distance from you and how long ago it was heard; click a heading to sort. The map shows each aircraft as a plane pointing the way it is flying, coloured by height (yellow-green = low, green = middle, blue = high) with a trail behind it. Squawks 7500, 7600 and 7700 flash red and pop up a warning. You need a receiver running at 2 MS/s or more (any SDRplay RSP, RTL-SDR, Airspy, HackRF) and an antenna that works at 1090 MHz – a short 6.9 cm whip or a proper 1090 MHz collinear, as high and clear of buildings as you can get it. Use the RSP's Antenna A/B (50 Ω) socket, not Hi-Z. Turn RF GAIN up fairly high; if you see lots of messages but few aircraft, turn it down a little. Press Stop (or tune somewhere else) to go back to normal scanning. With the Simulator receiver you get ten practice aircraft."],
-  adsbopts: ["ADS-B options", "My position: type your latitude/longitude (decimal degrees, e.g. 51.5074 and -0.1278) or press 📍 Use my location. With it set the map shows range rings, the table shows each aircraft's distance, and positions come out faster and more reliably. Units: aviation (feet, knots, nautical miles) or metric. Street map downloads OpenStreetMap tiles from the internet (the radar-style map works offline). Trails and Labels switch the track lines and text on the map; 'Only with position' hides aircraft that have not sent a position yet; Find dims the others on the map."],
+  adsbopts: ["ADS-B options", "Receiver: which radio listens for aircraft - the discone's own dongle, the RSP2 (a 1090 MHz aerial on one of its inputs), or the ADS-B dongle (a spare RTL-SDR with its own 1090 MHz aerial, chosen under Settings > Receivers > Fifth receiver; then the RSP2 stays free for HF and the discone does VDL2). My position: type your latitude/longitude (decimal degrees, e.g. 51.5074 and -0.1278) or press 📍 Use my location. With it set the map shows range rings, the table shows each aircraft's distance, and positions come out faster and more reliably. Units: aviation (feet, knots, nautical miles) or metric. Street map downloads OpenStreetMap tiles from the internet (the radar-style map works offline). Trails and Labels switch the track lines and text on the map; 'Only with position' hides aircraft that have not sent a position yet; Find dims the others on the map."],
   adsbmap: ["ADS-B map", "Drag to move, mouse wheel or +/− to zoom, double-click to zoom in on a spot, ⌖ Fit to show everything. Click an aircraft for its details; click it again (or ✕) to let go. Rings are 'distance from you' (set My position first)."],
   topstatus: ["Status strip", "A live read-out across the top of the radio: LOCAL and UTC clocks (UTC is what weather-fax and satellite schedules use), the receiver in use (RX), what the scanner is doing (STATE – turns amber while scanning, searching or holding), the running decoder, and how many screens are connected (LINKS). NEXT PASS appears when a satellite is ticked Record in the SCHEDULER: it counts down to the next pass (name, time to go, highest point) and shows ● while one is being recorded; click it to open the scheduler."],
   leds: ["Indicator lights", "RX (green) – a signal is open on the squelch and you are hearing it. SCAN (amber) – scanning or searching; it flashes while sweeping and stays lit when stopped on a signal. DEC (blue) – a decoder is running. REC (red) – recording to a WAV file. LINK (green) – this screen is connected to the radio."],
@@ -6607,6 +6621,34 @@ $("rx4Bias").addEventListener("change", () => {
 $("rx4Find").onclick = () => send({ cmd: "rx4_status" });
 $("rx4Card").addEventListener("toggle", () => { if ($("rx4Card").open) send({ cmd: "rx4_status" }); });
 setTimeout(() => { try { send({ cmd: "rx4_status" }); } catch (e) { /* not connected yet */ } }, 3500);
+
+// ---- fifth receiver: ADS-B on a spare dongle (a 1090 MHz aerial on its own RTL-SDR)
+function renderRx5(d) {
+  const sel = $("rx5Dev"); if (!sel) return;
+  const opts = (d.devices || []).map((x) => [x.key, x.label]);
+  if (d.device && !opts.some((o) => o[0] === d.device)) opts.unshift([d.device, d.device + " (not found)"]);
+  if (document.activeElement !== sel)
+    sel.innerHTML = '<option value="">– choose the ADS-B dongle –</option>' + opts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join(""), sel.value = d.device || "";
+  $("rx5On").checked = !!d.enabled;
+  $("rx5Bias").checked = !!d.bias;
+  if (document.activeElement !== $("rx5Gain")) $("rx5Gain").value = d.gain;
+  $("rx5Stat").textContent = d.running
+    ? `Now: running${d.aircraft != null ? ` · ${d.aircraft} aircraft (${d.with_pos || 0} with position)` : ""}${d.rate != null ? ` · ${d.rate} msg/s` : ""}${d.max_range ? ` · max range ${d.max_range} NM` : ""}`
+    : (d.error ? "Not running: " + d.error : (d.enabled ? "Starting…" : "Off"));
+  if (d.adsb_rx !== undefined && typeof adsSetLS === "function") { adsSetLS("rx", d.adsb_rx || "discone"); adsRxUi(); }     // the ADS-B tab follows
+}
+const rx5Send = (extra) => send(Object.assign({ cmd: "rx5_cfg", enabled: $("rx5On").checked, device: $("rx5Dev").value,
+  gain: +$("rx5Gain").value || 44, bias: $("rx5Bias").checked }, extra || {}));
+["rx5On", "rx5Dev", "rx5Gain"].forEach((id) => $(id).addEventListener("change", () => rx5Send()));
+$("rx5Bias").addEventListener("change", () => {
+  if ($("rx5Bias").checked && !confirm("Switch on the dongle's bias-T? It puts about 4.5 V up the coax to an LNA or filter at the aerial. Only do this if the dongle has its own bias-T and the aerial wants power - a plain aerial can short it.")) {
+    $("rx5Bias").checked = false; return;
+  }
+  rx5Send();
+});
+$("rx5Find").onclick = () => send({ cmd: "rx5_status" });
+$("rx5Card").addEventListener("toggle", () => { if ($("rx5Card").open) send({ cmd: "rx5_status" }); });
+setTimeout(() => { try { send({ cmd: "rx5_status" }); } catch (e) { /* not connected yet */ } }, 4000);
 
 // ---- starting a decoder yourself opens the window where its output appears
 const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb", ais: "ais",

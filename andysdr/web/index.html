@@ -627,7 +627,7 @@
       <button class="btn danger" id="adsbClear">Clear</button>
     </div>
     <div class="row wrapline adsb-opts" data-help="adsbopts">
-      <label>Receiver <select id="adsbRx" title="Which receiver listens for aircraft"><option value="discone">Discone (own dongle)</option><option value="rsp2">RSP2 (1090 MHz aerial on it)</option></select></label>
+      <label>Receiver <select id="adsbRx" title="Which receiver listens for aircraft"><option value="discone">Discone (own dongle)</option><option value="rsp2">RSP2 (1090 MHz aerial on it)</option><option value="dongle">ADS-B dongle (Settings → Receivers)</option></select></label>
       <label id="adsbAntL" hidden>RSP2 input <select id="adsbAnt"><option>Antenna A</option><option>Antenna B</option></select></label>
       <label>My position <input class="inp" id="adsbLat" placeholder="lat e.g. 51.5074" style="width:9em" inputmode="decimal">
         <input class="inp" id="adsbLon" placeholder="lon e.g. -0.1278" style="width:9em" inputmode="decimal"></label>
@@ -1232,6 +1232,15 @@
           <label>Gain <input type="number" id="rx4Gain" min="0" max="50" step="1" style="width:60px"> dB</label>
           <label title="Feeds about 4.5 V up the coax to power the patch. Only for a dongle with its own bias-T; leave off with an injector."><input type="checkbox" id="rx4Bias"> Bias-T (powers the patch)</label>
           <div id="rx4Stat" class="muted" style="margin-top:4px">Off</div>
+        </details>
+        <details class="small" id="rx5Card" style="margin-top:8px"><summary><b>Fifth receiver – ADS-B dongle</b> (aircraft all the time, RSP2 free for HF)</summary>
+          <p class="muted">Put a 1090 MHz (or 1080–1090 MHz) aerial on a spare RTL-SDR of its own and ADS-B runs all the time. The RSP2 is then free for the YouLoop, shortwave and WEFAX, and the discone does VDL2 / AIS instead. Switching this on makes ADS-B run here: the ADS-B tab then shows <b>Receiver: ADS-B dongle</b>. Aircraft, map and feeds are the same as before.</p>
+          <label><input type="checkbox" id="rx5On"> On</label>
+          <select id="rx5Dev"></select>
+          <button class="btn sm" id="rx5Find" title="Look for dongles again">⟳</button><br>
+          <label>Gain <input type="number" id="rx5Gain" min="0" max="50" step="1" style="width:60px"> dB</label>
+          <label title="Feeds about 4.5 V up the coax to power an LNA or filter at the aerial. Only for a dongle with its own bias-T and an aerial that wants the power; leave off for a plain aerial."><input type="checkbox" id="rx5Bias"> Bias-T (powers an LNA at the aerial)</label>
+          <div id="rx5Stat" class="muted" style="margin-top:4px">Off</div>
         </details>
       </div>
         <div class="card wide" id="hsFindCard" data-help="hsfind" data-find="hotspot dongle bluedv com port serial mmdvm waydtel freedmr usb find">

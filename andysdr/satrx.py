@@ -163,7 +163,9 @@ class SatRx:
         third = rx3.key() if rx3 is not None else None
         found = self._enumerate(force)
         rx4 = getattr(self.radio, "rx4", None)
-        taken = {mine, third, rx4.cfg()["device"] if rx4 is not None and rx4.cfg()["enabled"] else None}
+        rx5 = getattr(self.radio, "rx5", None)
+        taken = {mine, third, rx4.cfg()["device"] if rx4 is not None and rx4.cfg()["enabled"] else None,
+                 rx5.cfg()["device"] if rx5 is not None and rx5.cfg()["enabled"] else None}
         tidx = {getattr(d, "index", None) for d in found if d.key in taken} - {None}      # also hide the other twin of a dongle already in use
         return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
 

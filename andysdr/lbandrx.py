@@ -137,12 +137,12 @@ class LbandRx:
     def taken(self):
         """Dongles the other receivers are set to use (and the main receiver's own device)."""
         t = {getattr(getattr(self.radio, "dev", None), "key", None)}
-        for name, attr in (("satrx", "device"), ("rx3", "device")):
+        for name, attr in (("satrx", "device"), ("rx3", "device"), ("rx5", "device")):
             rx = getattr(self.radio, name, None)
             if rx is not None:
                 try:
                     c = rx.cfg()
-                    if name == "rx3" and not c.get("enabled", True):
+                    if name in ("rx3", "rx5") and not c.get("enabled", True):
                         continue                             # a switched-off discone receiver doesn't hold its dongle
                     t.add(c[attr])
                 except Exception:                        # noqa: BLE001
@@ -165,6 +165,7 @@ class LbandRx:
     # ---------------------------------------------------------------- running
     def restart(self):
         self.stop()
+        self.trim = 0.0              # the tuning correction was learned on the previous dongle - a new one starts from zero
         c = self.cfg()
         if not c["enabled"] or not c["device"]:
             self._push()
