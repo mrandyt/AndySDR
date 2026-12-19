@@ -121,6 +121,25 @@ def frame_kind(js):
     return "other"
 
 
+EGC_PIECE_WAIT_S = 90.0     # a long EGC message arrives in pieces; wait this long for SatDump to finish it
+EGC_DONE_KEEP_S = 600.0     # how long a finished message's number is remembered (late pieces are dropped)
+
+
+def egc_piece(path):
+    """'1' or '2' when this file is one raw piece (part 1 or part 2) of a long EGC message.  SatDump writes every piece
+    AND, when the last piece has arrived, the whole message; only the whole message should be shown (19 Dec 2026: a
+    MAYDAY alert showed as four cards, each a few words, newest first).  '' for anything else."""
+    d = os.path.basename(os.path.dirname(path)).lower()
+    if "double header" in d:
+        return "2" if re.search(r"part\s*2", d) else "1"
+    return ""
+
+
+def egc_key(js):
+    """What the pieces and the whole message of one EGC broadcast have in common."""
+    return (js.get("message_sequence_number"), js.get("service_code_b"))
+
+
 def convert_stdc(js):
     """One file from SatDump's inmarsat_stdc_parser -> {"kind", "text", "priority", "service", "area", "t"} or None."""
     if not isinstance(js, dict):
@@ -139,7 +158,7 @@ def convert_stdc(js):
             "service": service,
             "net": egc_net(service, g("priority_txt", "priority"), text),   # SafetyNET / FleetNET / other, for the filter
             "area": g("address_txt", "area", "region"), "les": g("les_id_txt", "les_name", "les_id"),
-            "sat": g("sat_id_txt", "sat_name", "sat_id"), "seq": g("sequence_no", "message_number"),
+            "sat": g("sat_id_txt", "sat_name", "sat_id"), "seq": g("message_sequence_number", "sequence_no", "message_number"),
             "t": js.get("timestamp")}
 
 
@@ -327,6 +346,9 @@ class AeroRunner:
         self._lock = threading.Lock()
         self._gen = 0
         self._last_offset = None
+        self._pieces = {}               # EGC pieces waiting for their whole message (key -> pieces and last time seen)
+        self._egc_done = {}             # EGC messages already shown whole (key -> time)
+        self._clock = time.monotonic
 
     # ----------------------------------------------------------------------------------------------------------- life
     def start(self):
@@ -381,6 +403,8 @@ class AeroRunner:
         old = self.run_dir if self._gen else None
         if old:
             self._scan_files()                    # last look for messages before the folder is thrown away
+            if self.mode == "stdc":
+                self._flush_pieces(force=True)
             shutil.rmtree(old, ignore_errors=True)
         m = MODES[self.mode]
         self._gen += 1
@@ -479,6 +503,18 @@ class AeroRunner:
                 k = frame_kind(js)
                 self.kinds[k] = self.kinds.get(k, 0) + 1
             if self.mode == "stdc":
+                part = egc_piece(path) if isinstance(js, dict) else ""
+                if part:
+                    self._hold_piece(js, part)           # shown inside the whole message, or after a wait if it never comes
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        self.seen.add(path)
+                    continue
+                if isinstance(js, dict) and js.get("pkt_name") == "EGC Message":
+                    k = egc_key(js)
+                    self._egc_done[k] = self._clock()
+                    self._pieces.pop(k, None)             # its pieces are inside this message
                 m = convert_stdc(js)
                 if m:
                     self.messages += 1
@@ -504,6 +540,37 @@ class AeroRunner:
                 os.remove(path)
             except OSError:
                 self.seen.add(path)
+        if self.mode == "stdc":
+            self._flush_pieces()
+
+    def _hold_piece(self, js, part):
+        """One raw piece of a long EGC message: keep it until the whole message arrives (then it is dropped)."""
+        now = self._clock()
+        self._egc_done = {k: t for k, t in self._egc_done.items() if now - t < EGC_DONE_KEEP_S}
+        k = egc_key(js)
+        if k in self._egc_done:
+            return                                        # the whole message was already shown
+        slot = self._pieces.setdefault(k, {"js": [], "t": now})
+        n = js.get("packet_sequence_number")
+        if any(p[1].get("packet_sequence_number") == n and p[0] == part for p in slot["js"]):
+            return                                        # the same piece heard twice
+        slot["js"].append((part, js))
+        slot["t"] = now
+
+    def _flush_pieces(self, force=False):
+        """Pieces whose whole message never came (the last piece was lost): after a wait, show what arrived as ONE
+        message, in order, and say that it is incomplete."""
+        now = self._clock()
+        for k in [k for k, v in self._pieces.items() if force or now - v["t"] >= EGC_PIECE_WAIT_S]:
+            slot = self._pieces.pop(k)
+            ordered = sorted(slot["js"], key=lambda pj: (int(pj[1].get("packet_sequence_number") or 0) * 2 + (pj[0] == "2")))
+            base = dict(ordered[-1][1])
+            base["message"] = "".join(str(pj[1].get("message") or "") for pj in ordered)
+            m = convert_stdc(base)
+            if m:
+                m["text"] += "\n(Some pieces of this message were not received.)"
+                self.messages += 1
+                self.on_stdc(m)
 
     def _poll_once(self):
         st = self._read_stats()
