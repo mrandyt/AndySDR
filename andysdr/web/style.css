@@ -2201,3 +2201,8 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .nvx-head b { color: var(--accent); font-size: 14px; }
 .nvx-body { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 13px; color: #b9f5c4; }
 .nvx-empty { color: var(--muted, #9aa4b2); font-size: 13px; padding: 10px 2px; }
+
+/* ---- receiver lights (19 Dec, Andy): green = running well, solid orange = fine / waiting, flashing red = a fault ---- */
+.rxled .led.ok.on { background: #3dff6e; box-shadow: 0 0 8px #3dff6e; }
+.rxled .led.orange.on { background: #ff9a1f; box-shadow: 0 0 8px #ff9a1f; }
+.rxled .led.orange { background: #3a2005; }

@@ -297,7 +297,7 @@ function setRxView(id) {
   spec = null; lcdText($("lcdDecode"), ""); scopeIdle(); clearTimeout(setRxView.t); setRxView.t = setTimeout(scopeIdle, 1500);
   send({ cmd: "rx_view", id: id === "lband" ? null : id });   // L-band keeps the full classic stream
   if (id === "discone") send({ cmd: "rx3_set", audio: true });
-  renderTopRx(); if (typeof renderLCD === "function") renderLCD(); if (typeof renderBw === "function") renderBw();
+  renderTopRx(); if (typeof renderLCD === "function") renderLCD(); if (typeof renderBw === "function") renderBw(); try { renderRx4Centre(); } catch (e) { /* page not ready */ }
   send({ cmd: "receivers" }); rxGainKnob();
 }
 function rxGainKnob() {                             // the gain knob's range and value follow the viewed receiver
@@ -317,13 +317,26 @@ function rxLabel(id) {                                  // the discone's name fo
   if (id === "discone" && window.RX3S && RX3S.mode) return "Discone \u00b7 " + (RX3_JOB_NAME[RX3S.mode] || String(RX3S.mode).toUpperCase());
   return RX_NAMES[id];
 }
+// Receiver lights: green = running well, solid orange = fine but waiting (a pass, or still locking on), flashing red = a fault.
+// "Not locked" only becomes a fault after RX_FAULT_MS; the L-band receiver in an AERO test mode is never a fault for that.
+const RX_FAULT_MS = 10 * 60 * 1000, RX_UNLOCKED_SINCE = {};
+function rxLightClass(r) {
+  if (r.error) return "red blink on";                                       // the device is missing, no samples, the decoder stopped
+  if (!r.running) return r.id === "meteor" && /waiting/.test(r.doing || "") ? "orange on" : "";   // the dipole between passes is fine
+  const aeroTest = r.id === "stdc" && window.RX4S && window.RX4S.mode && window.RX4S.mode !== "stdc";
+  if (r.locked === false && r.id !== "meteor") {
+    const now = Date.now(), t = RX_UNLOCKED_SINCE[r.id] || (RX_UNLOCKED_SINCE[r.id] = now);
+    return !aeroTest && now - t > RX_FAULT_MS ? "red blink on" : "orange on";   // still locking on, or only testing
+  }
+  delete RX_UNLOCKED_SINCE[r.id];
+  return "ok on";
+}
 function renderRxLights() {
   const sel = $("tRxSel");
   if (sel) sel.querySelectorAll("option").forEach((o) => { const t = rxLabel(o.value); if (t && o.textContent !== t) o.textContent = t; });
   const box = $("tRxLeds"); if (!box) return;
   box.innerHTML = (window.RXS || []).map((r) => {
-    // red only means something is wrong: the dipole recording a pass shows green even before its decoder locks
-    const cls = r.error ? "red blink on" : (r.locked === false && r.id !== "meteor") ? "red on" : r.running ? "on" : "";
+    const cls = rxLightClass(r);
     const tip = `${RX_NAMES[r.id] || r.name}: ${r.error || r.doing || (r.running ? "running" : "idle")}` +
       (r.freq ? ` \u00b7 ${(r.freq / 1e6).toFixed(4)} MHz` : "") + (r.locked === true ? " \u00b7 LOCKED" : r.locked === false ? " \u00b7 not locked" : "");
     return `<span class="rxled${r.id === (window.RXID || "lband") ? " cur" : ""}" data-rx="${r.id}" title="${esc(tip)}"><span class="led ${cls}"></span>${esc((RX_NAMES[r.id] || r.name).split(" ")[0])}</span>`;
@@ -417,7 +430,7 @@ function onJSON(m) {
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
-    case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } try { renderBw(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
+    case "rx4": window.RX4S = d; renderRx4(d); renderRx4Centre(); renderRxLights(); try { renderAero(); } catch (e) { /* page not ready */ } try { renderBw(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "rx5": window.RX5S = d; renderRx5(d); if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -2932,6 +2945,7 @@ $("aeroMode").onchange = () => {
   if (lbRx4()) { send({ cmd: "rx4_cfg", mode: $("aeroMode").value }); return; }
   if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value });
 };
+$("rx4CentreBtn").onclick = () => send({ cmd: "rx4_centre" });
 $("aeroCentre").onclick = () => send({ cmd: lbRx4() && (S.hf_only || S.decoder !== "aero") ? "rx4_centre" : "aero_centre" });   // the L-band receiver (Receiver 4) has its own
 
 // ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
@@ -6618,6 +6632,13 @@ $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cm
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);
 
 // ---- fourth receiver: STD-C on a spare dongle (the L-band patch on its own RTL-SDR)
+function renderRx4Centre() {                         // the ⌖ button beside the VFO on the L-band screen (19 Dec: the one in AIRCRAFT TEXT was too buried)
+  const b = $("rx4CentreBtn"); if (!b) return;
+  const r4 = window.RX4S || {}, show = (window.RXID || "lband") === "stdc" && !!r4.enabled;
+  b.hidden = !show;
+  b.disabled = !(r4.running && r4.off_hz != null);
+  b.title = b.disabled ? "Grey until a carrier has been found - wait for the SNR to show." : (r4.off_hz != null ? `The carrier is ${r4.off_hz > 0 ? "+" : ""}${r4.off_hz} Hz from the cursor. Press to move the tuning onto it (the lock carries on).` : "");
+}
 function renderRx4(d) {
   const sel = $("rx4Dev"); if (!sel) return;
   const opts = (d.devices || []).map((x) => [x.key, x.label]);
