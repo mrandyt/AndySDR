@@ -36,6 +36,7 @@ AERO = [(2850, 3155), (3400, 3500), (4650, 4750), (5450, 5730), (6525, 6765), (8
 MARINE = [(2065, 2107), (2170, 2194), (4000, 4438), (6200, 6525), (8100, 8815), (12230, 13200), (16360, 17410),
           (18780, 18900), (19680, 19800), (22000, 22855), (25070, 25210), (26100, 26175)]
 CB = (26965, 27405)
+CB_UK = (27600, 27992)         # the UK 27/81 CB band (40 FM channels 27.60125-27.99125 MHz)
 
 # known single channels: (centre kHz, tolerance kHz, type)
 CHANNELS = [
@@ -71,7 +72,18 @@ def _inside(khz, table):
     return None
 
 
-def classify(freq, pct=0.0, sweeps=1, width=0):
+NOISE_TYPE = "Probably local noise (steady line)"
+COMB_TYPE = "Probably local noise (broadband hump)"
+NOISE_PCT = 90.0           # a line in no service's band, heard in this % of sweeps and round the clock, is not a station
+NOISE_HOURS = 0.85         # ... "round the clock" = heard in this fraction of the hours the survey covered
+COMB_PCT = 40.0            # a hump of equally steady lines may be on air less often than that
+COMB_RUN = 4               # ... at least this many lines in a row,
+COMB_GAP_STEPS = 3         # ... each within this many steps of the next,
+COMB_PEAK_SPREAD_DB = 6.0  # ... all at about the same level,
+COMB_COUNT_RATIO = 1.3     # ... and heard in about the same number of sweeps: that is one noise source, not 4+ stations
+
+
+def classify(freq, pct=0.0, sweeps=1, width=0, hours_frac=1.0):
     """(type, band) for a station at freq Hz heard in pct % of sweeps.  Best guess - the report says so."""
     khz = freq / 1000.0
     for c, tol, kind in CHANNELS:
@@ -93,11 +105,13 @@ def classify(freq, pct=0.0, sweeps=1, width=0):
         return "Amateur radio (SSB / CW / digital)", a[2]
     if CB[0] <= khz <= CB[1]:
         return "CB radio (27 MHz)", "CB 27 MHz"
+    if CB_UK[0] <= khz <= CB_UK[1]:
+        return "CB radio (UK 27/81)", "CB 27/81 MHz"
     for lo, hi in MARINE:
         if lo <= khz <= hi:
             return "Maritime (coast / ship, voice or data)", _band(khz)
-    if pct >= 90 and sweeps >= 5:
-        return "Constant carrier / interference", _band(khz)
+    if pct >= NOISE_PCT and sweeps >= 5 and hours_frac >= NOISE_HOURS:
+        return NOISE_TYPE, _band(khz)
     return "Utility / unidentified", _band(khz)
 
 
@@ -105,6 +119,8 @@ def mode_of(freq, kind, pct=0.0, sweeps=1):
     """What is being sent: Voice / Data / RTTY / CW / Fax / Time signal / Beacon / Music + voice (AM) ..."""
     khz = freq / 1000.0
     k = kind.lower()
+    if k.startswith("probably local noise"):
+        return "Interference"
     if k.startswith("weather fax"):
         return "Fax (weather chart)"
     if "rtty" in k:
@@ -192,6 +208,58 @@ def merge_stations(rows, step, spurs=()):
     return out, dropped
 
 
+def _heard_hours(s):
+    return sum(1 for h in (s.get("hours") or []) if h > 0)
+
+
+def hours_covered(t0, t1):
+    """How many different clock hours the survey ran through (1-24)."""
+    hrs, t = set(), t0
+    while t < t1:
+        hrs.add(time.localtime(t).tm_hour)
+        t += 900
+    hrs.add(time.localtime(t1).tm_hour)
+    return max(1, len(hrs))
+
+
+def fold_noise_combs(stations, sweeps, step, covered):
+    """A run of steady lines side by side at the same level (e.g. 1.43-1.50 MHz, every line at -48 dB, each heard in the
+    same number of sweeps, round the clock) is one noise source - a power supply, a PC, the receiver - not eight stations.
+    Folds each such run into ONE row marked noise_kind = "comb" (the range goes in its name).  Real stations differ in
+    strength and come and go with the hour, and broadcasters are not on every 5 kHz step, so they do not match.
+    Returns (stations, number of rows folded away)."""
+    sweeps = max(1, sweeps)
+
+    def steady(s):
+        return 100.0 * s["count"] / sweeps >= COMB_PCT and _heard_hours(s) >= NOISE_HOURS * covered
+
+    st = sorted(stations, key=lambda s: s["freq"])
+    out, folded, i = [], 0, 0
+    while i < len(st):
+        j = i
+        if steady(st[i]):
+            while j + 1 < len(st) and steady(st[j + 1]) and st[j + 1]["freq"] - st[j]["freq"] <= step * (COMB_GAP_STEPS + 0.01):
+                j += 1
+        run = st[i:j + 1]
+        if len(run) >= COMB_RUN:
+            peaks = [r["peak"] for r in run]
+            counts = [max(1, r["count"]) for r in run]
+            if max(peaks) - min(peaks) <= COMB_PEAK_SPREAD_DB and max(counts) <= COMB_COUNT_RATIO * min(counts):
+                lo, hi = run[0]["freq"], run[-1]["freq"]
+                m = dict(run[len(run) // 2])
+                m.update(count=max(counts), peak=max(peaks), first=min(r["first"] for r in run),
+                         last=max(r["last"] for r in run), noise_kind="comb",
+                         name=f"{lo / 1e6:.3f}-{hi / 1e6:.3f} MHz, {len(run)} lines",
+                         hours=[max(h) for h in zip(*[(r.get("hours") or [0] * 24) for r in run])])
+                out.append(m)
+                folded += len(run) - 1
+                i = j + 1
+                continue
+        out.append(st[i])
+        i += 1
+    return out, folded
+
+
 def hour_ranges(hours):
     """[0,0,3,2,...] (counts per local hour) -> '06-09, 18-22' - the hours it was heard in, as ranges."""
     on = [h for h in range(24) if hours[h] > 0]
@@ -212,22 +280,35 @@ def build(rows, sweeps, step, t0, t1, lo, hi, spurs=(), names=None, meta=None):
     """The finished report: one entry per station plus a summary count per type."""
     stations, dropped = merge_stations(rows, step, spurs)
     sweeps = max(1, sweeps)
-    out = []
-    peaks = [s["peak"] for s in stations] or [0.0]
-    top, bottom = max(peaks), min(peaks)
+    covered = hours_covered(t0, t1)
+    stations, combs = fold_noise_combs(stations, sweeps, step, covered)
+    dropped += combs
+    kinds = []
     for s in stations:
         pct = round(min(100.0, 100.0 * s["count"] / sweeps), 1)
-        kind, band = classify(s["freq"], pct, sweeps)
-        bars, label = strength(s["peak"], top, bottom)
+        hf = _heard_hours(s) / float(covered)
+        if s.get("noise_kind") == "comb":
+            kind, band = COMB_TYPE, _band(s["freq"] / 1000.0)
+        else:
+            kind, band = classify(s["freq"], pct, sweeps, hours_frac=hf)
+        kinds.append((pct, kind, band))
+    # signal strength is relative to the real stations: a steady noise line is often the strongest thing on the dial
+    peaks = [s["peak"] for s, k in zip(stations, kinds) if not k[1].startswith("Probably local noise")] or [0.0]
+    top, bottom = max(peaks), min(peaks)
+    out = []
+    for s, (pct, kind, band) in zip(stations, kinds):
+        noise = kind.startswith("Probably local noise")
+        bars, label = (0, "Steady") if noise else strength(s["peak"], top, bottom)
         out.append({"freq": s["freq"], "type": kind, "mode": mode_of(s["freq"], kind, pct, sweeps), "band": band,
-                    "bars": bars, "strength": label, "name": s.get("name") or (names or {}).get(int(round(s["freq"] / 1000)), ""),
+                    "bars": bars, "strength": label, "noise": noise,
+                    "name": s.get("name") or (names or {}).get(int(round(s["freq"] / 1000)), ""),
                     "count": s["count"], "pct": pct, "peak": round(s["peak"], 1), "first": s["first"], "last": s["last"],
                     "hours": s["hours"], "hours_text": hour_ranges(s["hours"])})
     summary = {}
     for x in out:
         summary[x["type"]] = summary.get(x["type"], 0) + 1
     return {"t0": t0, "t1": t1, "lo": lo, "hi": hi, "step": step, "sweeps": sweeps, "stations": out, "summary": summary,
-            "folded": dropped, "meta": meta or {}}
+            "folded": dropped, "noise": sum(1 for x in out if x["noise"]), "meta": meta or {}}
 
 
 def _t(ts):
@@ -263,21 +344,30 @@ def to_html(rep):
     d0 = time.strftime("%a %d %b %H:%M", time.localtime(rep["t0"]))
     d1 = time.strftime("%a %d %b %H:%M", time.localtime(rep["t1"]))
     modes = {}
-    for x in rep["stations"]:
+    real_all = [x for x in rep["stations"] if not x.get("noise")]
+    for x in real_all:
         m = x["mode"].split(" (")[0]
         modes[m] = modes.get(m, 0) + 1
     summ = "".join(f"<li><b>{n}</b> {e(k)}</li>" for k, n in sorted(modes.items(), key=lambda kv: -kv[1]))
+    nn = len(rep["stations"]) - len(real_all)
+    if nn:
+        summ += f"<li class=m><b>{nn}</b> steady line{'s' if nn != 1 else ''} that look like local noise (grey rows, not counted as stations)</li>"
     peak = max([max(x["hours"]) for x in rep["stations"]] or [1]) or 1
     body = []
     for band, xs in groups(rep):
-        best = max(xs, key=lambda x: x["peak"])
-        body.append(f"<tr class=b><td colspan=8>{e(band)} <span class=m>— {len(xs)} station{'s' if len(xs) != 1 else ''}, "
-                    f"strongest {best['freq'] / 1e6:.4f} MHz</span></td></tr>")
+        real = [x for x in xs if not x.get("noise")]
+        head = f"{len(real)} station{'s' if len(real) != 1 else ''}"
+        if real:
+            best = max(real, key=lambda x: x["peak"])
+            head += f", strongest {best['freq'] / 1e6:.4f} MHz"
+        if len(xs) != len(real):
+            head += f", plus {len(xs) - len(real)} noise line{'s' if len(xs) - len(real) != 1 else ''}"
+        body.append(f"<tr class=b><td colspan=8>{e(band)} <span class=m>— {head}</span></td></tr>")
         for x in xs:
             strip = "".join(f'<i style="background:rgba(30,136,229,{0.12 + 0.88 * h / peak if h else 0:.2f})" title="{i:02d}:00"></i>'
                             for i, h in enumerate(x["hours"]))
             bars = "".join(f'<u class="{"on" if i < x["bars"] else ""}"></u>' for i in range(4))
-            body.append(f"<tr><td class=f>{x['freq'] / 1e6:.4f}</td><td><b>{e(x['mode'])}</b><br><span class=m>{e(x['type'])}</span></td>"
+            body.append(f"<tr{' class=z' if x.get('noise') else ''}><td class=f>{x['freq'] / 1e6:.4f}</td><td><b>{e(x['mode'])}</b><br><span class=m>{e(x['type'])}</span></td>"
                         f"<td class=g>{bars} {e(x['strength'])}<br><span class=m>{x['peak']} dB</span></td>"
                         f"<td>{e(x['name'])}</td><td class=n>{x['count']}</td>"
                         f"<td>{_t(x['first'])}–{_t(x['last'])}</td><td>{e(x['hours_text'])}</td><td class=s>{strip}</td></tr>")
@@ -288,12 +378,13 @@ tr.b td{{background:#e8eef6;font-weight:700;font-size:15px;padding:8px}}
 td.f{{font-weight:600;font-variant-numeric:tabular-nums}}td.n{{text-align:right}}td.s{{white-space:nowrap}}td.g{{white-space:nowrap}}
 td.s i{{display:inline-block;width:7px;height:14px;margin-right:1px;border:1px solid #e3e6ea}}ul{{columns:3;margin:6px 0 14px}}
 u.on{{background:#1e88e5}}u{{display:inline-block;width:5px;height:11px;margin-right:2px;background:#d5dbe3;text-decoration:none}}
-.m{{color:#667;font-weight:400}}</style></head><body>
+.m{{color:#667;font-weight:400}}tr.z td{{color:#889;background:#f6f6f6}}</style></head><body>
 <h1>AndySDR HF report — {e(d0)} to {e(d1)}</h1>
 <p class=m>{rep['lo'] / 1e6:g}–{rep['hi'] / 1e6:g} MHz, {rep['step'] / 1000:g} kHz steps, {rep['sweeps']} sweeps.
-<b>{len(rep['stations'])}</b> stations, one line each, grouped by band. “Heard in” is how many of the {rep['sweeps']} sweeps it was on air.
+<b>{len(real_all)}</b> stations, one line each, grouped by band. “Heard in” is how many of the {rep['sweeps']} sweeps it was on air.
 What is sent and the type are best guesses from the band plan and how often it was on air. Signal is relative to the strongest
-station in this report (the dB figures are not calibrated). The strip is the 24 hours of the day (local time), darker = heard more.</p>
+station in this report (the dB figures are not calibrated). Grey rows are steady lines heard in nearly every sweep, round the
+clock, outside any radio service - most likely your own equipment or the receiver, not a transmitter. The strip is the 24 hours of the day (local time), darker = heard more.</p>
 <ul>{summ}</ul>
 <table><thead><tr><th>MHz</th><th>What is sent / type</th><th>Signal</th><th>Name</th><th>Heard in</th><th>First–last</th><th>Hours</th><th>00 … 23</th></tr></thead>
 <tbody>{''.join(body)}</tbody></table></body></html>"""
@@ -301,9 +392,14 @@ station in this report (the dB figures are not calibrated). The strip is the 24 
 
 def summary_text(rep, limit=300):
     """A short text for a phone alert: how many stations, the biggest groups and the strongest one."""
-    st = rep["stations"]
-    if not st:
+    allst = rep["stations"]
+    if not allst:
         return "No signals found in the last 24 hours."
+    st = [x for x in allst if not x.get("noise")]          # steady lines that look like local noise are not stations
+    skipped = len(allst) - len(st)
+    extra = f" ({skipped} steady line{'s' if skipped != 1 else ''} look like local noise, marked in the report.)" if skipped else ""
+    if not st:
+        return f"No stations found, only {skipped} steady line{'s' if skipped != 1 else ''} that look like local noise."
     modes = {}
     for x in st:
         m = x["mode"].split(" (")[0].lower()
@@ -311,5 +407,5 @@ def summary_text(rep, limit=300):
     top = sorted(modes.items(), key=lambda kv: -kv[1])[:4]
     best = max(st, key=lambda x: x["peak"])
     txt = f"{len(st)} stations: " + ", ".join(f"{n} {k}" for k, n in top) + \
-          f". Strongest: {best['freq'] / 1e6:.3f} MHz ({best['mode'].split(' (')[0].lower()})."
+          f". Strongest: {best['freq'] / 1e6:.3f} MHz ({best['mode'].split(' (')[0].lower()})." + extra
     return txt[:limit]
