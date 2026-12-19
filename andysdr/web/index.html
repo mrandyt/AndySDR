@@ -371,6 +371,7 @@
       <b class="small">Daily HF survey (0.15–28 MHz):</b>
       <label class="small"><input type="checkbox" id="hfOn"> on – sweeps whenever the radio is idle</label>
       <label class="small">report at <input class="inp" id="hfAt" type="time" value="08:00"></label>
+      <label class="small" title="Switch the survey off by itself at this time (once), with a final report. Leave empty to keep it running.">stop at <input class="inp" id="hfStop" type="time"></label>
       <label class="small"><input type="checkbox" id="hfPush" checked> send a summary to my phone (ntfy)</label>
       <button class="btn" id="hfNow" title="Make the report now from what has been heard so far (the survey keeps running)">📋 Report now</button>
       <button class="btn" id="hfOpen" hidden>Open last report</button>

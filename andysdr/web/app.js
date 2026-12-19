@@ -2249,9 +2249,10 @@ function renderSvPlan() {
 }
 /* Daily HF survey: one report a day, one line per station */
 function hfSend() {
-  send({ cmd: "hf_daily", cfg: { on: $("hfOn").checked, at: $("hfAt").value || "08:00", push: $("hfPush").checked } });
+  send({ cmd: "hf_daily", cfg: { on: $("hfOn").checked, at: $("hfAt").value || "08:00", push: $("hfPush").checked,
+                                 stop_at: $("hfStop").value || "" } });
 }
-$("hfOn").onchange = hfSend; $("hfAt").onchange = hfSend; $("hfPush").onchange = hfSend;
+$("hfOn").onchange = hfSend; $("hfAt").onchange = hfSend; $("hfPush").onchange = hfSend; $("hfStop").onchange = hfSend;
 $("hfNow").onclick = () => { send({ cmd: "hf_report" }); toast("Making the HF report from what has been heard so far…", "info"); };
 const hfUrl = (type) => S.hf_daily && S.hf_daily.last && S.hf_daily.last.file &&
   `/api/hfreport?name=${encodeURIComponent(S.hf_daily.last.file)}&type=${type}&token=${encodeURIComponent(token)}`;
@@ -2263,10 +2264,12 @@ function renderHfDaily() {
   if (ae !== $("hfOn")) $("hfOn").checked = !!h.on;
   if (ae !== $("hfAt")) $("hfAt").value = h.at;
   if (ae !== $("hfPush")) $("hfPush").checked = h.push !== false;
+  if (ae !== $("hfStop")) $("hfStop").value = h.on ? (h.stop_at || "") : "";
   const hm = (t) => new Date(t * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   let t = "";
   if (h.on) t += h.running ? `Sweeping now (${h.sweeps} sweeps so far). ` : h.waiting ? `Paused while the radio is in use (${h.sweeps} sweeps kept) – carries on when idle. ` : "Waiting for the radio to be idle. ";
   if (h.on && h.next) t += `Next report ${hm(h.next)}. `;
+  if (h.on && h.stop_at) t += `Switches itself off at ${h.stop_at}. `;
   if (h.last) t += `Last report ${hm(h.last.t)}: ${h.last.stations} stations.`;
   if (el.textContent !== t) el.textContent = t;
   $("hfOpen").hidden = $("hfCsv").hidden = !(h.last && h.last.file);

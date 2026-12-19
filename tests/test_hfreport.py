@@ -180,5 +180,42 @@ r.set_hf_daily({"on": False})
 check("switched off: final report made and the survey stopped", [e for e in r.events if e[0] == "hf_report"] and r.survey is None
       and not r.s["hf_daily"]["on"])
 
+# ---- a one-off "stop at" time: the survey switches itself off, with a final report ---------------------------------
+check("stop time: empty means none", Radio._hf_stop_time("") == ("", 0) and Radio._hf_stop_time("nonsense") == ("", 0))
+lt = time.localtime(now)
+noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 11, 0, 0, 0, 0, -1))
+txt, nxt = Radio._hf_stop_time("11:00", noon - 7200)
+check("stop time: 11:00 two hours ahead is today at 11:00", txt == "11:00" and nxt == noon)
+txt, nxt = Radio._hf_stop_time("11:00", noon + 60)
+check("stop time: 11:00 already past is tomorrow at 11:00", nxt == noon + 86400)
+r = make()
+r._stop_scan = Radio._stop_scan.__get__(r)
+r._hf_clock(now)
+sv = r.survey
+sv["sweeps"] = 5
+sv["rows"][14_100_000] = {"count": 3, "peak": -70.0, "first": now, "last": now, "hours": [0] * 24, "off": 0}
+r.set_hf_daily({"stop_at": "11:00"})
+c = r.s["hf_daily"]
+check("stop time is saved with the survey still on", c["on"] and c["stop_at"] == "11:00" and c["stop_next"] > now)
+r._hf_clock(c["stop_next"] - 60)
+check("a minute before: still sweeping, nothing reported", r.survey is sv and not [e for e in r.events if e[0] == "hf_report"])
+r._hf_clock(c["stop_next"] + 1)
+c = r.s["hf_daily"]
+check("at the stop time: survey stopped, final report made, switched off, stop time used up",
+      r.survey is None and [e for e in r.events if e[0] == "hf_report"] and not c["on"] and c["stop_at"] == "" and not c["stop_next"])
+check("an event says so", any("switched off at 11:00" in e[1].get("text", "") for e in r.events if e[0] == "event"))
+n = len(r.started)
+r._hf_clock(now + 86400 * 2)
+check("switched off: it does not start again by itself", len(r.started) == n)
+r = make()
+r._stop_scan = Radio._stop_scan.__get__(r)
+r.set_hf_daily({"stop_at": "11:00"})
+r.set_hf_daily({"on": False})
+c = r.s["hf_daily"]
+check("switching it off by hand clears the stop time", c["stop_at"] == "" and not c["stop_next"])
+r.set_hf_daily({"on": True})
+r._hf_clock(now)
+check("turned on again later: it starts and no old stop time cuts it off", r.started and r.s["hf_daily"]["on"])
+
 print("\n%d failed" % len(fails) if fails else "\nall passed")
 sys.exit(1 if fails else 0)

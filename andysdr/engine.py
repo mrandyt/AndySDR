@@ -163,7 +163,7 @@ def survey_audit(rows, step, sweeps, hop=0):
 
 # The daily HF survey (Settings / Scan tab): sweeps 0.15-28 MHz whenever the radio is idle and writes one report a day.
 HF_DAILY_DEFAULTS = {"on": False, "at": "08:00", "lo": 150000, "hi": 28000000, "step": 5000, "mode": "AM",
-                     "idle_min": 10, "push": True}
+                     "idle_min": 10, "push": True, "stop_at": "", "stop_next": 0}
 
 AUTO_CENTRE_MIN = 150.0        # Hz - below this the VFO is close enough, leave it
 AUTO_CENTRE_MAX = 2500.0       # Hz - above this a measured offset is a neighbouring carrier, not cold-start drift: do not auto-jump
@@ -2699,22 +2699,47 @@ class Radio:
             c["on"] = bool(c["on"])
             hh, mm = [int(x) for x in str(c["at"]).split(":")[:2]]
             c["at"] = f"{hh % 24:02d}:{mm % 60:02d}"
+            if "stop_at" in (cfg or {}):                      # a one-off time to switch the survey off by itself
+                c["stop_at"], c["stop_next"] = self._hf_stop_time(cfg.get("stop_at"))
             self.s["hf_daily"] = c
             self._hf_next = 0.0
             if not c["on"]:
-                self._hf_stash = None
-                sv = getattr(self, "survey", None)
-                if sv and sv.get("tag") == "hf":
-                    self._hf_closing = True
-                    try:
-                        if sv["sweeps"]:
-                            self.hf_report(sv, final=True)   # switched off: report what there is so far
-                        self._stop_scan()
-                    finally:
-                        self._hf_closing = False
+                c["stop_at"], c["stop_next"] = "", 0          # switched off by hand: a stop time no longer means anything
+                self._hf_stop_survey()                        # report what there is so far
             self.s.save()
             self._push_state(True)
         self.call(do)
+
+    @staticmethod
+    def _hf_stop_time(text, now=None):
+        """('HH:MM', next time that clock time comes round) for the one-off stop time, or ('', 0) for none."""
+        text = str(text or "").strip()
+        if not text:
+            return "", 0
+        try:
+            hh, mm = [int(x) for x in text.split(":")[:2]]
+        except ValueError:
+            return "", 0
+        now = time.time() if now is None else now
+        lt = time.localtime(now)
+        t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh % 24, mm % 60, 0, 0, 0, -1))
+        return f"{hh % 24:02d}:{mm % 60:02d}", (t if t > now + 5 else t + 86400)
+
+    def _hf_stop_survey(self):
+        """Stop the HF survey (running or set aside) and report what it has heard so far."""
+        sv = getattr(self, "survey", None)
+        mine = sv if sv and sv.get("tag") == "hf" else getattr(self, "_hf_stash", None)
+        self._hf_stash = None
+        if not mine:
+            return
+        self._hf_closing = True
+        try:
+            if mine.get("sweeps"):
+                self.hf_report(mine, final=True)
+            if sv is mine:
+                self._stop_scan()
+        finally:
+            self._hf_closing = False
 
     def _hf_next_report(self, now):
         c = self._hf_cfg()
@@ -2736,6 +2761,15 @@ class Radio:
         """Once a second: finish the day's HF survey at the report time and start the next, or (re)start it when idle."""
         c = self._hf_cfg()
         if not c["on"] or not self.dev:
+            return
+        if c.get("stop_next") and now >= c["stop_next"]:      # the one-off stop time has come: switch the survey off
+            at = c.get("stop_at") or ""
+            c["on"], c["stop_at"], c["stop_next"] = False, "", 0
+            self.s["hf_daily"] = c
+            self._hf_stop_survey()
+            self.s.save()
+            self._emit("event", {"level": "info", "text": f"Daily HF survey switched off at {at} as you asked"})
+            self._push_state(True)
             return
         if not getattr(self, "_hf_next", 0):
             self._hf_next = self._hf_next_report(now)
