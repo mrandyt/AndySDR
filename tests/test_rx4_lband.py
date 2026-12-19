@@ -151,6 +151,19 @@ rx._keep(time.time())
 check("beyond 7 kHz is never followed", abs(rx.trim - (420.0 - 3850.0)) < 1)
 rx.trim = 420.0
 
+# 4b. an AERO channel has neighbours: the automatic follower stays out of it (the Centre on carrier button is for that)
+rx.s["rx4_mode"] = "p1200"
+rx._centre_t = 0
+r1.meas = (300.0, 15.0)
+t_before = rx.trim
+rx._keep(time.time())
+check("AERO mode: no automatic following", rx.trim == t_before)
+rx.s["rx4_mode"] = "stdc"
+rx._centre_t = 0
+rx._keep(time.time())
+check("STD-C mode: still follows", rx.trim == t_before + 300.0)
+rx.trim = 420.0
+
 # 5. lock keeper: unlocked for a long time with a carrier there -> restart the decoder once
 r1.meas = (50.0, 9.0)
 rx._unlocked_since = time.time() - L.LOCK_KEEP_RESTART_S - 5

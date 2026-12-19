@@ -386,8 +386,10 @@ class LbandRx:
         if self._unlocked_since is None:
             self._unlocked_since = now
         # warm-up auto-centre: follow a small drift in software
+        # STD-C only: it is one lone carrier.  An AERO channel has neighbours a few kHz either side, so the reading hops between
+        # them (19 Dec: +413, -2030, +306, -171 Hz every 18 s) and drags the tuning off - there use the Centre on carrier button.
         if m and snr is not None and snr > 6 and AUTO_CENTRE_MIN < abs(m[0]) <= AUTO_CENTRE_MAX \
-                and now - self._centre_t > AUTO_CENTRE_EVERY:
+                and self.cfg()["mode"] == "stdc" and now - self._centre_t > AUTO_CENTRE_EVERY:
             go = True
             if abs(m[0]) > AUTO_CENTRE_NEAR:             # a long way off: could be a neighbour, so see it twice before following
                 prev = getattr(self, "_far", None)
