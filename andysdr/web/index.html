@@ -287,6 +287,7 @@
     <button class="tab" data-tab="ft8">FT8 / WSPR <span class="tab-badge" id="ft8Badge" hidden>0</span></button>
     <button class="tab" data-tab="morse">MORSE</button>
     <button class="tab" data-tab="rtty">RTTY <span class="tab-badge" id="rttyBadge" hidden>0</span></button>
+    <button class="tab" data-tab="navtex">NAVTEX <span class="tab-badge" id="nvxBadge" hidden>0</span></button>
     <button class="tab" data-tab="rx3r">DISCONE DETAILS</button>
     <button class="tab" data-tab="mesh">MESHCORE <span class="tab-badge" id="meshBadge" hidden></span></button>
     <button class="tab" data-tab="img">WEATHER IMAGES</button>
@@ -327,6 +328,12 @@
       <span class="small muted">12 ready-made channels: DWD weather fax, DWD text forecasts (RTTY) and VOLMET aviation weather (voice).</span>
       <label>into bank <select id="hfwBank"></select></label>
       <button class="btn primary" id="hfwAdd">Add HF weather stations</button>
+    </div>
+    <div class="row wrapline import-box" data-help="navtex">
+      <b>NAVTEX</b>
+      <span class="small muted">3 ready-made channels: 518 kHz, 490 kHz and 4209.5 kHz (ships' weather and warnings as text, USB).</span>
+      <label>into bank <select id="nvxBank"></select></label>
+      <button class="btn primary" id="nvxAdd">Add NAVTEX channels</button>
     </div>
     <div class="mempager" id="memPagerTop" data-help="mempages"></div>
     <div class="tablewrap">
@@ -484,6 +491,25 @@
     </div>
     <p class="small muted" style="margin:6px 0">RTTY is a very old text mode. The German weather service (DWD) sends forecasts and observations this way on 4583, 7646 and 10100.8 kHz, all day. Tune one of those (MEMORY page, bank HF WEATHER, or the <b>HF weather</b> button there) and the text appears below line by line. A dot (·) marks a character that could not be read; odd letters mean a weak signal or a slightly off frequency: nudge the dial and watch the signal quality.</p>
     <pre class="console decwin" id="rttyLog"></pre>
+  </div>
+  <div class="tabpage" id="tab-navtex">
+    <div class="row wrapline" data-help="navtex">
+      <b>Tune</b>
+      <button class="btn primary nvxTune" data-freq="517000" title="518 kHz: the international NAVTEX channel, always English. Tunes 517.0 kHz USB.">518 kHz</button>
+      <button class="btn primary nvxTune" data-freq="489000" title="490 kHz: national NAVTEX, usually in the local language. Tunes 489.0 kHz USB.">490 kHz</button>
+      <button class="btn primary nvxTune" data-freq="4208500" title="4209.5 kHz: national NAVTEX on HF. Tunes 4208.5 kHz USB.">4209.5 kHz</button>
+      <span class="led" id="nvxLed"></span> <span class="small" id="nvxStat">Not tuned to a NAVTEX channel</span>
+      <span class="grow"></span>
+      <a class="btn" id="nvxSave" href="#" download="andysdr-navtex.txt" title="Save the messages shown here as a text file">Save text</a>
+    </div>
+    <div class="row wrapline" data-help="navtex">
+      <label class="small" title="While the daily HF survey is sweeping, a signal on 518, 490 or 4209.5 kHz makes AndySDR stop sweeping, tune that channel, read the messages, and then carry on with the survey. It never does this while you are using the radio or a satellite pass is being recorded."><input type="checkbox" id="nvxAuto"> Listen by itself when the HF survey hears NAVTEX</label>
+      <span class="small muted" id="nvxAutoInfo"></span>
+      <span class="grow"></span>
+      <button class="btn" id="nvxRefresh" title="Read the saved messages again">Refresh</button>
+    </div>
+    <p class="small muted" style="margin:6px 0">NAVTEX is the ships' text service: gale warnings, navigation warnings and sea-area forecasts, sent by coast stations in a 10-minute slot of their own every 4 hours. 518 kHz is always English, 490 kHz is the local language, and 4209.5 kHz is a national service on HF. The first letter of a message is the station that sent it (on 518 kHz, UK: E Niton, G Cullercoats, O Portpatrick; Ireland: W Valentia, Q Malin Head), but the same letters are used by other countries, so treat a name as a guess. The second letter is the subject: A navigation warning, B weather warning, D search and rescue, E forecast. Night time is best. Every message is also kept in HISTORY.</p>
+    <div id="nvxList" class="nvx-list"></div>
   </div>
   <div class="tabpage" id="tab-mesh">
     <div class="card sat-card" id="msdrCard" data-help="meshsdr">

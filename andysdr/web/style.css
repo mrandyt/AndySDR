@@ -2193,3 +2193,11 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 #zombTable tr.zdesc td { font-size: 12.5px; color: var(--muted); padding: 6px 12px 10px; }
 .zup { color: #3ccf6a; }
 #zombTable .nowrap { white-space: nowrap; }
+
+/* NAVTEX tab (2.3.7) */
+.nvx-list { display: flex; flex-direction: column; gap: 8px; }
+.nvx-msg { border: 1px solid var(--line); border-radius: 8px; background: #0b0d10; padding: 8px 10px; }
+.nvx-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 12px; color: var(--muted, #9aa4b2); margin-bottom: 4px; }
+.nvx-head b { color: var(--accent); font-size: 14px; }
+.nvx-body { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 13px; color: #b9f5c4; }
+.nvx-empty { color: var(--muted, #9aa4b2); font-size: 13px; padding: 10px 2px; }

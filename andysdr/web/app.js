@@ -373,6 +373,7 @@ function onJSON(m) {
     case "acars": addAcars(d); break;
     case "hfdl_msg": hfdlAdd(d); break;
     case "rtty": rttyOn(d); break;
+    case "navtex": nvxOn(d); break;
     case "hfdl_band": HFDL.band = `${d.label.replace(/ \(.*\)/, "")}${d.auto ? " (auto)" : ""}`; hfdlRender(); break;
     case "acars_info": acarsInfoShow(d); break;
     case "sonde": addSonde(d); break;
@@ -417,7 +418,7 @@ function onJSON(m) {
     case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
-    case "msg_results": renderHist(d); break;
+    case "msg_results": if (d.tag === "navtex") nvxRows(d); else renderHist(d); break;
     case "event": if (typeof rx2OnEvent === "function") rx2OnEvent(d); toast(d.text, d.level); if (d.level === "error") decLine("! " + d.text); break;
     case "bm_tg": renderBmTg(d); TGP.prof = d; renderTgPanel(); break;
     case "bm_tg_all": TGP.all = d.all || []; renderTgAll(); break;
@@ -1958,6 +1959,7 @@ function tabEffects(name) {
   if (name === "zomb") { send({ cmd: "zombie_status" }); zombRender(); }
   if (name === "ais") setTimeout(() => { $("aisBadge").hidden = true; aisStat(); aisRenderTable(); aisDraw(); }, 0);
   if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
+  if (name === "navtex") { NVX.unseen = 0; $("nvxBadge").hidden = true; nvxFetch(); nvxRender(); }
   if (name === "sonde") { DL.unS = 0; dlBadges(); renderSondes(); }
   if (name === "ism") { ISM.unseen = 0; ismBadge(); renderIsm(); ismStat(); }
   if (name === "adsb") setTimeout(() => { adsbBadge(); renderAdsbTable(); adsbStat(); adsDraw(); }, 0);
@@ -2047,7 +2049,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "rx3r", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec) and the zombie satellites", ["rx2", "zomb"]],
   ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
 ];
@@ -2117,6 +2119,14 @@ function renderMemory() {
     const empty = bks.findIndex((b, i) => i > 0 && !Object.keys(b.channels).length);
     hb.innerHTML = Array.from({ length: 10 }, (_, b) => `<option value="${b}">${b} \u2013 ${esc(MEM.banks[b].name)} (${Object.keys(MEM.banks[b].channels).length})</option>`).join("");
     hb.value = keep !== "" && hb.dataset.touched ? keep : String(have >= 0 ? have : empty >= 0 ? empty : 9);
+  }
+  {   // NAVTEX picker: the bank already called NAVTEX, else the first empty bank (never one you have filled)
+    const nb = $("nvxBank"), keep = nb.value;
+    const bks = Array.from({ length: 10 }, (_, i) => MEM.banks[i]);
+    const have = bks.findIndex((b) => b.name === "NAVTEX");
+    const empty = bks.findIndex((b, i) => i > 0 && !Object.keys(b.channels).length);
+    nb.innerHTML = Array.from({ length: 10 }, (_, b) => `<option value="${b}">${b} \u2013 ${esc(MEM.banks[b].name)} (${Object.keys(MEM.banks[b].channels).length})</option>`).join("");
+    nb.value = keep !== "" && nb.dataset.touched ? keep : String(have >= 0 ? have : empty >= 0 ? empty : 9);
   }
   const chs = MEM.banks[curBank].channels;
   const keys = Object.keys(chs).sort((a, b) => a - b);
@@ -2598,6 +2608,84 @@ function rttyOn(d) {
 $("rttyStart").onclick = () => send({ cmd: "decoder", id: S.decoder === "rtty" ? "" : "rtty" });
 $("rttyClear").onclick = () => { RTTY.rows = []; send({ cmd: "rtty_clear" }); rttyList(); };
 setInterval(() => { if ($("tab-rtty").classList.contains("active")) rttyRender(); }, 2000);
+
+/* ----- NAVTEX tab (2.3.7): ships' weather and warnings as text on 518 / 490 / 4209.5 kHz ----- */
+const NVX = { rows: [], unseen: 0, timer: 0 };
+// dial settings are USB, so the 1 kHz audio tone sits on the channel frequency
+const NAVTEX_CH = [
+  { freq: 517000, mode: "USB", name: "NAVTEX 518 kHz", tag: "NAVTEX", decoder: "" },
+  { freq: 489000, mode: "USB", name: "NAVTEX 490 kHz", tag: "NAVTEX", decoder: "" },
+  { freq: 4208500, mode: "USB", name: "NAVTEX 4209.5 kHz", tag: "NAVTEX", decoder: "" },
+];
+function nvxChan(f) { return f >= 4000000 ? "4209.5 kHz" : f >= 500000 ? "518 kHz" : "490 kHz"; }
+function nvxRender() {
+  const lis = S.navtex_listen, st = S.navtex;
+  const led = $("nvxLed"), el = $("nvxStat");
+  if (lis) {
+    led.className = "led amber on";
+    el.textContent = `Listening on ${lis.name}, started by the HF survey · ${lis.msgs} message${lis.msgs === 1 ? "" : "s"} so far. The survey carries on afterwards.`;
+  } else if (st) {
+    const rec = /^receiving/.test(st.state);
+    led.className = "led" + (rec ? " on" : /^last/.test(st.state) ? " on" : st.state === "listening" ? " amber on" : "");
+    el.textContent = `NAVTEX at ${(S.freq / 1000).toFixed(1)} kHz: ` + (st.state === "no NAVTEX tones" ? "no NAVTEX tones heard (yet)" : st.state) + (st.chars ? ` · ${st.chars} characters read` : "");
+  } else {
+    led.className = "led";
+    el.textContent = "Not tuned to a NAVTEX channel. Press one of the buttons, or leave automatic listening on.";
+  }
+  const a = $("nvxAuto");
+  if (a && document.activeElement !== a) a.checked = S.navtex_auto !== false;
+  $("nvxAutoInfo").textContent = S.navtex_auto === false ? "Off: only what you tune yourself is read." :
+    (S.hf_daily && S.hf_daily.on ? "On: the daily HF survey is running, so this works by itself." : "On, but it only works while the daily HF survey is switched on (SETTINGS).");
+}
+function nvxFetch() { send({ cmd: "msg_search", kind: "navtex", days: 30, limit: 300, tag: "navtex" }); }
+function nvxRows(d) {
+  // the same warning is sent again at the next slot: show it once, with how many times it was heard
+  const seen = new Map(), out = [];
+  for (const r of d.rows || []) {            // newest first
+    const k = r.who + "|" + r.text;
+    const hit = seen.get(k);
+    if (hit) { hit.n++; hit.first = r.ts; continue; }
+    const o = Object.assign({ n: 1, first: r.ts }, r);
+    seen.set(k, o); out.push(o);
+  }
+  NVX.rows = out;
+  nvxList();
+}
+function nvxTime(ts) {
+  const t = new Date(ts * 1000);
+  return t.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function nvxList() {
+  const box = $("nvxList");
+  if (!NVX.rows.length) {
+    box.innerHTML = '<div class="nvx-empty">No NAVTEX messages yet. Press one of the Tune buttons above (the HF antenna works best, at night), or leave automatic listening on and the HF survey will find them.</div>';
+  } else {
+    box.innerHTML = NVX.rows.map((r) => {
+      const w = String(r.who || ""), stn = w.slice(0, 1), subj = w.slice(1, 2), num = w.slice(2);
+      return `<div class="nvx-msg"><div class="nvx-head"><b>${esc(stn)}${esc(subj)}${esc(num)}</b><span>station ${esc(stn)}</span><span>${esc(r.to)}</span>` +
+        `<span>${r.freq ? nvxChan(r.freq) : ""}</span><span>${nvxTime(r.ts)}</span>` +
+        (r.n > 1 ? `<span>heard ${r.n} times since ${nvxTime(r.first)}</span>` : "") + `</div><pre class="nvx-body">${esc(r.text)}</pre></div>`;
+    }).join("");
+  }
+  const txt = NVX.rows.map((r) => `${r.who}  ${r.to}  ${r.freq ? nvxChan(r.freq) : ""}  ${nvxTime(r.ts)}\r\n${String(r.text).replace(/\n/g, "\r\n")}\r\n`).join("\r\n");
+  const a = $("nvxSave"); if (a.dataset.url) URL.revokeObjectURL(a.dataset.url);
+  a.dataset.url = a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
+}
+function nvxOn(d) {
+  if ($("tab-navtex").classList.contains("active")) { clearTimeout(NVX.timer); NVX.timer = setTimeout(nvxFetch, 500); }
+  else { NVX.unseen++; const b = $("nvxBadge"); b.textContent = NVX.unseen > 99 ? "99+" : NVX.unseen; b.hidden = false; }
+}
+document.querySelectorAll(".nvxTune").forEach((b) => { b.onclick = () => send({ cmd: "tune", freq: +b.dataset.freq, mode: "USB" }); });
+$("nvxAuto").onchange = () => send({ cmd: "navtex_auto", on: $("nvxAuto").checked });
+$("nvxRefresh").onclick = nvxFetch;
+$("nvxBank").onchange = () => { $("nvxBank").dataset.touched = "1"; };
+$("nvxAdd").onclick = () => {
+  const bank = +$("nvxBank").value, b = MEM && MEM.banks[bank];
+  // only name the bank when it is empty or already the NAVTEX bank - a bank you filled keeps its name
+  const nameIt = b && (!Object.keys(b.channels).length || b.name === "NAVTEX");
+  send({ cmd: "mem_add_many", bank, bank_name: nameIt ? "NAVTEX" : undefined, channels: NAVTEX_CH });
+};
+setInterval(() => { if ($("tab-navtex").classList.contains("active")) nvxRender(); }, 2000);
 function dlHello(d) {
   DL.acars = d.acars || []; DL.sondes = {}; (d.sondes || []).forEach((r) => (DL.sondes[r.id] = r));
   DL.dirA = d.acars_dir || ""; DL.dirS = d.sonde_dir || "";
@@ -6095,7 +6183,7 @@ const HELP = {
   health: ["Station health", "AndySDR watches its own receivers and tells you (on screen, the tablet app and ntfy) when something goes wrong: a receiver's background noise during a satellite pass jumps 10 dB or more above its usual at the same gain (a loose or wet aerial plug, a damaged lead, a new noise source – a loose SMA once raised it 25-40 dB), the main receiver overloads more than 100 times in 10 minutes, or ADS-B runs for half an hour in the day without hearing one aircraft. Switch it under Settings > Alerts."],
   sigtones: ["Tones under and in FM", "On NFM the display shows the CTCSS tone (CT 94.8) or the DCS code (DCS 023N) a station sends under its voice. Every inverted DCS code is the same signal as another normal one (023I is 047N), so the normal one is shown, as radio programming software lists them. DTMF key tones (0-9 * # A-D) and five-tone selcall (ZVEI-1, CCIR) are read from the audio by themselves, shown as a message and kept in HISTORY. No decoder needs choosing."],
   rds: ["RDS – FM station names", "On WFM (FM broadcast) the display shows the station name, its programme type and the scrolling radio text that the station sends on its 57 kHz RDS subcarrier, e.g. BBC R2 · Pop music · Now playing... Hover over it for the whole text and the PI code. Each new station heard is kept in HISTORY. The RSP2's FM notch (Device settings) weakens broadcast FM, so switch it off if a station shows no name."],
-  navtex: ["NAVTEX", "Ships' weather forecasts, gale warnings and navigation warnings sent as text from coast stations (Niton, Cullercoats, Portpatrick and others round Europe). Tune 517.0 kHz USB for 518 kHz (English), 489.0 kHz USB for 490 kHz (local language) or 4208.5 kHz USB for 4209.5 kHz, using the HF antenna. AndySDR finds the two tones itself, so the dial does not need to be exact. The display shows what it is receiving; each finished message (ZCZC to NNNN) goes into HISTORY with its station letter, subject (A navigation warning, B weather warning, D search and rescue, E forecast) and full text. Each station sends in its own time slot every 4 hours, and night-time reception is best."],
+  navtex: ["NAVTEX", "Ships' weather forecasts, gale warnings and navigation warnings sent as text from coast stations (Niton, Cullercoats, Portpatrick and others round Europe). Tune 517.0 kHz USB for 518 kHz (English), 489.0 kHz USB for 490 kHz (local language) or 4208.5 kHz USB for 4209.5 kHz, using the HF antenna. AndySDR finds the two tones itself, so the dial does not need to be exact. The display shows what it is receiving; each finished message (ZCZC to NNNN) goes into HISTORY with its station letter, subject (A navigation warning, B weather warning, D search and rescue, E forecast) and full text. Each station sends in its own time slot every 4 hours, and night-time reception is best. The NAVTEX tab has a button for each channel and lists every message it has read. The MEMORY page has an Add NAVTEX channels button. While the daily HF survey is running, a signal on one of the three channels makes AndySDR stop sweeping, tune that channel, read the messages and then carry on with the survey; untick the box on the NAVTEX tab to stop that. It never does this while you are using the radio or a satellite pass is being recorded."],
   meteors: ["Meteor scatter", "The French GRAVES space-surveillance radar transmits on 143.050 MHz. From the UK it is normally silent, but a meteor burning up leaves an ionised trail that reflects it for a moment: a ping or whistle near 1 kHz. Tune 143.049 MHz USB (or use the scheduler preset) and AndySDR counts every ping – the display shows pings this hour and today, each ping goes into HISTORY, and a spreadsheet per day is kept in the meteors folder. Counts are highest around dawn and in meteor showers (Geminids about 13-14 December, Quadrantids early January, Perseids mid August). The 137 MHz V-dipole is close enough in frequency to work well too."],
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],

@@ -41,3 +41,18 @@ def test_inverted():
 
 def test_active():
     assert navtex.active(517000, "USB") and not navtex.active(145000000, "USB")
+
+
+def test_long_message_with_a_running_clock():
+    """The tone finder runs every 5 s of real time: it must not move the centre in the middle of a message."""
+    clk = [1_800_000_000.0]
+    long_msg = "ZCZC EA43\n" + "WZ 1235 SW 8 GALE WARNING THAMES DOVER WIGHT PORTLAND PLYMOUTH. VIS GOOD.\n" * 4 + "NNNN"
+    for noise in (0.0, 0.1):
+        a = navtex.encode(long_msg, centre=1300, noise=noise, lead=70)
+        nv = navtex.Navtex(clock=lambda: clk[0])
+        out = []
+        for i in range(0, len(a), 4800):
+            clk[0] += 0.1
+            out += nv.feed(a[i:i + 4800])
+        assert out and out[0]["text"].count("GALE WARNING THAMES DOVER WIGHT PORTLAND PLYMOUTH") == 4, (noise, out)
+        assert nv.tones_now(10)

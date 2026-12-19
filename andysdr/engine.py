@@ -246,6 +246,8 @@ class Radio:
         self._rds_logged = None
         self.mpt = mpt1327.Mpt1327()       # MPT1327 trunking control channel
         self.navtex = navtex.Navtex()        # NAVTEX maritime text on 518 / 490 / 4209.5 kHz
+        self._nvx = None                     # a NAVTEX listen that the HF survey started (2.3.7)
+        self._nvx_cool = {}                  # channel id -> time before which the survey may not start another listen
         self.meteors = meteorscatter.MeteorCounter(os.path.join(data_dir(), "meteors"))   # GRAVES radar pings
         self.health = StationHealth(os.path.join(data_dir(), "health.json"), alert=self._health_alert)
         from .warmup import WarmupLog
@@ -2663,6 +2665,11 @@ class Radio:
     def _survey_clock(self, now):
         """Once a second: end a timed survey, start a planned one."""
         self._hf_clock(now)
+        try:
+            self._navtex_clock(now)
+        except Exception:      # noqa: BLE001
+            swallowed(log, "engine:navtex_clock")
+            self._nvx = None
         sv = self.survey
         if sv and sv.get("until") and now >= sv["until"] and self.job is None:
             self._stop_scan()
@@ -2682,6 +2689,92 @@ class Radio:
                 self._stop_scan()
             self._emit("event", {"level": "info", "text": f"Planned band survey starting: {p['lo'] / 1e6:g}–{p['hi'] / 1e6:g} MHz"})
             self.start_search(p["lo"], p["hi"], p["step"], p.get("mode"), "log", p.get("dur"))
+
+    # ------------------------------------------------------------------ NAVTEX listening (2.3.7)
+    NAVTEX_MAX_SECS = 12 * 60        # a station's slot is 10 minutes long
+    NAVTEX_FIND_SECS = 60            # no tones this long after tuning: it was a false alarm
+    NAVTEX_QUIET_SECS = 75           # tones gone this long: the transmission is over
+    NAVTEX_COOL_MISS = 30 * 60       # after a false alarm the survey leaves that channel alone this long
+    NAVTEX_COOL_HIT = 6 * 60         # after a real broadcast, this long
+
+    def _navtex_emit(self, m):
+        """One finished NAVTEX message: tell the screen, the message history and the log."""
+        self._emit("navtex", {"who": m["id"], "to": m["subject"], "text": m["text"], "freq": int(self.freq)})
+        self._emit("event", {"level": "info", "text": f"NAVTEX {m['id']}: {m['subject']}"})
+        if self._nvx:
+            self._nvx["msgs"] += 1
+
+    def set_navtex_auto(self, on):
+        def do():
+            self.s["navtex_auto"] = bool(on)
+            self.s.save()
+            self._push_state(True)
+        self.call(do)
+
+    def _navtex_heard(self, now):
+        """The NAVTEX channel the running HF survey has just heard a signal on (and may listen to), or None."""
+        sv = self.survey
+        if not (sv and sv.get("tag") == "hf"):
+            return None
+        for f, r in list(sv["rows"].items()):
+            ch = navtex.channel_for(f)
+            if ch and r["last"] >= now - 90 and now >= self._nvx_cool.get(ch["id"], 0):
+                return ch
+        return None
+
+    def _navtex_free(self, now):
+        """True when nothing else wants the radio for the next few minutes."""
+        if self.job is not None or self.decoders.active or self.ft8hop.on or self.rec is not None:
+            return False
+        if self.scheduler_busy() or getattr(self, "_hfdl_hop", None):
+            return False
+        return now - float(getattr(self, "last_user", 0) or 0) >= 120
+
+    def _navtex_clock(self, now):
+        """Once a second: start a listen when the HF survey hears NAVTEX, and end it when the broadcast is over."""
+        if not self.dev:
+            return
+        nv = self._nvx
+        if nv is None:
+            if self.s.get("navtex_auto", True) and self.scan["state"] != "manual":
+                ch = self._navtex_heard(now) if self._navtex_free(now) else None
+                if ch:
+                    self._navtex_begin(ch, now)
+            return
+        taken = (self.job is not None or self.decoders.active or self.rec is not None or self.survey is not None
+                 or float(getattr(self, "last_user", 0) or 0) > nv["t0"] or abs(self.freq - nv["freq"]) > 100)
+        if taken:
+            self._navtex_end(now, "someone else is using the radio", 0)
+            return
+        age = now - nv["t0"]
+        if age > self.NAVTEX_MAX_SECS:
+            self._navtex_end(now, "time is up", self.NAVTEX_COOL_HIT)
+        elif not self.navtex.last_tones:
+            if age > self.NAVTEX_FIND_SECS:
+                self._navtex_end(now, "no NAVTEX tones, so it was not NAVTEX", self.NAVTEX_COOL_MISS)
+        elif now - self.navtex.last_tones > self.NAVTEX_QUIET_SECS:
+            self._navtex_end(now, "the broadcast is over", self.NAVTEX_COOL_HIT)
+
+    def _navtex_begin(self, ch, now):
+        """Take the radio from the HF survey, tune the NAVTEX channel and listen.  The survey is set aside, not ended."""
+        self._stop_scan()                                    # an HF survey is stashed here and carries on afterwards
+        self.channel = None
+        self._tune(ch["freq"], "USB", force=True)
+        self.navtex.reset()
+        self._nvx = {"id": ch["id"], "name": ch["name"], "freq": int(ch["freq"]), "t0": now, "msgs": 0}
+        self._emit("event", {"level": "info", "text": f"The survey heard something on {ch['short']}: listening for NAVTEX messages"})
+        self._push_state(True)
+
+    def _navtex_end(self, now, why, cool):
+        nv, self._nvx = self._nvx, None
+        part = self.navtex.partial()
+        if part:
+            self._navtex_emit(dict(part))
+        self._nvx_cool[nv["id"]] = now + cool
+        n = nv["msgs"] + (1 if part else 0)
+        self._emit("event", {"level": "info", "text": f"NAVTEX listen finished ({why}): {n} message{'' if n == 1 else 's'}. "
+                                                      "The HF survey carries on."})
+        self._push_state(True)
 
     # ------------------------------------------------------------------ daily HF survey (2.3.0)
     def _hf_cfg(self):
@@ -2753,8 +2846,8 @@ class Radio:
         c = self._hf_cfg()
         if self.job is not None or self.scan["state"] != "manual" or self.decoders.active or self.ft8hop.on or self.rec is not None:
             return False
-        if self.scheduler_busy() or getattr(self, "_hfdl_hop", None):
-            return False
+        if self.scheduler_busy() or getattr(self, "_hfdl_hop", None) or getattr(self, "_nvx", None):
+            return False                                     # (a NAVTEX listen has the radio for a few minutes)
         return now - float(getattr(self, "last_user", 0) or 0) >= float(c["idle_min"]) * 60
 
     def _hf_clock(self, now):
@@ -3071,6 +3164,9 @@ class Radio:
                        "step": self.s["search_step"], "mode": self.s["search_mode"],
                        "threshold": self.s["search_threshold_db"],
                        "until": (self.survey or {}).get("until"), "plan": self.s.get("survey_plan")},
+            "navtex_auto": bool(self.s.get("navtex_auto", True)),
+            "navtex_listen": ({"id": self._nvx["id"], "name": self._nvx["name"], "since": self._nvx["t0"], "msgs": self._nvx["msgs"]}
+                              if self._nvx else None),
             "hf_daily": dict(self._hf_cfg(), running=bool((self.survey or {}).get("tag") == "hf"),
                              waiting=bool(getattr(self, "_hf_stash", None)), next=getattr(self, "_hf_next", 0) or None,
                              sweeps=((self.survey or getattr(self, "_hf_stash", None)) or {}).get("sweeps", 0),
@@ -3230,8 +3326,7 @@ class Radio:
                                               "text": f"{p['snr']} dB, Doppler {p['doppler']:+d} Hz", "freq": int(self.freq)})
                 if navtex.active(self.freq, self.mode) and out.get("audio_ungated") is not None:
                     for m in self.navtex.feed(out["audio_ungated"]):
-                        self._emit("navtex", {"who": m["id"], "to": m["subject"], "text": m["text"], "freq": int(self.freq)})
-                        self._emit("event", {"level": "info", "text": f"NAVTEX {m['id']}: {m['subject']}"})
+                        self._navtex_emit(m)
                 if self.mode == "WFM" and out.get("mpx") is not None and self.rds.feed(out["mpx"]):
                     inf = self.rds.info()
                     if inf and inf["ps"] and (inf["pi"], inf["ps"]) != self._rds_logged:

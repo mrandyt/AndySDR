@@ -20,6 +20,24 @@ BAUD = 100
 SPB = FS // BAUD               # 80 samples per bit
 SHIFT = 170.0
 CHANNELS = ((517000, 519000, 518000), (489000, 491000, 490000), (4208500, 4210500, 4209500))
+# The three NAVTEX channels: the dial setting (USB, so the 1 kHz audio tone lands on the channel frequency) and the
+# channel frequency itself, which is what a band survey shows.
+CHANNEL_LIST = (
+    {"id": "518", "name": "NAVTEX 518 kHz (international, English)", "short": "518 kHz", "freq": 517000, "centre": 518000},
+    {"id": "490", "name": "NAVTEX 490 kHz (national language)", "short": "490 kHz", "freq": 489000, "centre": 490000},
+    {"id": "4209", "name": "NAVTEX 4209.5 kHz (HF, national)", "short": "4209.5 kHz", "freq": 4208500, "centre": 4209500},
+)
+SURVEY_TOL = 2500             # Hz: how close a band-survey line must be to a channel to count as NAVTEX
+
+
+def channel_for(freq, tol=SURVEY_TOL):
+    """The NAVTEX channel (a CHANNEL_LIST entry) that a survey line at `freq` Hz belongs to, or None."""
+    for ch in CHANNEL_LIST:
+        if abs(float(freq) - ch["centre"]) <= tol:
+            return ch
+    return None
+
+
 SUBJECTS = {"A": "Navigational warning", "B": "Meteorological warning", "C": "Ice report", "D": "Search & rescue",
             "E": "Weather forecast", "F": "Pilot service", "G": "AIS", "H": "LORAN", "J": "Satellite navigation",
             "K": "Other navaid", "L": "Navigational warning", "V": "Special service", "W": "Special service",
@@ -61,6 +79,18 @@ class Navtex:
         self.last = None                              # last finished message
         self.chars = 0
         self._t_find = 0.0
+        self.last_tones = 0.0                         # when the two tones were last seen (0 = never since tuning)
+
+    def partial(self):
+        """The message that was being received when the signal went, if enough of it arrived to be worth keeping."""
+        m = self.msg
+        if not m or len(m["body"]) < 40:
+            return None
+        hid = m["id"]
+        st, subj = (hid[:1], hid[1:2]) if len(hid) >= 2 else ("?", "?")
+        self.msg = None
+        return {"id": hid, "station": st, "subject": SUBJECTS.get(subj, subj) + " (incomplete)",
+                "text": m["body"].strip(), "t": m["start"]}
 
     # ---- tones -----------------------------------------------------------------------------------------------
     def _find_centre(self):
@@ -79,9 +109,18 @@ class Navtex:
         i = int(np.argmax(score))
         noise = np.median(p[ok]) + 1e-20
         if score[i] > 8 * noise:
+            if self.centre is not None:
+                # the tones are still where they were: stay put.  (A 2 s look can find a stronger-looking pair a
+                # little way off while one tone dominates, and moving the centre in the middle of a message garbles it.)
+                c = int(round(self.centre / (f[1] - f[0])))
+                s_cur = score[max(0, c - 2):c + 3].max() if 0 <= c < len(score) else 0.0
+                if s_cur > 8 * noise and (self.msg is not None or s_cur * 4 >= score[i]):
+                    self.last_tones = self.clock()
+                    return
             if self.centre is None or abs(self.centre - f[i]) > 30:
                 log.info("NAVTEX tones found at %.0f Hz (%.1f dB above the noise)", f[i], 10 * np.log10(score[i] / noise))
             self.centre = float(f[i])
+            self.last_tones = self.clock()
 
     # ---- audio in ---------------------------------------------------------------------------------------------
     def feed(self, audio):
@@ -124,8 +163,16 @@ class Navtex:
         mid = (int(np.argmax(k)) + SPB // 2) % SPB
         first = (mid - start) % SPB
         idx = np.arange(first, len(d), SPB)
-        self.bits.extend((d[idx] > 0).astype(np.int8).tolist())
-        self.disc = d[idx[-1] + 1:] if len(idx) else d
+        w = SPB // 4
+        idx = idx[idx + w < len(d)]
+        if len(idx):
+            # each bit is the average of the middle half of it, not one sample: that is what lets it stand some noise
+            cs = np.concatenate([[0.0], np.cumsum(d, dtype=np.float64)])
+            m = cs[idx + w + 1] - cs[np.maximum(idx - w, 0)]
+            self.bits.extend((m > 0).astype(np.int8).tolist())
+            self.disc = d[idx[-1] + 1:]
+        else:
+            self.disc = d
         return self._chars()
 
     # ---- bits to characters -------------------------------------------------------------------------------------
@@ -219,11 +266,16 @@ class Navtex:
             return {"state": f"last {self.last['id']} {self.last['subject']}", "chars": self.chars}
         return {"state": "listening" if self.centre else "no NAVTEX tones", "chars": self.chars}
 
+    def tones_now(self, secs=10.0):
+        """True while the two NAVTEX tones have been heard within the last `secs` seconds."""
+        return bool(self.last_tones) and self.clock() - self.last_tones <= secs
+
 
 # ---- test signal ---------------------------------------------------------------------------------------------
-def encode(text, centre=1000.0, noise=0.0, seed=1):
-    """48 kHz audio of `text` sent as NAVTEX FEC (for the tests)."""
-    seq = ["SIA"] * 16
+def encode(text, centre=1000.0, noise=0.0, seed=1, lead=16):
+    """48 kHz audio of `text` sent as NAVTEX FEC (for the tests).  `lead` is the number of phasing characters first
+    (a real station sends about ten seconds of them, which is 70)."""
+    seq = ["SIA"] * lead
     for ch in text:
         seq.append(ch)
     seq += ["SIA"] * 16

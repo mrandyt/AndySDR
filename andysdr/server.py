@@ -972,6 +972,8 @@ class Server:
                 r.plan_survey(m.get("plan"))
             elif cmd == "hf_daily":                      # the daily HF survey: on/off, report time
                 r.set_hf_daily(m.get("cfg") or {})
+            elif cmd == "navtex_auto":                   # listen to NAVTEX by itself when the HF survey hears it
+                r.set_navtex_auto(bool(m.get("on")))
             elif cmd == "hf_report":                     # make the HF report now (the survey keeps running)
                 r.call(lambda: r.hf_report(final=True))
             elif cmd == "manual":
@@ -1223,7 +1225,8 @@ class Server:
                 else:
                     rows = await asyncio.get_running_loop().run_in_executor(
                         None, lambda: r.msgdb.search(m.get("q", ""), m.get("kind", ""), m.get("days", 7), m.get("limit", 500)))
-                    self._reply(c, "msg_results", {"rows": rows, "counts": r.msgdb.counts(float(m.get("days") or 7))})
+                    self._reply(c, "msg_results", {"rows": rows, "counts": r.msgdb.counts(float(m.get("days") or 7)),
+                                                   "tag": str(m.get("tag") or "")[:16]})
             elif cmd == "replay_save":
                 name = r.replay_save(m.get("secs") or 30)
                 self._reply(c, "event", {"level": "info" if name else "warn",
