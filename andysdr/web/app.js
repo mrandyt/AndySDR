@@ -3342,6 +3342,7 @@ $("adsbTable").querySelector("tbody").addEventListener("click", (e) => {
   if (ADS.sel) send({ cmd: "adsb_lookup", icao: ADS.sel });
   const a = ADS.list.find((x) => x.icao === ADS.sel);
   if (a && a.lat != null) { ADS.view.lat = a.lat; ADS.view.lon = a.lon; ADS.view.user = true; }
+  else if (a) toast((a.flight || a.icao) + " has no position yet, so it cannot be shown on the map", "info");
   renderAdsbTable(); adsDraw();
 });
 // ADS-B can run on the discone (default) or on the RSP2 when a 1090 MHz aerial is plugged into it (17 Dec)
@@ -3521,7 +3522,10 @@ function adsRender() {
     ADS.hit.push([x, y, a.icao]);
     const em = ADS_EMER[a.squawk];
     if (em) { ctx.strokeStyle = `rgba(255,59,48,${0.5 + 0.5 * Math.sin(now / 200)})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.stroke(); }
-    if (ADS.sel === a.icao) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 15, 0, 7); ctx.stroke(); }
+    if (ADS.sel === a.icao) {                       // the aircraft picked in the list: a bold ring that shows on a light or a dark map
+      ctx.lineWidth = 6; ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.beginPath(); ctx.arc(x, y, 17, 0, 7); ctx.stroke();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = "#ffd60a"; ctx.beginPath(); ctx.arc(x, y, 17, 0, 7); ctx.stroke();
+    }
     ctx.save(); ctx.translate(x, y); ctx.globalAlpha = fade;
     if (a.trk != null) ctx.rotate((a.trk * Math.PI) / 180);
     ctx.beginPath();
@@ -3535,6 +3539,20 @@ function adsRender() {
       ctx.fillStyle = light ? "#34506a" : "#9fb0c3"; ctx.strokeText(t2, x + 12, y + 10); ctx.fillText(t2, x + 12, y + 10);
       ctx.globalAlpha = 1;
     }
+  }
+  const sa = ADS.sel ? draw.find((a) => a.icao === ADS.sel) : null;
+  if (sa) {                                         // on top of everything: a pulsing ring and a yellow name tag, even with labels off
+    const [x, y] = P(sa.lat, sa.lon), ph = (now % 1400) / 1400;
+    ctx.lineWidth = 2.5; ctx.strokeStyle = `rgba(255,214,10,${(1 - ph).toFixed(2)})`; ctx.beginPath(); ctx.arc(x, y, 17 + 26 * ph, 0, 7); ctx.stroke();
+    const alt = sa.ground ? "GND" : sa.alt != null ? (met ? Math.round(sa.alt * 0.3048) + "m" : "FL" + String(Math.round(sa.alt / 100)).padStart(3, "0")) : "";
+    const tag = (sa.flight || sa.icao) + (alt ? "  " + alt : "");
+    ctx.font = "bold 12px sans-serif"; ctx.textAlign = "left";
+    const tw = ctx.measureText(tag).width + 14, tx = Math.min(Math.max(4, x - tw / 2), w - tw - 4), ty = y - 52 < 4 ? y + 28 : y - 52;
+    ctx.fillStyle = "#ffd60a"; ctx.strokeStyle = "rgba(0,0,0,.9)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(tx, ty, tw, 22, 6); else ctx.rect(tx, ty, tw, 22); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#101820"; ctx.fillText(tag, tx + 7, ty + 15.5);
+    ctx.beginPath(); ctx.moveTo(x, ty < y ? ty + 22 : ty); ctx.lineTo(x, ty < y ? y - 19 : y + 19); ctx.lineWidth = 2; ctx.strokeStyle = "#ffd60a"; ctx.stroke();
+    setTimeout(adsDraw, 60);                        // keep the ring pulsing while it is selected
   }
   if (!draw.length) {
     ctx.fillStyle = light ? "#4a5a6a" : "#9fb0c3"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
