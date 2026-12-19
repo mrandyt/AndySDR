@@ -716,7 +716,7 @@ class Server:
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "zombie": r.zombies.status(),
-            "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": _ais_src(r) is not None, "src": _ais_src(r), "rx": r.s.get("ais_rx") or "rsp2"},
+            "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": _ais_src(r) is not None, "src": _ais_src(r), "rx": "dongle" if r.s.get("rsp2_hf_only") else (r.s.get("ais_rx") or "rsp2")},
             "ft8": r.decoders.ft8_history[-300:],
             "stdc": list(getattr(r.decoders, "stdc_recent", [])),
             "morse": {"text": r.decoders.morse_text[-2000:], "status": r.decoders.morse_status,
@@ -1483,7 +1483,7 @@ class Server:
             elif cmd == "ais_clear":
                 r.ais.clear()
             elif cmd == "ais_start":
-                rx = "dongle" if m.get("rx") == "dongle" else "rsp2"
+                rx = "dongle" if (m.get("rx") == "dongle" or r.s.get("rsp2_hf_only")) else "rsp2"   # the RSP2 has no VHF aerial when it is HF only (19 Dec)
                 r.s["ais_rx"] = rx
                 r.s.save()
                 loop = asyncio.get_running_loop()
@@ -1504,7 +1504,7 @@ class Server:
                 r.zombies.refresh_tles(bool(m.get("force")))
                 self._reply(c, "zombie", r.zombies.status())
             elif cmd == "zombie_listen":
-                zrx = "dongle" if m.get("rx") == "dongle" else "rsp2"
+                zrx = "dongle" if (m.get("rx") == "dongle" or r.s.get("rsp2_hf_only")) else "rsp2"
                 r.s["zombie_rx"] = zrx
                 r.s.save()
                 ok, text = await asyncio.get_running_loop().run_in_executor(None, lambda: r.zombies.listen(str(m.get("id", "")), m.get("i", 0), zrx))

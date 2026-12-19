@@ -211,7 +211,7 @@ class ZombieSats:
         obs = self.planner.observer()
         out = {"t": now, "have_sgp4": satpass.HAVE_SGP4, "observer": list(obs[:2]) if obs else None, "err": self.err,
                "fetching": self._tle_busy, "fetch": [self.fetch_n, self.fetch_total], "calculating": self._calc_busy, "sats": [], "recent": self.recent[:30],
-               "session": self._session_info(now), "rx": self.s.get("zombie_rx") or "rsp2", "live": dict(self.live)}
+               "session": self._session_info(now), "rx": "dongle" if self.s.get("rsp2_hf_only") else (self.s.get("zombie_rx") or "rsp2"), "live": dict(self.live)}
         if obs and not self._calc_busy and (obs != self._calc_obs or now - self._calc_t > 600) \
                 and any(str(z["norad"]) in self.planner.tle for z in CATALOGUE):
             self._calc_passes(now)

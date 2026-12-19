@@ -746,6 +746,7 @@ function renderState() {
   $("agcChk").checked = !!S.agc;
   $("autoGain").checked = !!S.auto_gain;
   if ($("hfOnly")) $("hfOnly").checked = !!S.hf_only;
+  try { hfOnlyRxSelects(); } catch (e) { /* page not ready */ }
   $("autoGainInfo").textContent = S.auto_gain && S.gain_eff != null ? `Strong signal – gain eased to ${S.gain_eff} (your knob: ${S.gain})` : "";
   $("gainAgc").classList.toggle("on", !!S.agc); $("gainAgc").style.fontWeight = S.agc ? "700" : "400"; $("gainAgc").textContent = S.agc ? "AGC ON" : "AGC OFF";
   renderQuick(); renderTop(); renderBw(); renderNotch(); renderHotspot();
@@ -3632,7 +3633,17 @@ function aisList() {
     return (typeof p === "string" ? p.localeCompare(q2) : p - q2) * dir; });
   return a;
 }
+function hfOnlyRxSelects() {                      // 19 Dec: the RSP2 only has the HF loop, so AIS and the zombie sats can only use the discone dongle
+  ["aisRx", "zombRx"].forEach((id) => {
+    const sel = $(id); if (!sel) return;
+    const o = sel.querySelector('option[value="rsp2"]'); if (!o) return;
+    const hf = typeof S !== "undefined" && !!(S && S.hf_only);
+    o.disabled = hf; o.textContent = hf ? "RSP2 (HF only – no VHF aerial)" : "RSP2";
+    if (hf && sel.value !== "dongle") sel.value = "dongle";
+  });
+}
 function aisStat() {
+  hfOnlyRxSelects();
   const r = window.RX3S, st = AIS.stats || {}, dongle = $("aisRx").value === "dongle";
   const run = AIS.active || !!(r && r.running && r.mode === "ais"), src = AIS.src || (r && r.running && r.mode === "ais" ? "dongle" : "");
   let t;
@@ -3845,6 +3856,7 @@ const zombAz = (a) => AZN[Math.round(a / 45) % 8] + " " + Math.round(a) + "°";
 function onZombie(d) {
   ZOMB.d = d; ZOMB.t = performance.now();
   if (d.rx && !ZOMB.rxSet) { $("zombRx").value = d.rx; ZOMB.rxSet = true; }
+  hfOnlyRxSelects();
   if (zombTabOpen()) zombRender();
 }
 function zombRender() {
