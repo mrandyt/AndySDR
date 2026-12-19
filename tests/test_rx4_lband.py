@@ -127,11 +127,29 @@ check("auto-centre: trim follows the carrier", rx.trim == 420.0)
 check("auto-centre: the dongle is not retuned", dev.center == L.DEFAULT_FREQ + L.SHIFT)
 check("auto-centre: new offset reaches the decoder", abs(r1.offsets[-1] - (420.0 - L.SHIFT)) < 1)
 
-# 4. a big jump is a neighbouring carrier, not drift: ignored
+# 4. a long way off (beyond 2.5 kHz) could be a neighbouring carrier: seen once it is not followed, seen twice running it is
 rx._centre_t = 0
 r1.meas = (6000.0, 15.0)
 rx._keep(time.time())
-check("a 6 kHz jump is not followed", rx.trim == 420.0)
+check("a single 6 kHz reading is not followed", rx.trim == 420.0)
+rx._centre_t = 0
+r1.meas = (6900.0, 15.0)                              # a different place a moment later: still not the same carrier
+rx._keep(time.time())
+check("two different far readings are not followed", rx.trim == 420.0)
+rx._centre_t = 0
+r1.meas = (-3900.0, 12.0)
+rx._keep(time.time())
+rx._centre_t = 0
+r1.meas = (-3850.0, 12.0)
+rx._keep(time.time())
+check("the same far carrier seen twice is followed (warm-up drift)", abs(rx.trim - (420.0 - 3850.0)) < 1)
+rx._centre_t = 0
+r1.meas = (9000.0, 15.0)
+rx._keep(time.time())
+rx._centre_t = 0
+rx._keep(time.time())
+check("beyond 7 kHz is never followed", abs(rx.trim - (420.0 - 3850.0)) < 1)
+rx.trim = 420.0
 
 # 5. lock keeper: unlocked for a long time with a carrier there -> restart the decoder once
 r1.meas = (50.0, 9.0)

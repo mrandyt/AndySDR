@@ -37,7 +37,11 @@ STALL_SECS = 4.0
 RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6
 DEFAULT_FREQ = 1537100000            # Alphasat STD-C NCS common channel, the one that locks at Andy's
 DEFAULT_GAIN = 40.0
-AUTO_CENTRE_MIN, AUTO_CENTRE_MAX = 150.0, 2500.0     # Hz: the same window the main receiver uses
+AUTO_CENTRE_MIN, AUTO_CENTRE_MAX = 150.0, 7000.0     # Hz: follow a carrier this far from the cursor (a dongle's warm-up drift is a few kHz; 19 Dec: 3 h lost at 3.9 kHz when this was 2.5 kHz)
+AUTO_CENTRE_NEAR = 2500.0            # Hz: inside this a single reading is enough; further out the same reading must be seen twice running
+AUTO_CENTRE_FAR_AGREE = 400.0        # Hz: "the same reading" for the far case
+AUTO_CENTRE_FAR_WITHIN_S = 120.0     # ... seen again within this long
+AUTO_CENTRE_FAR_SNR = 8.0            # dB: and the carrier must be clearly there
 AUTO_CENTRE_EVERY = 18.0
 LOCK_KEEP_RESTART_S = 150.0          # unlocked this long with a carrier there -> restart the decoder
 LOCK_KEEP_GAP_S = 600.0              # ... but not more often than this
@@ -384,9 +388,17 @@ class LbandRx:
         # warm-up auto-centre: follow a small drift in software
         if m and snr is not None and snr > 6 and AUTO_CENTRE_MIN < abs(m[0]) <= AUTO_CENTRE_MAX \
                 and now - self._centre_t > AUTO_CENTRE_EVERY:
-            self._centre_t = now
-            self.trim += m[0]
-            log.info("rx4: auto-centre %+.0f Hz (snr %.0f), trim now %+.0f Hz", m[0], snr, self.trim)
+            go = True
+            if abs(m[0]) > AUTO_CENTRE_NEAR:             # a long way off: could be a neighbour, so see it twice before following
+                prev = getattr(self, "_far", None)
+                go = (snr >= AUTO_CENTRE_FAR_SNR and prev is not None and now - prev[1] <= AUTO_CENTRE_FAR_WITHIN_S
+                      and abs(prev[0] - m[0]) <= AUTO_CENTRE_FAR_AGREE)
+                self._far = (m[0], now)
+            if go:
+                self._centre_t = now
+                self._far = None
+                self.trim += m[0]
+                log.info("rx4: auto-centre %+.0f Hz (snr %.0f), trim now %+.0f Hz", m[0], snr, self.trim)
         # lock keeper: a carrier is plainly there but the decoder has not locked for a long time
         if (now - self._unlocked_since > LOCK_KEEP_RESTART_S and now - self._restarted_t > LOCK_KEEP_GAP_S
                 and snr is not None and snr >= 6):
