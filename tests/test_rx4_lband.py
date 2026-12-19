@@ -189,5 +189,49 @@ check("same message from two receivers shown once", sum(1 for k, _ in out if k =
 dm._stdc_msg({"text": "a different message"}, freq=1537100000)
 check("Receiver 4's frequency is kept on its messages", out[-1][1]["freq"] == 1537100000)
 
+# 11. centre on the carrier by hand (19 Dec): moves the number, no retune, no decoder restart, works while locked
+rx.configure(enabled=True, device="rtlsdr:L4", gain=38)
+time.sleep(0.4)
+r2 = FakeRunner.made[-1]
+f0, ctr0, n_made = rx.cfg()["freq"], dev.center, len(FakeRunner.made)
+r2.meas = None
+ok, msg = rx.centre()
+check("centre: nothing measured -> a clear message, nothing moves", not ok and "No carrier" in msg and rx.cfg()["freq"] == f0)
+r2.meas = (800.0, 1.0)
+check("centre: a weak reading is not trusted", not rx.centre()[0])
+rx.trim = 120.0
+r2.meas = (-310.0, 12.0)
+r2.stats = {"lock": True}
+check("status shows how far the carrier is off the cursor", rx.status()["off_hz"] == -310)
+ok, msg = rx.centre()
+check("centre: moved onto the carrier while locked", ok and rx.cfg()["freq"] == f0 + 120 - 310 and rx.trim == 0.0)
+check("centre: the dongle is not retuned", dev.center == ctr0)
+check("centre: the decoder is not restarted", len(FakeRunner.made) == n_made and not r2.stopped)
+check("centre: the decoder's offset is unchanged", abs((rx.cfg()["freq"] + rx.trim - dev.center) - (f0 + 120 - 310 - dev.center)) < 1)
+r2.meas = (3.0, 12.0)
+ok, msg = rx.centre()
+check("centre: already centred says so and changes nothing", ok and "Already" in msg and rx.cfg()["freq"] == f0 - 190)
+
+# 12. channel width: stored, bounded, handed to the running decoder's feed
+class Bridge:
+    lp = None
+    def set_lowpass(self, w): Bridge.lp = w
+r2.bridge = Bridge()
+rx.configure(bw=10000)
+check("width: 10 kHz stored and applied live", rx.cfg()["bw"] == 10000 and Bridge.lp == 10000)
+rx.configure(bw=0)
+check("width: 0 = default, no extra filter", rx.cfg()["bw"] == 0 and Bridge.lp == 0)
+try:
+    rx.configure(bw=500)
+    check("width: 500 Hz refused", False)
+except ValueError:
+    check("width: 500 Hz refused", rx.cfg()["bw"] == 0)
+hub2 = R.ReceiverHub(radio)
+ok, err = hub2.command("stdc", "bandwidth", value=25000)
+check("width: the receiver list command reaches Receiver 4", ok and rx.cfg()["bw"] == 25000)
+ok, err = hub2.command("meteor", "bandwidth", value=25000)
+check("width: other receivers still refuse it", not ok)
+rx.configure(bw=0)
+
 print("ALL OK" if not fails else "FAILED")
 sys.exit(1 if fails else 0)

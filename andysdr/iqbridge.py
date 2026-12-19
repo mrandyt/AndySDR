@@ -41,6 +41,11 @@ class IqBridge:
         self._resamp = None
         self.cmds = []                    # (cmd, value) received from the client – informational
         self.tap = None                   # optional callback(complex iq at the client's rate, wanted signal at DC) – used by AERO's carrier finder
+        self.lp_hz = 0                    # optional extra channel filter in front of the client: total width in Hz around the wanted signal (0 = none).
+                                          # Applied after the tap, so the carrier finder still sees the whole stream.
+        self._lp_key = None
+        self._lp_sos = None
+        self._lp_zi = None
 
     # ---------------------------------------------------------------- server
     def start(self):
@@ -115,6 +120,24 @@ class IqBridge:
             except OSError:
                 self.client = None
 
+    # ---------------------------------------------------------------- channel filter
+    def set_lowpass(self, width_hz):
+        """Total width in Hz of the extra channel filter (the wanted signal sits at DC); 0 or None switches it off."""
+        w = int(width_hz or 0)
+        self.lp_hz = w if w > 0 else 0
+
+    def _lowpass(self, iq, rate):
+        """6th-order Butterworth low-pass, half the width either side of DC, carried over from block to block."""
+        rate = float(rate or self.out_rate or 0)
+        key = (self.lp_hz, rate)
+        if self._lp_key != key:
+            wn = min(0.95, (self.lp_hz / 2.0) / (rate / 2.0))
+            self._lp_sos = signal.butter(6, wn, output="sos")
+            self._lp_zi = np.zeros((self._lp_sos.shape[0], 2), dtype=np.complex128)
+            self._lp_key = key
+        y, self._lp_zi = signal.sosfilt(self._lp_sos, iq.astype(np.complex128), zi=self._lp_zi)
+        return y.astype(np.complex64)
+
     # ---------------------------------------------------------------- samples
     def convert(self, iq, fs, offset=0.0):
         """Complex samples at fs Hz (the wanted signal `offset` Hz from DC) -> unsigned 8-bit I/Q bytes at the client's rate."""
@@ -135,6 +158,8 @@ class IqBridge:
                 self.tap(iq)
             except Exception:  # noqa: BLE001 - a broken observer must never stop the data
                 swallowed(log, "iqbridge:136")
+        if self.lp_hz and len(iq):
+            iq = self._lowpass(iq, out)
         if self.agc_target and len(iq):
             rms = float(np.sqrt(np.mean(np.abs(iq) ** 2))) + 1e-9
             # follow the noise floor slowly; a burst of signal may only nudge it up a little

@@ -31,6 +31,7 @@ window.addEventListener("resize", () => document.querySelectorAll("#lcdTag, #lcd
 const fmtMHz = (hz, d = 5) => (hz / 1e6).toFixed(d);
 
 const MODES = ["NFM", "FM", "AM", "WFM", "USB", "LSB", "CW", "DIG", "DIG25"];
+const STDC_BWS = [[5000, "5 kHz – narrow"], [10000, "10 kHz"], [25000, "25 kHz"], [50000, "50 kHz – wide"]];   // L-band receiver: extra channel filter in front of the STD-C decoder
 const MODE_BW = { NFM: 6000, FM: 8500, WFM: 100000, AM: 4500, USB: 1500, LSB: 1500, CW: 250, DIG: 6250, DIG25: 12500 };
 const STEPS = [100, 500, 1000, 5000, 6250, 8330, 10000, 12500, 25000, 50000, 100000];
 const THEME_TEXT = {      // one layout (sliders, drop-downs, compact) - the themes only change colours (Andy, 11 Dec 2026)
@@ -171,7 +172,7 @@ function send(o) {
       renderLCD(); return;
     } else if (o.cmd === "scan") {
       toast("Memory SCAN runs on the RSP2 – switch RX to the RSP2 (use SRCH to search a range here)", "info"); return;
-    } else if (o.cmd === "bandwidth" && id === "discone") {   // BW filter on the discone too (13 Dec: RSP2 only)
+    } else if (o.cmd === "bandwidth" && (id === "discone" || id === "stdc")) {   // BW filter on the discone too (13 Dec: RSP2 only); the L-band receiver has its own channel filter (19 Dec)
       o = { cmd: "rx_cmd", id, action: "bandwidth", value: o.auto ? 0 : (+o.bw || 0) };
     } else if (["bandwidth", "notch", "agc", "priority", "lockout_temp"].includes(o.cmd)) {
       toast(`${({ bandwidth: "The bandwidth filter", notch: "The notch filter", agc: "AGC", priority: "PRI", lockout_temp: "Temporary lockout" })[o.cmd]} is on the RSP2 only – not on the ${nm}`, "info"); return;
@@ -416,7 +417,7 @@ function onJSON(m) {
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
     case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
-    case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
+    case "rx4": window.RX4S = d; renderRx4(d); try { renderAero(); } catch (e) { /* page not ready */ } try { renderBw(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "rx5": window.RX5S = d; renderRx5(d); if (typeof rxStripRender === "function") rxStripRender(); break;
     case "stdc": stdcAdd(d); break;
     case "survey_report": renderSurvey(d); break;
@@ -1317,6 +1318,7 @@ function drawScope(ts) {
   // the filter of the receiver you view: it always drew the RSP2's, so changing the discone's BW changed nothing on screen (13 Dec)
   const vid = window.RXID || "lband";
   const bw = vid === "lband" ? (S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000))
+    : vid === "stdc" ? (window.RX4S && +RX4S.bw ? RX4S.bw / 2 : 1500)       // the L-band receiver: the filter you chose, else about 3 kHz (STD-C)
     : (vid === "discone" && window.RX3S && RX3S.manual && +RX3S.m_bw ? RX3S.m_bw / 2 : (MODE_BW[vfoMode()] || 6000));
   const xf = (freq - f0) / span * W, xb = bw / span * W;
   sctx.fillStyle = "rgba(255,60,60,0.16)"; sctx.fillRect(xf - xb, 0, xb * 2, H);
@@ -2930,7 +2932,7 @@ $("aeroMode").onchange = () => {
   if (lbRx4()) { send({ cmd: "rx4_cfg", mode: $("aeroMode").value }); return; }
   if (S.decoder === "aero") send({ cmd: "decoder", id: "aero", sub: $("aeroMode").value });
 };
-$("aeroCentre").onclick = () => send({ cmd: "aero_centre" });
+$("aeroCentre").onclick = () => send({ cmd: lbRx4() && (S.hf_only || S.decoder !== "aero") ? "rx4_centre" : "aero_centre" });   // the L-band receiver (Receiver 4) has its own
 
 // ===== Signal meter: a live SNR graph for aiming the L-band aerial. Reads the AERO/STD-C SNR (locked) or the carrier's
 // dB-above-noise (searching), keeps 3 minutes, and marks the best since reset so you can peak the aerial by eye. =====
@@ -3014,7 +3016,7 @@ function renderAero() {
   // panel shows one receiver, not the RSP2's state over Receiver 4's frequency (14 Dec)
   const r4 = window.RX4S, use4 = lbRx4() && (S.hf_only || S.decoder !== "aero");
   $("aeroStart").textContent = use4 ? (r4.running ? "■ Stop L-band" : "▶ Start L-band") : (S.decoder === "aero" ? "■ Stop AERO" : "▶ Start AERO");
-  $("aeroCentre").disabled = use4 || !on || st.off_hz == null;   // Receiver 4 centres on the carrier by itself
+  $("aeroCentre").disabled = use4 ? !(r4.running && r4.off_hz != null) : (!on || st.off_hz == null);   // Receiver 4: moves the frequency onto the carrier once one is measured (it also follows a small drift by itself)
   if (use4 && r4.mode && $("aeroMode").value !== r4.mode && document.activeElement !== $("aeroMode")) $("aeroMode").value = r4.mode;
   const bk0 = $("aeroBack"); if (use4 && bk0) bk0.hidden = true;
   if (use4) {
@@ -4465,16 +4467,18 @@ function notchInit() {
 let bwLastAuto = { hz: 0, t: 0 };
 function renderBw() {
   const sel = $("bwSel"); if (!sel) return;
-  const dis = (window.RXID || "lband") === "discone" && window.RX3S;   // the discone's own filter when you view it
-  const dm = dis ? String(RX3S.m_mode || "NFM").toUpperCase() : "";
-  const mode = dis ? (dm === "FM" ? "NFM" : dm) : S.mode, list = BWS[mode] || [];
+  const l4 = (window.RXID || "lband") === "stdc" && window.RX4S;    // the L-band receiver's own channel filter (19 Dec)
+  const dis = ((window.RXID || "lband") === "discone" && window.RX3S) || l4;   // the discone's / L-band receiver's own filter when you view it
+  const dm = dis && !l4 ? String(RX3S.m_mode || "NFM").toUpperCase() : "";
+  const mode = l4 ? "STDC" : dis ? (dm === "FM" ? "NFM" : dm) : S.mode, list = l4 ? STDC_BWS : (BWS[mode] || []);
   const sug = dis ? null : suggestBw();
-  const cur = dis ? (+RX3S.m_bw_set || 0) : (S.bw || 0);
+  const cur = l4 ? (+RX4S.bw || 0) : dis ? (+RX3S.m_bw_set || 0) : (S.bw || 0);
   const auto = dis ? !cur : S.bw_auto !== false;
   const key = (dis ? "d|" : "") + mode + "|" + (sug ? sug.hz : 0) + "|" + cur + "|" + auto;
   if (sel.dataset.k !== key) {
     sel.dataset.k = key;
-    let html = dis ? `<option value="auto" ${auto ? "selected" : ""}>Default – ${((list.find((x) => /default/.test(x[1])) || [])[1]) || "this mode's normal width"}</option>`
+    let html = l4 ? `<option value="auto" ${auto ? "selected" : ""}>Default – no extra filter</option>`
+      : dis ? `<option value="auto" ${auto ? "selected" : ""}>Default – ${((list.find((x) => /default/.test(x[1])) || [])[1]) || "this mode's normal width"}</option>`
       : `<option value="auto" ${auto ? "selected" : ""}>Auto – ${sug ? fmtBw(sug.hz) : "default"} (suggested)</option>`;
     html += list.map(([hz, lab]) => `<option value="${hz}" ${!auto && hz === cur ? "selected" : ""}>${sug && hz === sug.hz ? "★ " : ""}${lab}</option>`).join("");
     sel.innerHTML = html;
@@ -4483,7 +4487,7 @@ function renderBw() {
     btn.disabled = !sug || mode === "WFM";
     btn.classList.toggle("suggest", !!sug && (auto ? false : cur !== sug.hz));
     btn.title = sug ? `Use the suggested ${fmtBw(sug.hz)} (${sug.why})` : "";
-    $("bwWhy").textContent = sug ? `★ ${fmtBw(sug.hz)} – ${sug.why}` : "";
+    $("bwWhy").textContent = l4 ? "STD-C needs about 3 kHz; too narrow loses the lock" : sug ? `★ ${fmtBw(sug.hz)} – ${sug.why}` : "";
   }
   // Auto: keep the radio on the suggestion (the first screen to notice sends it; the rest see the new state)
   if (!dis && auto && sug && sug.hz !== cur && !(bwLastAuto.hz === sug.hz && Date.now() - bwLastAuto.t < 1500)) {
@@ -4550,7 +4554,7 @@ function bwInit() {
   setPage(["tune", "digital", "tools"].includes(savedPg) ? savedPg : "tune");
   $("bwSel").addEventListener("change", (e) => {
     const v = e.target.value;
-    if (v === "auto") { const sug = suggestBw(); send({ cmd: "bandwidth", bw: sug ? sug.hz : 0, auto: true }); }
+    if (v === "auto") { const sug = window.RXID === "stdc" ? null : suggestBw(); send({ cmd: "bandwidth", bw: sug ? sug.hz : 0, auto: true }); }
     else send({ cmd: "bandwidth", bw: parseInt(v, 10), auto: false });
   });
   $("bwSug").addEventListener("click", () => { const sug = suggestBw(); if (sug) send({ cmd: "bandwidth", bw: sug.hz, auto: false }); });
@@ -6276,7 +6280,7 @@ const HELP = {
   adsbmap: ["ADS-B map", "Drag to move, mouse wheel or +/− to zoom, double-click to zoom in on a spot, ⌖ Fit to show everything. Click an aircraft for its details; click it again (or ✕) to let go. Rings are 'distance from you' (set My position first)."],
   topstatus: ["Status strip", "A live read-out across the top of the radio: LOCAL and UTC clocks (UTC is what weather-fax and satellite schedules use), the receiver in use (RX), what the scanner is doing (STATE – turns amber while scanning, searching or holding), the running decoder, and how many screens are connected (LINKS). NEXT PASS appears when a satellite is ticked Record in the SCHEDULER: it counts down to the next pass (name, time to go, highest point) and shows ● while one is being recorded; click it to open the scheduler."],
   leds: ["Indicator lights", "RX (green) – a signal is open on the squelch and you are hearing it. SCAN (amber) – scanning or searching; it flashes while sweeping and stays lit when stopped on a signal. DEC (blue) – a decoder is running. REC (red) – recording to a WAV file. LINK (green) – this screen is connected to the radio."],
-  qbw: ["Bandwidth (WIDTH)", "How wide the receive filter is for the current mode. Narrower cuts out neighbouring signals and noise; wider lets the whole signal through. The list shows the usual widths for the mode. AUTO follows the ★ suggestion, which AndySDR works out from the decoder that is running, what Auto ID has measured or recognised, and the channel spacing of the band you are tuned to (the reason is shown underneath). Pick a width yourself and it is remembered for that mode; pick Auto again, or press ★, to go back to the suggestion. Broadcast FM (WFM) is always 200 kHz. The red band on the spectrum and the FILTER read-out at the top show the width in use."],
+  qbw: ["Bandwidth (WIDTH)", "How wide the receive filter is for the current mode. On the L-band receiver (Receiver 4) it is an extra channel filter in front of the STD-C decoder: Default leaves it off, 5-50 kHz narrows it around the carrier (the red box on the spectrum shows it). STD-C itself needs about 3 kHz, so keep it wider than that. Narrower cuts out neighbouring signals and noise; wider lets the whole signal through. The list shows the usual widths for the mode. AUTO follows the ★ suggestion, which AndySDR works out from the decoder that is running, what Auto ID has measured or recognised, and the channel spacing of the band you are tuned to (the reason is shown underneath). Pick a width yourself and it is remembered for that mode; pick Auto again, or press ★, to go back to the suggestion. Broadcast FM (WFM) is always 200 kHz. The red band on the spectrum and the FILTER read-out at the top show the width in use."],
   qmode: ["Mode buttons", "One click to choose how the signal is demodulated – no need to press MODE repeatedly. NFM/FM for most two-way radio, AM for airband, WFM for FM broadcast, USB/LSB for HF voice and weather fax, CW for Morse, DIG and DIG25 for digital signals (DIG25 is the wider one for TETRA and satellites). The current mode is lit."],
   qband: ["Band buttons", "Jump straight to a popular UK band with the right mode and tuning step already set: AIR (121.500 MHz), MARINE (channel 16), PMR446, 2M, 70CM, CB, FM BC, PAGER and weather SATS. Then step with ▲ ▼, press SCAN, or use SRCH to find what is active. The button for the band you are in stays lit."],
   qdec: ["Decoder buttons", "Start a decoder with one click: DMR, P25, NXDN, dPMR, M17 (digital voice), TETRA and TETRAPOL (network, call and message signalling), PAGER (POCSAG/FLEX), APRS (also DTMF/ZVEI/EAS), WEFAX, SSTV, LRPT (Meteor-M) and ADS-B (aircraft). AUTO (Auto ID) lets AndySDR identify signals and pick the decoder itself. OFF stops the decoder. A dimmed button means its program is not installed yet – see the DECODERS tab."],

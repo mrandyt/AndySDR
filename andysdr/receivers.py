@@ -208,6 +208,9 @@ class StdcReceiver(Receiver):
     def set_decoder(self, dec_id, sub="auto"):
         raise NotImplementedError("Receiver 4 only runs STD-C - switch RX to L-band or Discone for other decoders")
 
+    def set_bandwidth(self, bw):
+        self.radio.rx4.configure(bw=int(bw or 0))
+
 
 class AdsbReceiver(Receiver):
     """Receiver 5: the spare dongle on the 1080-1090 MHz aerial, running ADS-B all the time (adsbrx.AdsbRx)."""
@@ -287,9 +290,12 @@ class ReceiverHub:
                     raise NotImplementedError("REC on this receiver is not available")
                 self.radio.rx3.record(bool(kw.get("value")))
             elif action == "bandwidth":
-                if rid != "discone":
+                if rid == "stdc":
+                    rx.set_bandwidth(int(kw.get("value") or 0))
+                elif rid == "discone":
+                    self.radio.rx3.set_bandwidth(int(kw.get("value") or 0))
+                else:
                     raise NotImplementedError("The bandwidth filter on this receiver is not available")
-                self.radio.rx3.set_bandwidth(int(kw.get("value") or 0))
             elif action in ("skip", "lockout"):
                 if rid != "discone":
                     raise NotImplementedError("SKIP / L/O on this receiver: use the RSP2's scanner")

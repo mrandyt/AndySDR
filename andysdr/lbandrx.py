@@ -11,13 +11,14 @@ L-band list every screen shows.  It looks after itself the way the main receiver
   * lock keeper: unlocked for LOCK_KEEP_RESTART_S with a carrier clearly there -> restart the decoder once
   * stall watchdog: no samples for STALL_SECS -> close and reopen the dongle
 
-Settings: rx4_enabled, rx4_device, rx4_gain (dB), rx4_freq (Hz), rx4_bias (bias-T on/off), rx4_ppm.
+Settings: rx4_enabled, rx4_device, rx4_gain (dB), rx4_freq (Hz), rx4_bias (bias-T on/off), rx4_ppm, rx4_bw (extra channel filter, Hz, 0 = none).
 """
 import logging
 import os
 import threading
 import time
 
+BW_MIN, BW_MAX = 2000, 100000      # Hz: the channel width you can pick (0 = no extra filter)
 RX4_MODES = ("stdc", "auto", "p600", "p1200", "p10500")   # STD-C (normal) or an AERO P-channel test
 LEVEL_LOG_S = 300             # L-band level log: one line every 5 minutes
 
@@ -79,6 +80,7 @@ class LbandRx:
         return {"enabled": bool(s.get("rx4_enabled", False)), "device": str(s.get("rx4_device", "") or ""),
                 "gain": _f(s.get("rx4_gain"), DEFAULT_GAIN), "freq": int(_f(s.get("rx4_freq"), DEFAULT_FREQ)),
                 "bias": bool(s.get("rx4_bias", False)), "ppm": _f(s.get("rx4_ppm"), 0.0),
+                "bw": BW_MIN <= _f(s.get("rx4_bw"), 0) <= BW_MAX and int(_f(s.get("rx4_bw"), 0)) or 0,
                 "mode": s.get("rx4_mode") if s.get("rx4_mode") in RX4_MODES else "stdc"}
 
     def configure(self, **kw):
@@ -94,6 +96,12 @@ class LbandRx:
             self.s["rx4_gain"] = max(0.0, min(50.0, _f(kw["gain"], c["gain"])))
         if "ppm" in kw:
             self.s["rx4_ppm"] = _f(kw["ppm"], c["ppm"])
+        if "bw" in kw:
+            b = int(_f(kw["bw"], 0))
+            if b and not BW_MIN <= b <= BW_MAX:
+                raise ValueError(f"the channel width must be 0 (default) or {BW_MIN / 1000:.0f}-{BW_MAX / 1000:.0f} kHz")
+            self.s["rx4_bw"] = b
+            self._apply_bw()
         new_mode = False
         if "mode" in kw:
             m = str(kw["mode"] or "stdc")
@@ -126,6 +134,36 @@ class LbandRx:
             if "ppm" in kw:
                 self.dev.set_ppm(self.cfg()["ppm"])
         self._push()
+
+    def _apply_bw(self):
+        """Give the running decoder's IQ feed the chosen channel width (no restart, no gap in the samples)."""
+        r = self.runner
+        b = getattr(r, "bridge", None) if r is not None else None
+        if b is not None and hasattr(b, "set_lowpass"):
+            b.set_lowpass(self.cfg()["bw"])
+
+    def centre(self):
+        """Move the frequency onto the carrier the decoder measured.  Returns (ok, message).
+
+        Only the number changes: the dongle is not retuned and the decoder is not restarted, so a STD-C lock carries on."""
+        r = self.runner
+        m = r.measurement() if (self.run and r is not None) else None
+        if not m or len(m) < 2 or m[1] is None or m[1] < 3:
+            return False, "No carrier found yet - wait for the SNR to show, then try again"
+        off = float(m[0])
+        if abs(off) < 5:
+            return True, "Already centred on the carrier"
+        c = self.cfg()
+        new = int(round(c["freq"] + self.trim + off))
+        self.s["rx4_freq"] = new
+        self.trim = 0.0
+        self._save()
+        try:
+            r._reset_measure()                           # the old reading is for the old place
+        except Exception:                                # noqa: BLE001
+            pass
+        self._push()
+        return True, f"Moved {off:+.0f} Hz onto the carrier ({new / 1e6:.6f} MHz)"
 
     def _save(self):
         try:
@@ -227,6 +265,7 @@ class LbandRx:
         out = os.path.join(dm.images_dir, "aero_rx4_" + time.strftime("%Y%m%d_%H%M%S"))
         self.runner = aero_mod.AeroRunner(exe, out, self.cfg()["mode"], on_message=dm._acars_msg, on_status=self._status,
                                           on_log=self._log, popen=_popen, on_stdc=self._stdc)
+        self._apply_bw()
         self.runner.start()
         self._unlocked_since = time.time()
 
@@ -406,9 +445,18 @@ class LbandRx:
             doing = {"locked": ("STD-C" if c["mode"] == "stdc" else "AERO") + " locked", "carrier": "locking on", "searching": "searching",
                      "starting": "starting"}.get(st, "starting")   # short: they fit the LCD without sliding (14 Dec)
         return dict(c, running=self.run, error=self.error, doing=doing, locked=bool(a.get("lock")) if self.run else None,
-                    snr=a.get("snr"), off_snr=a.get("off_snr"), messages=a.get("messages", 0), trim=round(self.trim),
+                    off_hz=self._off_hz(), snr=a.get("snr"), off_snr=a.get("off_snr"), messages=a.get("messages", 0), trim=round(self.trim),
                     level=self.level, reopens=self.reopens, restarts=self.restarts, last_lock=self.last_lock,
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()])
+
+    def _off_hz(self):
+        """How far the carrier sits from the cursor right now (Hz), or None."""
+        r = self.runner
+        try:
+            m = r.measurement() if (self.run and r is not None) else None
+        except Exception:                                # noqa: BLE001
+            return None
+        return round(float(m[0])) if m and len(m) > 1 and m[1] is not None and m[1] >= 3 else None
 
     def _push(self):
         try:
