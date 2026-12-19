@@ -175,3 +175,34 @@ if __name__ == "__main__":
     print("decoders OK")
     test_streams_routed_by_view()
     print("streams OK")
+
+
+def test_adsb_on_rsp2_only():
+    """ADS-B set to the RSP2 only (19 Dec): the discone never runs the aircraft job, the RSP2 comes back to it after a restart."""
+    import calendar, time, types
+    from andysdr import rx3
+    from andysdr.engine import Radio
+    ts = lambda s: calendar.timegm(time.strptime(s, "%Y-%m-%d %H:%M"))
+    O = {"adsb_rx": "rsp2"}
+    assert rx3.job_of({}) == "adsb" and rx3.job_of({"adsb_rx": "discone"}) == "adsb"
+    assert rx3.job_of(O) == "vdl2" and rx3.job_of({"adsb_rx": "rsp2", "rx3_job": "auto"}) == "vdl2"
+    assert rx3.wanted_mode(O, ts("2026-12-05 15:00")) == "vdl2"
+    assert rx3.wanted_mode({"adsb_rx": "rsp2", "rx3_job": "showers"}, ts("2026-12-05 15:00")) == "vdl2"     # between showers
+    assert rx3.wanted_mode({"adsb_rx": "rsp2", "rx3_job": "showers"}, ts("2026-12-13 22:00")) == "meteor"   # showers still run
+    assert rx3.wanted_mode({"adsb_rx": "rsp2", "rx3_job": "scan"}, ts("2026-12-13 22:00")) == "scan"
+    assert rx3.wanted_mode({"adsb_rx": "discone"}, ts("2026-12-05 15:00")) == "adsb"
+    r = FakeRadio()
+    r.s = dict(O)
+    ok, err = receivers.ReceiverHub(r).command("discone", "decoder", value="adsb")
+    assert not ok and "RSP2 only" in err, (ok, err)
+    # after a restart: back on the RSP2 only when nothing else runs and the main receiver is the RSP2
+    def boot(s, job=None, active=None, key="sdrplay:180800E611"):
+        calls = []
+        me = types.SimpleNamespace(s=s, job=job, decoders=types.SimpleNamespace(active=active),
+                                   dev=types.SimpleNamespace(key=key), adsb_on_rsp2=lambda on, ant="": calls.append((on, ant)))
+        return Radio._adsb_boot(me), calls
+    assert boot({"adsb_rx": "rsp2", "adsb_antenna": "Antenna B"}) == (True, [(True, "Antenna B")])
+    assert boot({"adsb_rx": "discone"}) == (False, [])
+    assert boot({"adsb_rx": "rsp2"}, job={"x": 1}) == (False, [])
+    assert boot({"adsb_rx": "rsp2"}, active="aero") == (False, [])
+    assert boot({"adsb_rx": "rsp2"}, key="rtlsdr:00000001") == (False, [])

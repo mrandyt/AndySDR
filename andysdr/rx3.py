@@ -58,10 +58,16 @@ JOBS = ("adsb", "showers", "vdl2", "ais", "scan")   # what Receiver 3 does when 
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
 
+def adsb_on_rsp2_only(s):
+    """True when ADS-B is set to run on the RSP2 only: the discone then never takes the aircraft job (19 Dec)."""
+    return str(s.get("adsb_rx", "") or "") == "rsp2"
+
+
 def job_of(s):
     j = str(s.get("rx3_job", "adsb") or "adsb")
     j = OLD_JOBS.get(j, j)
-    return j if j in JOBS else "adsb"
+    j = j if j in JOBS else "adsb"
+    return "vdl2" if j == "adsb" and adsb_on_rsp2_only(s) else j     # RSP2-only: the discone listens for VDL2 aircraft data instead
 
 
 def shower_now(now=None):
@@ -91,7 +97,7 @@ def wanted_mode(s, now=None):
         mins = t.tm_hour * 60 + t.tm_min
         if mins >= 22 * 60 + 45 or mins < 1 * 60 + 45:
             return "sonde"
-    return "adsb"                                  # between showers and balloons: aircraft
+    return "vdl2" if adsb_on_rsp2_only(s) else "adsb"   # between showers and balloons: aircraft (VDL2 when ADS-B is RSP2-only)
 
 
 

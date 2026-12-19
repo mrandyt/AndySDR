@@ -476,6 +476,8 @@ function onHello(h) {
   const st = h.settings || {};
   ISMW.pins = st.ism_pins || {};
   if ($("setStationsFolder") && document.activeElement !== $("setStationsFolder")) $("setStationsFolder").value = st.stations_folder || "";
+  if (st.adsb_rx) { adsSetLS("rx", st.adsb_rx); adsRxUi(); }       // the receiver for ADS-B is kept on the PC, not only in this browser
+  else if (adsLS("rx", "discone") === "rsp2") send({ cmd: "settings", values: { adsb_rx: "rsp2" } });   // chosen before 2.3.10: keep it
   if ($("setAfterJob")) { $("setAfterJob").value = st.after_job || "adsb"; $("setParkFreq").value = ((st.park_freq || 350e6) / 1e6).toFixed(3); }
   custRemote(st.hidden_buttons);
   $("alPager").checked = st.alert_pager !== false; $("alEmerg").checked = st.alert_emergency !== false;
@@ -3346,6 +3348,7 @@ function adsRxUi() { $("adsbRx").value = adsOnRsp2() ? "rsp2" : "discone"; $("ad
 $("adsbRx").onchange = () => {
   if (adsRunning()) send({ cmd: S.decoder === "adsb" ? "adsb_rsp2" : "adsb_stop", on: false, main: true });   // stop where it runs now
   adsSetLS("rx", $("adsbRx").value); adsRxUi();
+  send({ cmd: "settings", values: { adsb_rx: $("adsbRx").value } });     // RSP2 = the discone never runs ADS-B
 };
 $("adsbAnt").onchange = () => adsSetLS("ant", $("adsbAnt").value);
 $("adsbStart").onclick = () => send(adsOnRsp2() ? { cmd: "adsb_rsp2", on: true, antenna: $("adsbAnt").value, main: true } : { cmd: "adsb_start" });

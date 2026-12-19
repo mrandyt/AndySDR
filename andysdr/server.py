@@ -732,7 +732,7 @@ class Server:
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
                                                  "bm_host", "bm_port", "bm_id", "bm_callsign", "bm_device_id",
                                                  "start_bluedv", "bluedv_path", "hotspot_modem_port", "hotspot_rf_level",
-                                                 "hotspot_tx_offset", "hotspot_rx_offset", "freedmr_tgs", "ism_pins", "after_job", "park_freq")}
+                                                 "hotspot_tx_offset", "hotspot_rx_offset", "freedmr_tgs", "ism_pins", "after_job", "park_freq", "adsb_rx")}
                          | {"bm_password_set": bool(self.s.get("bm_password")), "bm_api_key_set": bool(self.s.get("bm_api_key"))},
             "autostart": autostart.status(),
             "gaincal": r.gaincal_saved(),
@@ -1162,6 +1162,7 @@ class Server:
                            "password": str, "mute_digital_audio": bool, "dsd_audio_via_andysdr": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool,
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool, "alert_health": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
+                           "adsb_rx": lambda v: v if v in ("rsp2", "discone") else "",
                            "after_job": lambda v: v if v in ("adsb", "park", "ft8", "previous") else "adsb", "park_freq": lambda v: int(min(2e9, max(1e5, float(v)))),
                            "stations_folder": lambda v: str(v or "").strip().strip('"')[:260],
                            "ism_pins": lambda v: {str(k)[:120]: str(n)[:30] for k, n in dict(v).items()} if isinstance(v, dict) else {},

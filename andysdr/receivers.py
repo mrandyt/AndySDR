@@ -155,6 +155,9 @@ class DisconeReceiver(Receiver):
             if rx.status().get("job") in ("adsb", "vdl2"):
                 rx.configure(job="adsb")      # "auto" was the removed 406 job
         elif dec_id in ("adsb", "vdl2"):
+            from .rx3 import adsb_on_rsp2_only
+            if dec_id == "adsb" and adsb_on_rsp2_only(getattr(self.radio, "s", None) or {}):
+                raise NotImplementedError("ADS-B is set to run on the RSP2 only - change that on the ADS-B tab (Receiver)")
             rx.decoder_stop()
             rx.manual_on(False)
             rx.configure(job=dec_id)

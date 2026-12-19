@@ -13,6 +13,7 @@ import numpy as np
 
 from . import aero, capturemeta, devices, ft8, satmerge
 from .adsb import ADSB_FREQ, Adsb
+from .rx3 import adsb_on_rsp2_only
 from .meshsdr import MeshSdr
 from .ism import IsmSensors
 from .datalink import DatalinkStore
@@ -2049,9 +2050,26 @@ class Radio:
         except Exception:
             swallowed(log, "engine:remember_run")
 
+    def _adsb_boot(self):
+        """ADS-B set to the RSP2 only (19 Dec): the discone no longer watches aircraft, so after a restart the RSP2 goes
+        back to it - when nothing else is running and the main receiver really is the RSP2."""
+        try:
+            if not adsb_on_rsp2_only(self.s) or self.job is not None or self.decoders.active or self.dev is None:
+                return False
+            if not str(getattr(self.dev, "key", "")).startswith("sdrplay"):
+                return False
+            log.info("ADS-B is set to the RSP2 only - starting it after the restart")
+            self.adsb_on_rsp2(True, str(self.s.get("adsb_antenna") or ""))
+            return True
+        except Exception:                                   # noqa: BLE001
+            swallowed(log, "engine:adsb_boot")
+            return False
+
     def resume_run(self):
         """At start-up: put back the long-running decoder that was running when AndySDR closed (e.g. STD-C)."""
         r = self.s.get("resume_run")
+        if not r and self._adsb_boot():
+            return
         if not r or self.job is not None or self.decoders.active:
             return
         log.info("resuming %s on %.4f MHz after a restart", r["decoder"], r["freq"] / 1e6)
@@ -2308,7 +2326,9 @@ class Radio:
                         self.s["adsb_antenna"] = antenna
                         self.s.save()
                     self._ant_before_adsb = str(self.s.get("antenna") or "")
-                    self.rx3.manual_on(True)              # leaves the discone's ADS-B job and hands the decoder back
+                    if not adsb_on_rsp2_only(self.s):
+                        self.rx3.manual_on(True)          # leaves the discone's ADS-B job and hands the decoder back
+                    # (RSP2-only: the discone is not on ADS-B and keeps its own job)
                     for _ in range(30):                   # ...wait until it really has (it runs on its own thread)
                         if (self.rx3.status() or {}).get("mode") != "adsb":
                             break
@@ -2316,7 +2336,8 @@ class Radio:
                     self.start_adsb()
                 else:
                     self.stop_adsb()
-                    self.rx3.manual_on(False)             # the discone goes back to its ADS-B watch
+                    if not adsb_on_rsp2_only(self.s):
+                        self.rx3.manual_on(False)         # the discone goes back to its ADS-B watch
                     prev = getattr(self, "_ant_before_adsb", "")
                     if prev and not self.s.get("antenna_hf"):
                         def back():
