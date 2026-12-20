@@ -225,5 +225,38 @@ for _ in range(40):
     r2._gaincal_tick(np.full(256, dev2.floor()), t)
 check("...and keeps going", r2.gcal is not None and r2.gcal["i"] > 0, r2.gcal and r2.gcal["i"])
 
+# --- the auto RF gain ease-down must not touch the gain while the sweep is stepping it (20 Dec) ---------------
+# A strong carrier at 4.6 MHz made "ease RF gain down on strong signals" pull the gain to 13 dB in the middle of a sweep, so
+# every later step was measured at the wrong gain and the answer (42 dB, "the floor barely moved") was meaningless.
+def radio_ag(dev):
+    r = radio(dev)
+    r.s["auto_gain"] = True
+    r.level_db = -42.0                                 # stronger than AG_HIGH_DB: the ease-down wants to act
+    r.ag_over = 0; r.ag_ovl_seen = 0; r.ag_ovl_t = 0.0; r.ag_quiet_t = None; r.ag_hold_t = 0.0
+    r.ag_t = 0.0; r.ag_raised_t = 0.0; r.ag_log_t = 0.0; r.ag_freq = None; r.sv_ovl_seen = None
+    r.survey = None; r.decoders = types.SimpleNamespace(active=None, sub=None)
+    r._ag_step = E.Radio._ag_step            # (a static method)
+    r._autogain_tick = E.Radio._autogain_tick.__get__(r, E.Radio)
+    return r
+
+deva = Dev(knee=20.0)
+ra = radio_ag(deva)
+ra.gaincal_start(band="")
+planned = set(float(g) for g in ra.gcal["gains"])
+t = time.time()
+for _ in range(4000):
+    if ra.gcal is None:
+        break
+    t += 0.05
+    ra._autogain_tick(t)                               # the radio's loop calls this every block, sweep or not
+    ra._gaincal_tick(np.full(256, deva.floor()), t)
+done_a = [v for k, v in ra.emitted if k == "gaincal" and v.get("done")]
+check("the sweep still finishes with auto gain on and a strong signal", len(done_a) == 1)
+stepped = deva.sets[:-1]                               # the last set is the chosen gain going on
+check("auto gain never changed the gain during the sweep", all(g in planned for g in stepped),
+      sorted(set(stepped) - planned))
+check("the readings match the gains that were really set", done_a and [p[0] for p in done_a[0]["points"]] == [g for g in stepped if g in planned][:len(done_a[0]["points"])])
+check("auto gain starts again from the knob afterwards", ra.ag_cur is None, ra.ag_cur)
+
 print("FAILED " + str(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

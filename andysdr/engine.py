@@ -1630,12 +1630,14 @@ class Radio:
         self.gcal = {"gains": gains, "i": -1, "t": 0.0, "pts": [], "buf": [], "band": str(band or ""),
                      "freq": int(self.freq), "was": self._knob(), "ovl0": int(getattr(dev, "overloads", 0) or 0),
                      "ovl_from": None, "dev": getattr(dev, "key", "") or "", "started": time.time()}
+        self.ag_cur = None                                 # forget any ease-down: the sweep sets every gain itself
         log.info("gain test: %d steps from %.1f to %.1f dB at %.4f MHz", len(gains), gains[0], gains[-1], self.freq / 1e6)
         self._gcal_next(time.time())
         return True, ""
 
     def gaincal_stop(self, why="stopped"):
         g, self.gcal = self.gcal, None
+        self.ag_cur = None                                # the auto-ease starts again from the knob
         if g and self.dev:
             try:
                 self.dev.set_gain(float(g["was"]))        # put the knob back where it was
@@ -1812,6 +1814,8 @@ class Radio:
         dev = self.dev
         if dev is None:
             return
+        if getattr(self, "gcal", None) is not None:
+            return                                       # the gain test is stepping the gain: easing it down as well made the test read the wrong gain (20 Dec: a strong carrier at 4.6 MHz pinned the gain near 13-16 dB while the sweep thought it was at 20-49)
         sv = getattr(self, "survey", None)
         if sv is not None and sv.get("tag") == "hf" and self.scan["state"] != "manual" and self.job_gain is None \
                 and not self.s["agc"] and not getattr(dev, "agc", False):
