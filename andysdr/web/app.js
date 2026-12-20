@@ -4115,8 +4115,8 @@ function renderUnknown(list) {
         <textarea class="unk-note" placeholder="Notes: what you heard, where, what time">${esc(x.note || "")}</textarea>
         <div class="unkbtns">
           <button class="btn sm unk-open" ${x.freq_hz ? "" : "disabled"}>Open on the discone</button>
-          <a class="btn sm" href="${recUrl("unknown/" + x.id + "/iq.cu8")}" download="${esc(x.id)}_${x.fs || 960000}sps.cu8">⬇ Download IQ</a>
-          <a class="btn sm" href="${recUrl("unknown/" + x.id + "/audio.wav")}" download="${esc(x.id)}.wav">⬇ Sound</a>
+          <a class="btn sm dl" data-kind="recordings" data-f="${esc("unknown/" + x.id + "/iq.cu8")}" href="${recUrl("unknown/" + x.id + "/iq.cu8")}" download="${esc(x.id)}_${x.fs || 960000}sps.cu8" title="Save the raw radio data to your Downloads folder">⬇ Download IQ</a>
+          <a class="btn sm dl" data-kind="recordings" data-f="${esc("unknown/" + x.id + "/audio.wav")}" href="${recUrl("unknown/" + x.id + "/audio.wav")}" download="${esc(x.id)}.wav" title="Save the sound to your Downloads folder">⬇ Sound</a>
           <button class="btn sm unk-del">Delete</button></div>
       </div>
       <div><canvas class="unk-pic" title="Top: spectrum. Below: waterfall, oldest at the top. Red line: the VFO. Yellow dashes: the moment you pressed Capture"></canvas></div>
