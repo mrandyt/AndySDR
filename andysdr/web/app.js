@@ -956,7 +956,8 @@ const player = {
     this.r = this.w; this.buffering = true;
     this.gain = this.ctx.createGain(); this.gain.gain.value = this.muted ? 0 : this.vol * this.vol * 1.6;
     this.node = this.ctx.createScriptProcessor(2048, 0, 1);
-    this.node.onaudioprocess = (ev) => this.pull(ev.outputBuffer.getChannelData(0));
+    this.lastPull = performance.now();
+    this.node.onaudioprocess = (ev) => { this.lastPull = performance.now(); this.failRestarts = 0; this.pull(ev.outputBuffer.getChannelData(0)); };
     this.node.connect(this.gain).connect(this.ctx.destination);
     this.ctx.onstatechange = () => this.wake();          // the system stopped the sound (another app, a call): start it again
     this.on = true;
@@ -964,7 +965,27 @@ const player = {
   },
   // browsers / WebView2 can leave the audio engine "suspended" (autoplay rules, minimised window, PC sleep): wake it
   wake() { if (this.on && this.ctx && this.ctx.state !== "running" && this.ctx.state !== "closed") this.ctx.resume().catch(() => {}); },
-  stop() { if (this.ctx) this.ctx.close(); this.ctx = null; this.on = false; this.r = this.w; this.buffering = true; },
+  stop() { if (this.ctx) { try { this.ctx.close(); } catch (e) { /* ignore */ } } this.ctx = null; this.on = false; this.r = this.w; this.buffering = true; },
+  /* Rebuild the connection to the sound card. Pressing MUTED/AUDIO ON used to only change the volume, and the sound
+     engine (WebView2) could stall for good after a sleep, a device change or hours of running: AUDIO ON stayed lit and
+     nothing came out until AndySDR was restarted (20 Dec, twice in one morning). */
+  restart(why) {
+    if (!this.on) return;
+    const m = this.muted;
+    this.stop(); this.muted = m; this.start(); this.setVolume(this.vol);
+    this.restarts = (this.restarts || 0) + 1; this.failRestarts = (this.failRestarts || 0) + 1; this.lastRestart = performance.now();
+    try { console.log("sound restarted: " + why); } catch (e) { /* ignore */ }
+    if (why !== "unmute" && typeof toast === "function") toast("Sound had stalled - restarted it", "info");
+  },
+  // a running player pulls a block every ~40 ms: no pull for 3 s means the output stalled even though it says "running"
+  watch() {
+    if (!this.on || !this.ctx) return;
+    const now = performance.now();
+    if (now - (this.lastRestart === undefined ? -1e9 : this.lastRestart) < 15000 || (this.failRestarts || 0) >= 3) return;   // not in a loop: 3 restarts that never got sound going, then leave it
+    const idle = now - (this.lastPull || now);
+    // "running" but silent for 3 s = stalled output; a context that never leaves "suspended" (no tap yet) is left alone for 20 s
+    if (idle > (this.ctx.state === "running" ? 3000 : 20000)) this.restart("no audio callbacks for " + Math.round(idle / 1000) + " s");
+  },
   muted: false,
   live() { return this.on && !this.muted; },                  // sound is really coming out of this screen
   setVolume(v) { this.vol = v; if (this.gain) this.gain.gain.value = this.muted ? 0 : v * v * 1.6; },
@@ -1002,7 +1023,11 @@ const player = {
   },
 };
 player.setVolume(knobs.vol.value / 100);
-setInterval(() => player.wake(), 1500);
+setInterval(() => { player.wake(); player.watch(); }, 1500);
+try {                                                  // the sound card changed (headphones, HDMI monitor, USB speaker): reconnect
+  let dcT = 0;
+  navigator.mediaDevices.addEventListener("devicechange", () => { clearTimeout(dcT); dcT = setTimeout(() => player.restart("sound device changed"), 800); });
+} catch (e) { /* no media devices API */ }
 for (const ev of ["click", "keydown", "touchstart", "focus", "visibilitychange"]) window.addEventListener(ev, () => player.wake(), true);
 // The audio key says AUDIO ON while sound is playing; otherwise it reads MUTED and glows slowly red so it is obvious nothing is coming out.
 function syncPwr() {
@@ -1016,7 +1041,7 @@ function syncPwr() {
 // press for that), after that it mutes / un-mutes.  Pressing it can never leave the key saying MUTED while the sound is on, or the other way round.
 function toggleSound() {
   if (!player.on) { player.muted = false; player.start(); player.setVolume(knobs.vol.value / 100); }
-  else player.setMuted(!player.muted);
+  else { const m = !player.muted; player.setMuted(m); if (!m) player.restart("unmute"); }   // switching the sound back on rebuilds it, so MUTED then AUDIO ON is a real reset
   syncPwr();
   if (typeof renderQuick === "function") renderQuick();
   send({ cmd: "audio", on: player.live() && $("myAudio").checked });

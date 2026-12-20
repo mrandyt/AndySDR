@@ -848,6 +848,7 @@ class Rx3:
                 d.feed(out)
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 decoder")
+            self._note_dsd_lock(d)
         if self.want_audio or getattr(self, "rec", None) is not None:
             audio = out["audio"]
             mute = self.s.get("mute_digital_audio", True)
@@ -1517,11 +1518,28 @@ class Rx3:
         return {"got_s": round(getattr(da, "got_s", 0.0), 1), "played_s": round(getattr(da, "played_s", 0.0), 1),
                 "ago_s": round(time.time() - da.last_rx, 1) if getattr(da, "last_rx", 0) else None}
 
+    SEEN_DSD_S = 1800.0                                  # a channel where digital voice really locked stays "known" for 30 min
+
     def _dsd_known_here(self):
         try:
-            return str(int(round(self.m_freq / 1000.0))) in (self.s.get("dsd_memory") or {})
+            k = int(round(self.m_freq / 1000.0))
+            if str(k) in (self.s.get("dsd_memory") or {}):
+                return True
+            # also a channel that locked during THIS run: 453.100 MHz, 20 Dec - Auto flipped TETRA <-> DMR every 25 s on a
+            # channel DSD-FME was decoding (TG 905 voice), because "remembered" only covers the frame types it cycles
+            return time.time() - getattr(self, "_dsd_seen", {}).get(k, -1e9) < self.SEEN_DSD_S
         except Exception:                                # noqa: BLE001
             return False
+
+    def _note_dsd_lock(self, d):
+        """Called every block: note the frequency while DSD-FME holds a real lock on it."""
+        try:
+            if d is not None and d.active == "dsd" and d.dsd_recent_sync(5.0):
+                if not hasattr(self, "_dsd_seen"):
+                    self._dsd_seen = {}
+                self._dsd_seen[int(round(self.m_freq / 1000.0))] = time.time()
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _auto_apply(self, r, label_only=False):
         if not r:
@@ -1581,8 +1599,8 @@ class Rx3:
             self._log(f"Receiver 3: Auto – {r.get('label')} on {self.m_freq/1e6:.4f} MHz, decoder started")
             log.info("rx3 auto-identify: %s -> %s/%s (%.4f MHz)", r.get("kind"), dec, sub, self.m_freq / 1e6)
         elif active and a["owned"] and r.get("kind") in ("FM voice", "AM voice", "SSB voice"):
-            if active == "dsd" and d.dsd_recent_sync(30):
-                return
+            if active == "dsd" and (d.dsd_recent_sync(30) or self._dsd_known_here()):
+                return                                   # a digital channel between calls: keep the decoder running
             self.decoder_stop()                          # back to plain voice
             a["owned"] = False
         self._push()
