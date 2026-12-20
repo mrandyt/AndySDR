@@ -1106,6 +1106,33 @@ class Server:
                         self._reply(c, "event", {"level": "error", "text": f"Serial not changed: {e}"})
                     ds = await asyncio.get_running_loop().run_in_executor(None, list_rtl_native)
                     self._reply(c, "rtl_dongles", {"list": [{"index": d.index, "serial": d.serial, "name": d.label} for d in ds]})
+            elif cmd == "usb_restart":
+                # restart one idle dongle's USB in software (like unplug + replug) through the administrator task
+                rx = getattr(r, "satrx", None)
+                ser = str(m.get("serial", "")).strip()
+                loop = asyncio.get_running_loop()
+                if rx is not None and rx.busy():
+                    self._reply(c, "event", {"level": "warn", "text": "The second receiver is recording a pass – restart the dongle afterwards"})
+                elif not re.match(r"^[0-9A-Za-z]{1,16}$", ser):
+                    self._reply(c, "event", {"level": "warn", "text": "That dongle has no plain serial – give it one first (Set serial)"})
+                else:
+                    from . import usbreset
+                    from .devices import list_rtl_native
+                    ds = await loop.run_in_executor(None, lambda: list_rtl_native(with_positions=False))
+                    n = sum(1 for d in ds if d.serial == ser)
+                    if n == 0:
+                        self._reply(c, "event", {"level": "warn", "text": f"No idle dongle has serial {ser} (one AndySDR is using shows no serial) – switch its receiver off first"})
+                    elif n > 1:
+                        self._reply(c, "event", {"level": "warn", "text": f"Two dongles have serial {ser}, so a restart cannot tell which – give one its own serial, or unplug it by hand"})
+                    else:
+                        self._reply(c, "event", {"level": "info", "text": f"Restarting dongle {ser} through Windows (about 15 seconds)…"})
+                        ok, why = await loop.run_in_executor(None, lambda: usbreset.restart_by_task([ser]))
+                        self._reply(c, "event", {"level": "info" if ok else "error",
+                                                 "text": (f"Dongle {ser} restarted – press ⟳ Find in its receiver box." if ok
+                                                          else f"Dongle {ser} not restarted: {why}")})
+                        await asyncio.sleep(4)
+                        ds = await loop.run_in_executor(None, list_rtl_native)
+                        self._reply(c, "rtl_dongles", {"list": [{"index": d.index, "serial": d.serial, "name": d.label} for d in ds]})
             elif cmd == "satrx_gain_cal":
                 rx = getattr(r, "satrx", None)
                 if rx is None:

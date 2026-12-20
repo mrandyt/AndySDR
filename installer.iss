@@ -63,10 +63,15 @@ Filename: "schtasks"; Parameters: "/create /f /tn ""AndySDR Update"" /tr ""\""{a
 ; 15 Dec: made with PowerShell, not "schtasks /ru /np" - on this PC schtasks asked for the password, unseen in a hidden
 ; window, and Setup waited for it for hours. -NonInteractive: PowerShell never waits for an answer.
 Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$a = New-ScheduledTaskAction -Execute '{app}\AndySDR.exe' -Argument '--apply-update'; $p = New-ScheduledTaskPrincipal -UserId ($env:USERDOMAIN + '\' + $env:USERNAME) -LogonType S4U -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName 'AndySDR Updater' -Action $a -Principal $p -Settings $s -Force | Out-Null"""; Flags: runhidden; Check: UpdaterTaskMissing
+; 20 Dec 2026: restarts one RTL-SDR / SDRplay dongle's USB in software (a frozen Nooelec tuner needs it; Windows wants
+; administrator rights), so it can be done from another PC or automatically before a satellite pass. Same S4U task style
+; as the updater. The task only touches Realtek 0BDA / SDRplay 1DF7 USB devices and only by a plain serial.
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$a = New-ScheduledTaskAction -Execute '{app}\AndySDR.exe' -Argument '--reset-usb'; $p = New-ScheduledTaskPrincipal -UserId ($env:USERDOMAIN + '\' + $env:USERNAME) -LogonType S4U -RunLevel Highest; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 3); Register-ScheduledTask -TaskName 'AndySDR Dongle Reset' -Action $a -Principal $p -Settings $s -Force | Out-Null"""; Flags: runhidden; Check: ResetTaskMissing
 
 [UninstallRun]
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Update"""; Flags: runhidden; RunOnceId: "task"
 Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Updater"""; Flags: runhidden; RunOnceId: "task2"
+Filename: "schtasks"; Parameters: "/delete /f /tn ""AndySDR Dongle Reset"""; Flags: runhidden; RunOnceId: "task3"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR"""; Flags: runhidden; RunOnceId: "fw"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""AndySDR (Tailscale)"""; Flags: runhidden; RunOnceId: "fwts"
 
@@ -84,6 +89,14 @@ var
   Code: Integer;
 begin
   Result := not (Exec(ExpandConstant('{sys}\schtasks.exe'), '/query /tn "AndySDR Updater"', '', SW_HIDE,
+                      ewWaitUntilTerminated, Code) and (Code = 0));
+end;
+
+function ResetTaskMissing: Boolean;
+var
+  Code: Integer;
+begin
+  Result := not (Exec(ExpandConstant('{sys}\schtasks.exe'), '/query /tn "AndySDR Dongle Reset"', '', SW_HIDE,
                       ewWaitUntilTerminated, Code) and (Code = 0));
 end;
 

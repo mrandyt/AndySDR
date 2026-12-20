@@ -6740,16 +6740,25 @@ $("svCsv").onclick = () => SV.rep && SV.rep.file && window.open(`/api/survey.csv
 function renderRtlSer(list) {
   const box = $("rtlSerList"); if (!box) return;
   if (!list.length) { box.textContent = "No RTL-SDR dongles found (is the WinUSB driver installed with Zadig?)"; return; }
-  const dup = {}; list.forEach((d) => (dup[d.serial] = (dup[d.serial] || 0) + 1));
+  const idx = {}; list.forEach((d) => { (idx[d.serial] = idx[d.serial] || new Set()).add(d.index); });
+  const dup = (d) => d.serial && idx[d.serial].size > 1;      // each dongle is listed twice (by serial and by USB position): count dongles, not rows
   box.innerHTML = list.map((d) => `<div class="row" style="gap:8px;align-items:center;padding:3px 0"><span style="min-width:2em">#${d.index}</span>` +
-    `<span class="grow">${esc(d.name)}${dup[d.serial] > 1 ? ' <b style="color:var(--warn,#e0a000)">· same serial as another dongle</b>' : ""}</span>` +
+    `<span class="grow">${esc(d.name)}${dup(d) ? ' <b style="color:var(--warn,#e0a000)">· same serial as another dongle</b>' : ""}</span>` +
     `<input class="inp" data-rtlser="${d.index}" value="${esc(d.serial)}" style="width:8em" maxlength="16">` +
-    `<button class="btn sm" data-rtlsave="${d.index}">Set serial</button></div>`).join("");
+    `<button class="btn sm" data-rtlsave="${d.index}">Set serial</button>` +
+    (d.serial && !dup(d) && !/^USB position/.test(d.name)
+      ? `<button class="btn sm" data-rtlrestart="${esc(d.serial)}" title="Restart this dongle's USB in software, like unplugging it and plugging it back in (frees a frozen tuner)">Restart</button>` : "") +
+    `</div>`).join("");
   box.querySelectorAll("[data-rtlsave]").forEach((b) => (b.onclick = () => {
     const i = b.dataset.rtlsave, v = box.querySelector(`[data-rtlser="${i}"]`).value.trim();
     if (!/^[0-9A-Za-z]{1,16}$/.test(v)) { toast("Use 1 to 16 letters or digits, e.g. 00000002", "warn"); return; }
     if (!confirm(`Write serial ${v} to dongle #${i}? Only the serial changes. Unplug and replug it afterwards.`)) return;
     send({ cmd: "rtl_serial", index: +i, serial: v });
+  }));
+  box.querySelectorAll("[data-rtlrestart]").forEach((b) => (b.onclick = () => {
+    const v = b.dataset.rtlrestart;
+    if (!confirm(`Restart dongle ${v}? It switches off and on again in Windows (about 15 seconds), like unplugging it. Do it when nothing is using it and no pass is recording.`)) return;
+    b.disabled = true; send({ cmd: "usb_restart", serial: v });
   }));
 }
 $("rtlSerFind").onclick = () => send({ cmd: "rtl_dongles" });

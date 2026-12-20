@@ -193,10 +193,14 @@ def main():
     ap.add_argument("--connect", nargs="?", const="", metavar="PC",
                     help="open the AndySDR running on another PC (e.g. 192.168.0.66 or Andy:8045); asks if left out")
     ap.add_argument("--apply-update", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--reset-usb", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.apply_update:                              # run by the elevated "AndySDR Update" scheduled task
         from .updater import apply_update
         sys.exit(apply_update())
+    if args.reset_usb:                                 # run by the elevated "AndySDR Dongle Reset" scheduled task
+        from .usbreset import run_task
+        sys.exit(run_task())
 
     logfile = setup_logging()
     log = logging.getLogger("andysdr")
