@@ -398,6 +398,19 @@ def list_rtl_native(with_positions=True):
     return out
 
 
+def shared_serial(key):
+    """The serial if two or more RTL dongles carry the one that ``key`` (``rtlsdr:<serial>``) names, else "".
+    Such a key cannot say which dongle is meant, so nothing that feeds DC down a cable (bias-T) may use it."""
+    if not key or not key.startswith("rtlsdr:"):
+        return ""
+    ser = key.split(":", 1)[1]
+    try:
+        n = sum(1 for d in list_rtl_native(with_positions=False) if d.serial and d.serial == ser)
+    except Exception:                                    # noqa: BLE001
+        return ""
+    return ser if n > 1 else ""
+
+
 def is_blog_v4_label(label):
     """True for an RTL-SDR Blog V4 or V4L, by its USB strings (manufacturer "RTLSDRBlog", product "Blog V4...")."""
     t = (label or "").lower().replace(" ", "")

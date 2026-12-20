@@ -648,7 +648,7 @@
       <div class="adsb-map" data-help="adsbmap">
         <canvas id="adsbMap"></canvas>
         <div class="adsb-maptools"><button class="btn sm" id="adsbFit" title="Zoom to show all aircraft">⌖ Fit</button>
-          <button class="btn sm" id="adsbZoomIn">+</button><button class="btn sm" id="adsbZoomOut">−</button></div>
+          <button class="btn sm" id="adsbZoomIn" title="Zoom in">＋ Zoom in</button><button class="btn sm" id="adsbZoomOut" title="Zoom out">－ Zoom out</button></div>
         <div class="adsb-maphint muted small">drag = pan · wheel = zoom · click an aircraft for details</div>
         <div class="adsb-detail" id="adsbDetail" hidden></div>
       </div>
@@ -685,7 +685,7 @@
       <div class="adsb-map" data-help="aismap">
         <canvas id="aisMap"></canvas>
         <div class="adsb-maptools"><button class="btn sm" id="aisFit" title="Zoom to show all ships">⌖ Fit</button>
-          <button class="btn sm" id="aisZoomIn">+</button><button class="btn sm" id="aisZoomOut">−</button></div>
+          <button class="btn sm" id="aisZoomIn" title="Zoom in">＋ Zoom in</button><button class="btn sm" id="aisZoomOut" title="Zoom out">－ Zoom out</button></div>
         <div class="adsb-maphint muted small">drag = pan · wheel = zoom · click a ship for details</div>
         <div class="adsb-detail" id="aisDetail" hidden></div>
       </div>
@@ -823,13 +823,14 @@
       <div class="ft8mapbox" style="position:relative;height:380px;border-radius:8px;overflow:hidden;background:#1c2530" data-help="ft8map">
         <canvas id="ft8Map" style="display:block;width:100%;height:100%;cursor:grab"></canvas>
         <div id="ft8MapInfo" class="muted small" style="position:absolute;left:8px;top:6px;background:rgba(0,0,0,.55);color:#cfd6df;padding:2px 6px;border-radius:4px"></div>
-        <div class="ft8zoom"><button class="btn sm" id="ft8ZoomIn" title="Zoom in (or use the mouse wheel)">＋</button><button class="btn sm" id="ft8ZoomOut" title="Zoom out">－</button><button class="btn sm" id="ft8ZoomFit" title="Whole world again">⤢</button></div>
+        <div class="ft8zoom"><button class="btn sm" id="ft8ZoomIn" title="Zoom in (or use the mouse wheel)">＋ Zoom in</button><button class="btn sm" id="ft8ZoomOut" title="Zoom out">－ Zoom out</button><button class="btn sm" id="ft8ZoomFit" title="Show the whole world again">⤢ Whole world</button></div>
+        <div class="ft8maphint muted small">drag = move · wheel = zoom · click a station for details</div>
       </div>
-      <div class="ft8info" id="ft8Info" data-help="ft8map"><div class="muted small">Click a station on the map, or a callsign in the list below, to see everything heard from it.<br><br>Mouse wheel zooms the map, drag moves it, ⤢ shows the whole world again. Stations in the same grid square are spread out around it so each one can be clicked.</div></div>
+      <div class="ft8info" id="ft8Info" data-help="ft8map"><div class="muted small">Click a station on the map, or a callsign in the list below, to see everything heard from it.<br><br>Mouse wheel zooms the map, drag moves it, the <b>Whole world</b> button shows everything again. Click <b>Distance</b> in the list below to put the furthest (or closest) stations first. Stations in the same grid square are spread out around it so each one can be clicked.</div></div>
     </div>
     <div class="tablewrap">
       <table class="grid" id="ft8Table">
-        <thead><tr><th>UTC</th><th>Mode</th><th>Sync</th><th>DT</th><th>Audio Hz</th><th>RF MHz</th><th>Message</th><th>From</th><th>Grid</th><th>Country</th><th>Distance</th></tr></thead>
+        <thead><tr><th>UTC</th><th>Mode</th><th>Sync</th><th>DT</th><th>Audio Hz</th><th>RF MHz</th><th>Message</th><th>From</th><th>Grid</th><th>Country</th><th id="ft8DistTh" class="sortable" tabindex="0" role="button" title="Click: furthest stations first. Click again: closest first. Click a third time: newest first again.">Distance <span id="ft8DistArrow" class="sortarrow">⇅</span></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

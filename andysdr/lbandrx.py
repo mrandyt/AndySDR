@@ -248,6 +248,11 @@ class LbandRx:
             self.error = "that dongle is already used by another receiver - pick the spare one"
             self._push()
             return
+        if c["bias"] and devices.shared_serial(c["device"]):
+            self.error = (f"two dongles have the serial {devices.shared_serial(c['device'])}, so AndySDR cannot tell which one the patch is on - "
+                          "the bias-T stays off. Give one of them its own serial first (Settings > Receivers > RTL-SDR dongle serial numbers).")
+            self._push()
+            return
         d = next((x for x in self.candidates(True) if x.key == c["device"]), None) or devices.open_rtl(c["device"])
         if d is None:
             self.error = "the L-band dongle was not found (plugged in?)"

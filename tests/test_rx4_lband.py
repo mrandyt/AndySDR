@@ -325,5 +325,20 @@ rx._keep(time.time() + 1000); rx._keep(time.time() + 1500)
 check("hold: nothing is forced in AERO mode", rx.cfg()["freq"] == 1545820000)
 rx.configure(mode="stdc")
 
+# two dongles with the same serial: the bias-T must not go on (it could power the wrong cable)
+rx.stop()
+class Twin:
+    def __init__(self, serial): self.serial = serial
+twins = [Twin("00000001"), Twin("00000001"), Twin("DIPOLE")]
+real_list = devices_list = L.devices.list_rtl_native
+L.devices.list_rtl_native = lambda with_positions=True: twins
+check("shared serial is spotted", L.devices.shared_serial("rtlsdr:00000001") == "00000001")
+check("a unique serial is fine", L.devices.shared_serial("rtlsdr:DIPOLE") == "")
+check("position keys are not affected", L.devices.shared_serial("rtlpos:1") == "")
+rx.configure(enabled=True, device="rtlsdr:00000001", bias=True)
+time.sleep(0.3)
+check("bias-T refused on a shared serial: nothing started", not rx.run and "two dongles" in (rx.error or ""))
+L.devices.list_rtl_native = real_list
+
 print("ALL OK" if not fails else "FAILED")
 sys.exit(1 if fails else 0)
