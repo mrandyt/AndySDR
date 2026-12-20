@@ -33,6 +33,9 @@ SONDE_LO, SONDE_HI = 400.05e6, 405.95e6
 SONDE_TRY_S = 25                      # listen this long to a candidate before trying the next
 MAN_OFFSET = 250000                  # in manual mode, keep the dongle's DC spike 250 kHz off the channel you listen to
 MAN_KEEP_MIN, MAN_KEEP_MAX = 40000, 400000   # a new channel this far from the dongle's centre is tuned without retuning it
+MAN_HOP = 50000                      # stepping across the DC spike: the dongle is recentred so the channel lands just past it
+MAN_EDGE = 360000                    # stepping off the end of the picture: it flips so the channel lands near the far side
+MAN_STEP_MAX = 300000                # a move this small (or less) counts as stepping/scrolling, a bigger one as a jump
 SCAN_MARGIN = 10.0     # dB above the learned noise floor before the scanner stops
 STALL_SECS = 4.0       # no samples from the dongle for this long = a stalled USB read: close and reopen it
 RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6   # what the discone's R820T can tune (this receiver has no direct sampling)
@@ -111,7 +114,32 @@ def wanted_mode(s, now=None):
 
 
 
-def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN):
+def plan_memory_windows(freqs, fs=FS):
+    """Memory SCAN (20 Dec): group memory channels into the fewest dongle windows, so one FFT checks every channel in a
+    window.  Returns [(centre_hz, [channel freqs])].  A channel must sit inside the usable part of the window and not on
+    the dongle's DC spike, so the centre is nudged where a channel would land on it."""
+    half = fs * 0.42 - 6000.0
+    span = 2 * half - 80000.0
+    fl = sorted({int(f) for f in freqs})
+    out, i = [], 0
+    while i < len(fl):
+        j = i
+        while j + 1 < len(fl) and fl[j + 1] - fl[i] <= span:
+            j += 1
+        grp = fl[i:j + 1]
+        mid = (grp[0] + grp[-1]) / 2.0
+        centre = mid
+        for d in (0, 40000, -40000, 80000, -80000):
+            c = mid + d
+            if all(abs(f - c) <= half for f in grp) and all(abs(f - c) > 20000 for f in grp):
+                centre = c
+                break
+        out.append((int(centre), grp))
+        i = j + 1
+    return out
+
+
+def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN, floor_from="channels"):
     """Look at every channel in one dongle window at once (one FFT) instead of tuning each in turn.
     Returns (hits, floor_db): hits = [(freq, dB above the window's median channel)] for channels at least
     ``margin`` dB up, strongest first.  ~0.2 s a window instead of 0.3 s a channel (12 Dec)."""
@@ -128,7 +156,10 @@ def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN):
     b = np.maximum(b, a + 1)
     pw = (cs[b] - cs[a]) / (b - a)
     db = 10 * np.log10(pw + 1e-20)
-    floor = float(np.median(db))
+    if floor_from == "spectrum":                  # a few memory channels in a window: the noise floor is the whole spectrum's, not theirs
+        floor = float(10 * np.log10(np.median(p) / 0.693 + 1e-20))   # median of noise power bins is ln2 of their mean
+    else:
+        floor = float(np.median(db))
     rel = db - floor
     idx = np.nonzero(rel >= margin)[0]
     hits = sorted(((int(ch[i]), round(float(rel[i]), 1)) for i in idx), key=lambda h: -h[1])
@@ -190,6 +221,7 @@ class Rx3:
                 "scan_lo": float(s.get("rx3_scan_lo", 144.0e6)), "scan_hi": float(s.get("rx3_scan_hi", 146.0e6)),
                 "scan_step": float(s.get("rx3_scan_step", 12500.0)), "scan_sq": float(s.get("rx3_scan_sq", -45.0)),
                 "scan_mode": str(s.get("rx3_scan_mode", "NFM")),
+                "scan_src": "memory" if s.get("rx3_scan_src") == "memory" else "range",   # a frequency range, or the memory banks (20 Dec)
                 "passes": bool(s.get("rx3_passes", False)), "pass_gain": float(s.get("rx3_pass_gain", 40.0)),
                 "pass_max_el": float(s.get("rx3_pass_max_el", 45))}
 
@@ -212,6 +244,8 @@ class Rx3:
                     self.dev.set_gain(self.s["rx3_gain"])
                 except Exception:   # noqa: BLE001
                     pass
+        if kw.get("scan_src") == "memory" and kw.get("job") == "scan" and not self.memory_scan_channels():
+            raise ValueError("No memory channels above 30 MHz to scan - import or store some first (banks that are switched off are skipped)")
         if kw.get("job") == "back":
             # ending a search: back to the job the discone had before it (13 Dec: STOP always went to ADS-B, so the
             # Meteor-showers job - GRAVES at 21:30 - would not have run after an evening airband search)
@@ -227,6 +261,10 @@ class Rx3:
                 self.s["rx3_" + k] = max(lo, min(hi, float(kw[k])))
         if "scan_mode" in kw and kw["scan_mode"] in ("NFM", "FM", "AM", "WFM"):
             self.s["rx3_scan_mode"] = kw["scan_mode"]
+        if kw.get("scan_src") == "memory":
+            self.s["rx3_scan_src"] = "memory"
+        elif kw.get("scan_src") == "range" or kw.get("job") == "scan":
+            self.s["rx3_scan_src"] = "range"                 # SRCH started the search: a range, not the memory banks
         for k in ("sondes", "showers", "passes"):
             if k in kw:
                 self.s["rx3_" + k] = bool(kw[k])
@@ -236,6 +274,29 @@ class Rx3:
             self.s["rx3_pass_max_el"] = max(0.0, min(90.0, float(kw["pass_max_el"])))
         self.s.save()
         self.restart()
+
+    def _scan_mode(self):
+        """The demodulator the search is using: the stopped memory channel's own mode, else the range's."""
+        m = getattr(self, "scan_mode_now", None) if getattr(self, "scan_mem", False) else None
+        return m or self.cfg()["scan_mode"]
+
+    def memory_scan_channels(self):
+        """[(freq, mode, name)] of the memory channels the discone can scan: enabled banks, no lockout, 24 MHz and up."""
+        mem = getattr(self.radio, "memory", None)
+        if mem is None:
+            return []
+        out, seen = [], set()
+        for _b, _ch, e in mem.scan_list():
+            try:
+                f = int(e["freq"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not RTL_MIN_HZ <= f <= RTL_MAX_HZ or f in seen:
+                continue
+            seen.add(f)
+            m = str(e.get("mode") or "NFM").upper()
+            out.append((f, m if m in ("NFM", "FM", "AM", "WFM") else ("AM" if m == "AM" else "NFM"), str(e.get("name") or "")))
+        return out
 
     def key(self):
         return self.cfg()["device"] if self.run else None
@@ -675,6 +736,7 @@ class Rx3:
         self.mrx.set_bandwidth(self._bw_for(self.mrx.mode))
         self.mrx.squelch_db = self.m_sq
         self.mspec = Spectrum(4096)
+        self._man_last_f = None                          # a fresh start is a jump, not a step
         self._man_apply_tune(dev)
         self._man_push = 0.0
         self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
@@ -694,8 +756,23 @@ class Rx3:
         same = (getattr(self, "_man_dev", None) is dev and getattr(dev, "center", None) == getattr(self, "center", None)
                 and self.mrx is not None and getattr(self, "_man_mrx", None) is self.mrx)
         moved = not (same and MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX)
+        last = getattr(self, "_man_last_f", None)
+        self._man_last_f = int(self.m_freq)
+        step = 0 if last is None else int(self.m_freq) - last
         if moved:
-            self.center = int(self.m_freq + MAN_OFFSET)
+            if step and abs(step) <= MAN_STEP_MAX:
+                # Scrolling/stepping along: keep the channel travelling across the WHOLE picture. Recentring with the
+                # channel always 250 kHz below the centre let the marker use only the left half (20 Dec: "it only uses
+                # about half"). Going up it now hops over the DC spike to just above it, and at the far end flips to
+                # near the left edge; going down it is the mirror image.
+                up = step > 0
+                if same and abs(off) < MAN_KEEP_MIN:
+                    new_off = MAN_HOP if up else -MAN_HOP
+                else:
+                    new_off = -MAN_EDGE if up else MAN_EDGE
+            else:
+                new_off = -MAN_OFFSET                    # a jump or a fresh start: the channel sits 250 kHz below the centre
+            self.center = int(self.m_freq - new_off)
             dev.set_center(self.center)
             self._man_dev, self._man_mrx = dev, self.mrx
         if self.mrx and self.mrx.mode != self.m_mode:
@@ -900,6 +977,16 @@ class Rx3:
             step = 2 * half - 50000
             self.scan_windows = [float(c) for c in np.arange(c["scan_lo"] + half - 25000, c["scan_hi"] + half, step)] \
                 or [float(c["scan_lo"])]
+            self.scan_mem, self.scan_names, self.scan_modes, self.scan_mode_now = False, {}, {}, None
+            if c["scan_src"] == "memory":                 # the memory banks, not a range (20 Dec)
+                chs = self.memory_scan_channels()
+                if chs:
+                    plan = plan_memory_windows([f for f, _m, _n in chs])
+                    self.scan_mem = True
+                    self.scan_centres = [f for _c, g in plan for f in g]
+                    self.scan_windows = [float(cc) for cc, _g in plan]
+                    self.scan_names = {f: n for f, _m, n in chs}
+                    self.scan_modes = {f: m for f, m, _n in chs}
             self.scan_wi = 0
             self.scan_pass = 0
             if back:
@@ -907,8 +994,12 @@ class Rx3:
                 self.scan_wi = nxt[0] if nxt else 0
             self.scan_freq = self.scan_centres[0]
             self._win_tune()
-            self.detail = f"{c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz {c['scan_mode']}"
-            self._log(f"Receiver 3: scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz")
+            if self.scan_mem:
+                self.detail = f"memory scan: {len(self.scan_centres)} channels"
+                self._log(f"Receiver 3: scanning {len(self.scan_centres)} memory channels in {len(self.scan_windows)} windows")
+            else:
+                self.detail = f"{c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz {c['scan_mode']}"
+                self._log(f"Receiver 3: scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz")
             self._push()
             return
         if m == "vdl2":
@@ -963,7 +1054,7 @@ class Rx3:
     def _win_tune(self):
         """Tune the next whole window (every channel in it is checked at once)."""
         wins = self.scan_windows
-        off = (FS * 0.42 - 25000) if self.scan_pass % 2 else 0.0      # every other sweep shifted, so the DC gap moves
+        off = (FS * 0.42 - 25000) if (self.scan_pass % 2 and not getattr(self, "scan_mem", False)) else 0.0   # every other range sweep shifted, so the DC gap moves
         self.center = int(wins[self.scan_wi] + off)
         self.dev.set_center(self.center)
         self.scan_freq = int(self.center)
@@ -1084,10 +1175,16 @@ class Rx3:
         chans = [f for f in self.scan_centres
                  if abs(f - self.center) <= half - 6000 and abs(f - self.center) > 15000
                  and f not in lock and skip.get(f, 0) <= now]
-        hits, _ = scan_window_hits(x.astype(np.complex64), FS, self.center, chans)
+        hits, _ = scan_window_hits(x.astype(np.complex64), FS, self.center, chans, floor_from="spectrum" if getattr(self, "scan_mem", False) else "channels")
         if hits:
             f, rel = hits[0]
             self.scan_freq = int(f)
+            if getattr(self, "scan_mem", False):          # the channel's own mode and name
+                self.scan_mode_now = self.scan_modes.get(int(f), "NFM")
+                try:
+                    self.mrx.set_mode(self.scan_mode_now)
+                except Exception:                         # noqa: BLE001
+                    log.exception("rx3 memory scan: mode")
             self.scan_parked = True
             self.scan_hold = self.scan_since = now
             self._park_rel = rel
@@ -1095,12 +1192,13 @@ class Rx3:
             self._auto_reset()
             self._scan_tune()                            # park: tune it properly (channel 250 kHz off the DC spike)
             self.scan_hits = ([{"freq": self.scan_freq, "t": now, "db": rel}] + self.scan_hits)[:30]
-            self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz"
-            self._log(f"Receiver 3 scan: signal on {self.scan_freq/1e6:.4f} MHz ({rel:.0f} dB up)")
+            nm = getattr(self, "scan_names", {}).get(int(f), "") if getattr(self, "scan_mem", False) else ""
+            self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz" + (f" {nm}" if nm else "")
+            self._log(f"Receiver 3 scan: signal on {self.scan_freq/1e6:.4f} MHz" + (f" ({nm})" if nm else "") + f" ({rel:.0f} dB up)")
             self._push()
             return
         c = self.cfg()
-        self.detail = f"scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz"
+        self.detail = f"memory scan: {len(self.scan_centres)} channels" if getattr(self, "scan_mem", False) else f"scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz"
         self._scan_next()
         if now - getattr(self, "_spush", 0) > 2:
             self._spush = now
@@ -1278,6 +1376,8 @@ class Rx3:
                     pings=self.pings, sonde_frames=self.sonde_frames, ais_msgs=getattr(self, "ais_msgs", 0), meteor_hours=self._hours(),
                     decoder=self.decoder_active() or "", decoder_sub=self._dec_sub(), manual=self.manual, m_freq=self.m_freq, m_mode=self.m_mode, acars=self.msgs,
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
+                    scan_name=(getattr(self, "scan_names", {}).get(int(getattr(self, "scan_freq", 0) or 0), "") if getattr(self, "scan_mem", False) else ""),
+                    scan_mode_now=(getattr(self, "scan_mode_now", None) if getattr(self, "scan_mem", False) else None),
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
@@ -1315,7 +1415,7 @@ class Rx3:
                 self.m_mode = "NFM"                      # ...and so did its digital demodulator: a new channel starts as NFM
 
     def _auto_feed(self, out, freq=None, label_only=False):
-        mode = self.cfg()["scan_mode"] if label_only else self.m_mode
+        mode = self._scan_mode() if label_only else self.m_mode
         if not self.s.get("auto_identify", True) or mode == "WFM":
             return
         a = self._auto()
@@ -1369,7 +1469,7 @@ class Rx3:
             return False
         try:
             self.m_freq = int(self.scan_freq)
-            self.m_mode = DEC_MODE.get(dec, self.cfg()["scan_mode"] if self.cfg()["scan_mode"] in MAN_MODES else "NFM")
+            self.m_mode = DEC_MODE.get(dec, self._scan_mode() if self._scan_mode() in MAN_MODES else "NFM")
             self.m_sq = self.cfg()["scan_sq"]
             self.manual = True
             self._retune = True

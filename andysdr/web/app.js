@@ -171,7 +171,16 @@ function send(o) {
       try { localStorage.setItem("andysdr_rxstep", JSON.stringify(RX_STEP)); } catch (e) { /* */ }
       renderLCD(); return;
     } else if (o.cmd === "scan") {
-      toast("Memory SCAN runs on the RSP2 – switch RX to the RSP2 (use SRCH to search a range here)", "info"); return;
+      if (id !== "discone") { toast("Memory SCAN runs on the RSP2 or the discone – switch RX to one of those", "info"); return; }
+      if (window.RX3S && RX3S.scan_src === "memory" && (RX3S.job === "scan" || RX3S.mode === "scan") && !RX3S.manual) {   // SCAN again: stop; after a HOLD it carries on instead (20 Dec)
+        if (RX3S.manual) send({ cmd: "rx3_manual", on: false });
+        o = { cmd: "rx3_cfg", job: "back" };
+        toast("Memory scan stopped – the discone is back on its usual job", "info");
+      } else {
+        if (window.RX3S && RX3S.manual) send({ cmd: "rx3_manual", on: false });
+        o = { cmd: "rx3_cfg", job: "scan", scan_src: "memory" };
+        toast("Discone scanning your memory channels (above 30 MHz) – ADS-B paused until you press SCAN again", "info");
+      }
     } else if (o.cmd === "bandwidth" && (id === "discone" || id === "stdc")) {   // BW filter on the discone too (13 Dec: RSP2 only); the L-band receiver has its own channel filter (19 Dec)
       o = { cmd: "rx_cmd", id, action: "bandwidth", value: o.auto ? 0 : (+o.bw || 0) };
     } else if (["bandwidth", "notch", "agc", "priority", "lockout_temp"].includes(o.cmd)) {
@@ -199,7 +208,7 @@ function send(o) {
       // you hear it decoded. SRCH carries the search on; MAN again ends the search (back to ADS-B).
       const f = +RX3S.scan_freq || +RX3S.m_freq;
       if (!f) return;
-      o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: ["NFM", "FM", "AM", "WFM"].includes(RX3S.scan_mode) ? RX3S.scan_mode : "NFM" };
+      o = { cmd: "rx_cmd", id, action: "tune", freq: f, mode: ["NFM", "FM", "AM", "WFM"].includes(RX3S.scan_mode_now || RX3S.scan_mode) ? (RX3S.scan_mode_now || RX3S.scan_mode) : "NFM" };
       toast(`HOLD on ${(f / 1e6).toFixed(4)} MHz – SRCH to carry on searching, MAN again to stop the search`, "info");
     } else {
       send({ cmd: "rx3_manual", on: false });
@@ -595,8 +604,9 @@ function renderLCD() {
   if (Date.now() > ONAIR.until) { lcdText($("lcdTag"), tag); $("lcdTag").classList.remove("onair"); }   // a call in progress keeps its caller / talkgroup
   const flag = (id, on) => $(id).classList.toggle("on", !!on);
   const r3 = viewing && window.RXID === "discone" ? (window.RX3S || {}) : null;   // the keys light for the receiver you view (12 Dec:
-  const sc = viewing ? (r3 && r3.job === "scan" && r3.manual ? (r3.auto_hold ? "search" : "hold")
-    : r3 && r3.mode === "scan" ? (r3.scan_parked ? "hold" : "search") : (r3 && r3.manual ? "manual" : "")) : S.scan;
+  const memScan = !!(r3 && r3.scan_src === "memory" && (r3.job === "scan" || r3.mode === "scan"));   // the discone scanning the memory banks (20 Dec)
+  const sc = viewing ? (r3 && r3.job === "scan" && r3.manual ? (r3.auto_hold ? (memScan ? "scan" : "search") : "hold")
+    : r3 && r3.mode === "scan" ? (r3.scan_parked ? "hold" : (memScan ? "scan" : "search")) : (r3 && r3.manual ? "manual" : "")) : S.scan;
   // the MAN key reads HOLD while a search or scan is running - that is what it does then (Andy, 13 Dec: "can't find hold button")
   const manKey = document.querySelector('.fkeys .key[data-k="man"]');
   if (manKey) {
@@ -605,7 +615,7 @@ function renderLCD() {
     manKey.textContent = searching ? "HOLD" : held ? "STOP" : "MAN";
     manKey.title = searching ? "Hold on this frequency (decoders start here)" : held ? "Stop searching (SRCH carries on instead)" : "Manual: tune by hand";
   }
-  const scPrev = viewing ? "search" : S.scan_prev;                                  // MAN stayed lit while the discone searched)
+  const scPrev = viewing ? (memScan ? "scan" : "search") : S.scan_prev;                                  // MAN stayed lit while the discone searched)
   flag("fScan", sc === "scan" || (sc === "hold" && scPrev === "scan"));
   flag("fSrch", sc === "search" || (sc === "hold" && scPrev === "search"));
   flag("fHold", sc === "hold");
@@ -6225,7 +6235,7 @@ const HELP = {
   gain: ["RF GAIN knob", "Receiver amplification. The AGC button under the knob switches the receiver's automatic gain on or off – turn it off to set the gain yourself with the knob; for digital voice (DMR, P25, TETRA) manual gain set just below overload usually decodes best. Too little = weak signals lost; too much = overload, false signals and a raised noise floor. Start in the middle, watch the waterfall, and turn down if you see lots of 'ghost' signals. For SDRplay receivers 0-100% controls the LNA state and IF gain together. Turning it switches AGC off; tick Hardware AGC in the Receiver tab to make it automatic. If a strong signal will not decode until you turn the gain down, tick Ease RF gain down on strong signals (Receiver tab): the knob becomes the most gain, and AndySDR lowers it a step at a time while a signal is too strong, starting again from the knob each time you change frequency. ADS-B keeps a gain of its own: starting ADS-B switches to the gain you last used for aircraft (the receiver's highest the first time), and stopping it puts your normal gain back."],
   power: ["AUDIO / MUTED", "Switches sound on this computer on and off. It reads AUDIO ON (green light) while sound is playing, and MUTED with a slow red glow when there is no sound - press it to switch between the two (the MUTE button in the quick buttons does exactly the same, so the two always agree). Muting is instant and also stops the radio sending sound to this screen. Browsers need one click before they may play audio, so press it once after opening AndySDR."],
   lcd: ["Display", "Top row: status flags – SCAN, SRCH (search), HOLD (stopped on a signal), MAN (manual), PRI (priority on), DLY (resume delay), L/O (channel locked out), AGC, REC (recording), DEC (decoder running). Second row: banks 0-9, lit if the bank will be scanned, underlined = bank in use. CH = channel number (bank × 100 + channel). Then the frequency in MHz, mode, channel name and step size. S-meter shows signal strength in dBFS."],
-  k_scan: ["SCAN", "Scans all memory channels in the lit banks, skipping locked-out channels. AndySDR uses the spectrum to skip silent channels instantly, so scanning is very fast. It stops on activity, waits the resume delay after the transmission ends, then carries on. ▲/▼ change scan direction or skip the current channel."],
+  k_scan: ["SCAN", "Scans all memory channels in the lit banks, skipping locked-out channels. On the discone view it scans the channels above 30 MHz (the RSP2 is HF only) and SCAN again stops it. AndySDR uses the spectrum to skip silent channels instantly, so scanning is very fast. It stops on activity, waits the resume delay after the transmission ends, then carries on. ▲/▼ change scan direction or skip the current channel."],
   k_skip: ["SKIP ▸ next channel", "While scanning or searching: leaves the channel (or frequency) the scanner is stopped on – or still waiting on – and carries straight on to the next one. Nothing is locked out, so you hear it again next time round; use L/O or SKIP 10 MIN / 1 HOUR / TODAY if you never want it. While searching, a skipped signal is ignored for 20 seconds so the search moves on to other signals. Not scanning? It tells you to press SCAN or SRCH first. Keyboard: N."],
   k_man: ["MAN", "Manual: stops scanning/searching and stays on the current frequency. Type a channel number then MAN to jump to that memory channel (e.g. 1 2 MAN = channel 012)."],
   k_srch: ["SRCH", "Searches a frequency range for ANY live transmission (not just stored ones), using the range in the Live Activity / Search tab. Every signal found is logged in the activity list with how often it was heard. 'Stop on signal' listens to each one; 'Sweep & log only' keeps sweeping to map a band."],
