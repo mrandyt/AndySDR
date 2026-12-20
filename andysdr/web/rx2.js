@@ -90,9 +90,14 @@ function rxStripRender() {
   if (run) main = `Recording: ${String(run.name).split(" pass")[0]} until ${run.until}`;
   const st = rx2State(), r = SCH && SCH.satrx;
   const dev2 = r && (r.using || (r.devices && r.devices[0] && r.devices[0].label)) || "";
+  // 20 Dec: only a receiver with several aerial inputs (the RSP2) gets the input box. An RTL dongle such as the V4L has one
+  // socket, and the box used to show RSP2 inputs that did nothing there.
+  const ants = (typeof DEV !== "undefined" && DEV && DEV.antennas) || [];
+  const antBox = ants.length > 1
+    ? `<select class="rxs-ant" id="rxsAnt" title="Which aerial input of this receiver is in use (RSP2: A is the HF loop, B the discone - keep bias-T off)">${ants.map(a => `<option ${(S.ant_now || DEV.antenna) === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>` : "";
   el.innerHTML = `<div class="rxs-chip on"><i class="rxs-dot ok"></i><div><small>RECEIVER 1</small><b>${esc(S.device || "–")}</b><span>${esc(main)}</span></div>
     ${rx1Lock()}
-    <select class="rxs-ant" id="rxsAnt" title="Which RSP2 input: A (HF loop), B (discone - keep bias-T off), Hi-Z">${["Antenna A", "Antenna B", "Hi-Z"].map(a => `<option ${S.ant_now === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>
+    ${antBox}</div>
     <div class="rxs-chip rx2s ${st.k}" role="button" tabindex="0" data-go="rx2" title="Open the 2nd receiver screen"><i class="rxs-dot"></i><div><small>RECEIVER 2</small><b title="${esc(dev2)}">${esc(rx2Lbl(dev2) || (r && r.enabled ? "no dongle found" : "not in use"))}</b><span>${esc(st.chip)}</span></div></div>
     ${rx3Chip()}
     ${rx4Chip()}

@@ -251,6 +251,9 @@ function viewDecoder(id) {                            // the decoder running on 
   return r ? (r.decoder || "") : "";
 }
 const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 ADS-B", stdc: "L-band \u00b7 STD-C", adsb: "ADS-B \u00b7 1090 MHz" };
+function syncMainRxName() {              // 20 Dec: the HF test runs on the V4L (serial HFV4L) as Receiver 1, so the lights and list must not call it the RSP2
+  RX_NAMES.lband = /HFV4L/i.test((typeof DEV !== "undefined" && DEV && DEV.label) || "") ? "V4L \u00b7 HF loop" : "RSP2 \u00b7 HF loop";
+}
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
 function rxView() { return (window.RXS || []).find((r) => r.id === (window.RXID || "lband")); }
@@ -341,6 +344,7 @@ function rxLightClass(r) {
   return "ok on";
 }
 function renderRxLights() {
+  syncMainRxName();
   const sel = $("tRxSel");
   if (sel) sel.querySelectorAll("option").forEach((o) => { const t = rxLabel(o.value); if (t && o.textContent !== t) o.textContent = t; });
   const box = $("tRxLeds"); if (!box) return;
@@ -749,7 +753,7 @@ function renderState() {
   const others = Math.max(0, (S.listeners || 1) - 1);
   $("listeners").textContent = others ? `· also open on ${others} other screen${others === 1 ? "" : "s"}` : "";
   $("listeners").title = others ? "Someone else has this radio open - another computer, a phone or a tablet" : "";
-  if (!knobs.sq.dragging) {                            // the slider shows the squelch of the receiver you view (12 Dec: it showed
+  if (!knobs.sq.dragging && performance.now() - (knobs.sq.userT || -1e9) > 1500) {   // (not while you are moving it: the old value coming back moved the thumb under your finger) the slider shows the squelch of the receiver you view (12 Dec: it showed
     const d = window.RX3S, v3 = window.RXID === "discone" && d;   // the RSP2's -75 while the discone's own was -50)
     knobs.sq.set(v3 ? (d.mode === "scan" ? d.scan_sq : d.m_squelch) : S.squelch, false);
   }
@@ -780,13 +784,14 @@ const gainMax = () => (isRsp() ? RSP_TOP : DEV.gain_max);
 /* ======================================================= knobs */
 class Knob {
   constructor(el, out, o) {
-    Object.assign(this, { el, out, min: o.min, max: o.max, step: o.step || 1, def: o.def, fmt: o.fmt, onChange: o.onChange });
+    Object.assign(this, { el, out, min: o.min, max: o.max, step: o.step || 1, def: o.def, fmt: o.fmt, onChange: o.onChange, toPos: o.toPos, fromPos: o.fromPos, defFn: o.defFn });   // toPos/fromPos: optional warp between the value and the 0-1 travel (the squelch)
     this.value = o.value ?? o.def; this.dragging = false;
     el.tabIndex = 0;
-    let y0 = 0, v0 = 0;
-    el.addEventListener("pointerdown", (e) => { if (explainOn) return; this.dragging = true; y0 = e.clientY; v0 = this.value; el.setPointerCapture(e.pointerId); });
+    let y0 = 0, v0 = 0, p0 = 0;
+    el.addEventListener("pointerdown", (e) => { if (explainOn) return; this.dragging = true; y0 = e.clientY; v0 = this.value; p0 = this.toPos ? this.toPos(this.value) : 0; el.setPointerCapture(e.pointerId); });
     el.addEventListener("pointermove", (e) => {
       if (!this.dragging) return;
+      if (this.toPos) { this.set(this.fromPos(Math.max(0, Math.min(1, p0 + (y0 - e.clientY) / 180))), true); return; }
       const range = this.max - this.min;
       this.set(v0 + (y0 - e.clientY) / 180 * range, true);
     });
@@ -797,7 +802,7 @@ class Knob {
       if (e.key === "ArrowUp" || e.key === "ArrowRight") { this.set(this.value + this.step, true); e.preventDefault(); e.stopPropagation(); }
       if (e.key === "ArrowDown" || e.key === "ArrowLeft") { this.set(this.value - this.step, true); e.preventDefault(); e.stopPropagation(); }
     });
-    el.addEventListener("dblclick", () => this.set(this.def, true));
+    el.addEventListener("dblclick", () => this.set(this.defFn ? this.defFn() : this.def, true));
     this.render();
   }
   set(v, user) {
@@ -808,32 +813,55 @@ class Knob {
     if (user && this.onChange) { clearTimeout(this.t); this.t = setTimeout(() => this.onChange(v), 60); }
   }
   render() {
-    const p = (this.value - this.min) / ((this.max - this.min) || 1);
+    const p = this.toPos ? this.toPos(this.value) : (this.value - this.min) / ((this.max - this.min) || 1);
     this.el.querySelector(".knob-cap").style.setProperty("--rot", `${-135 + p * 270}deg`);
     this.out.textContent = this.fmt(this.value);
     if (this.slider) {
       // keep the slider's range in step with the knob's: the knob's range changes when the receiver is known
       // (an SDRplay runs 0-100 %, an RTL-SDR about 0-50 dB), and a stale max left the slider stuck part-way
-      if (+this.slider.min !== this.min) this.slider.min = this.min;
-      if (+this.slider.max !== this.max) this.slider.max = this.max;
-      if (!this.sliding) this.slider.value = this.value;
+      const sMin = this.toPos ? 0 : this.min, sMax = this.toPos ? 1000 : this.max;
+      if (+this.slider.min !== sMin) this.slider.min = sMin;
+      if (+this.slider.max !== sMax) this.slider.max = sMax;
+      if (!this.sliding) this.slider.value = this.toPos ? Math.round(this.toPos(this.value) * 1000) : this.value;
       this.sliderOut.textContent = this.out.textContent;
     }
   }
   // a plain slider that drives the same value as the knob (the new style shows sliders instead of knobs)
   link(slider, out) {
     this.slider = slider; this.sliderOut = out;
-    slider.min = this.min; slider.max = this.max; slider.step = this.step;
-    slider.addEventListener("input", () => { if (explainOn) return; this.sliding = true; this.set(+slider.value, true); this.sliding = false; });
-    slider.addEventListener("dblclick", () => this.set(this.def, true));
+    slider.min = this.toPos ? 0 : this.min; slider.max = this.toPos ? 1000 : this.max; slider.step = this.toPos ? 1 : this.step;
+    slider.addEventListener("input", () => { if (explainOn) return; this.sliding = true; this.set(this.toPos ? this.fromPos(+slider.value / 1000) : +slider.value, true); this.sliding = false; });
+    slider.addEventListener("dblclick", () => this.set(this.defFn ? this.defFn() : this.def, true));
     this.render();
   }
+}
+/* Squelch scale (20 Dec): the slider used to run -120 to -10 dB in a straight line, but the S-meter bar - and every signal worth
+   squelching - lies within about 50 dB of the receiver's noise floor. At 42 dB gain the V4L's floor was -47 dB, so the first 65 % of
+   the slider did nothing and the whole useful range was squeezed into the last third ("it goes up fast after 50 %"). Now the travel
+   runs from just under the floor up to 50 dB over it - the same scale as the meter bar and its squelch tick - with OPEN at the far left.
+   The squelch itself is still stored in dB; only the slider/knob mapping changed. Before the floor is known it stays the old line. */
+const SQ_BELOW_DB = 3, SQ_LEGACY_LO = -120, SQ_LEGACY_HI = -10;
+function sqScale() {
+  const id = window.RXID || "lband", m = _mFloor[id];
+  if (m && Number.isFinite(m.f) && m.f > -119) {
+    const lo = m.f - SQ_BELOW_DB, hi = Math.min(SQ_LEGACY_HI, m.f + meterSpan(id));
+    if (hi - lo >= 20) return { lo, hi };
+  }
+  return { lo: SQ_LEGACY_LO, hi: SQ_LEGACY_HI };
+}
+function sqToPos(v) {
+  if (v <= -119) return 0;
+  const s = sqScale(); return Math.max(0.01, Math.min(1, (v - s.lo) / (s.hi - s.lo)));
+}
+function sqFromPos(p) {
+  if (p <= 0.004) return -120;
+  const s = sqScale(); return Math.max(-119, Math.min(SQ_LEGACY_HI, s.lo + p * (s.hi - s.lo)));
 }
 const knobs = {
   // always 50 % when AndySDR opens (13 Dec: it came back at the last level, or 70 %, and was too loud)
   vol: new Knob($("kVol"), $("oVol"), { min: 0, max: 100, step: 2, def: 50, value: 50,
     fmt: (v) => v + "%", onChange: (v) => { localStorage.setItem("andysdr_vol", v); player.setVolume(v / 100); } }),
-  sq: new Knob($("kSq"), $("oSq"), { min: -120, max: -10, step: 1, def: -60, value: -60,
+  sq: new Knob($("kSq"), $("oSq"), { min: -120, max: -10, step: 1, def: -60, value: -60, toPos: sqToPos, fromPos: sqFromPos, defFn: () => sqFromPos(0.25),
     fmt: (v) => (v <= -119 ? "OPEN" : v + "dB"), onChange: (v) => { send({ cmd: "squelch", value: v }); hotRemember(); } }),
   gain: new Knob($("kGain"), $("oGain"), { min: 0, max: 50, step: 1, def: 30, value: 30,
     fmt: (v) => (S.agc ? "AUTO" : isRsp() && (window.RXID || "lband") === "lband" ? Math.round(Math.min(v, RSP_TOP) / RSP_TOP * 100) + "%" : v.toFixed(0) + "dB"),
@@ -4154,6 +4182,7 @@ function topRxName(d) {
 }
 function renderTopRx() {
   const sel = $("tRxSel"); if (!sel) return;
+  syncMainRxName();
   const have5 = (window.RXS || []).some((r) => r.id === "adsb") || window.RXID === "adsb";   // Receiver 5 is listed once it is switched on
   sel.innerHTML = Object.entries(RX_NAMES).filter(([v]) => v !== "adsb" || have5).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
   sel.value = window.RXID || "lband";
@@ -6371,7 +6400,7 @@ const HELP = {
   theme: ["Colours (Settings › Display)", "Changes the colours: Modern dark or light, Blue dark or light, Soft dark (warm amber) or Soft light (cream and green). The layout and the controls are identical in every style – only the colours change. Each computer remembers its own choice."],
   help: ["HELP", "Opens this guide. Tick 'Explain mode' and then click any knob, key or panel to get a description of just that control. Press Esc to leave Explain mode."],
   volume: ["VOLUME knob", "Loudness on THIS computer only (each remote listener has their own). Drag up/down, use the mouse wheel, or click it and use the arrow keys. Double-click resets to 70%."],
-  squelch: ["SQUELCH knob", "Mutes the hiss when nobody is transmitting. Turn it up until the noise just disappears – the little raised bar on the S-meter shows where it is set. OPEN (fully left) = always hear everything. Scanning and searching need squelch set above the noise so they know when a channel is quiet."],
+  squelch: ["SQUELCH knob", "Mutes the hiss when nobody is transmitting. Turn it up until the noise just disappears – the little raised bar on the S-meter shows where it is set, and the knob and slider use the same scale as that bar: the travel runs from just below the receiver's own noise to about 50 dB above it, so every part of the turn is useful (double-click puts it a quarter of the way up). OPEN (fully left) = always hear everything. Scanning and searching need squelch set above the noise so they know when a channel is quiet."],
   gain: ["RF GAIN knob", "Receiver amplification. The AGC button under the knob switches the receiver's automatic gain on or off – turn it off to set the gain yourself with the knob; for digital voice (DMR, P25, TETRA) manual gain set just below overload usually decodes best. Too little = weak signals lost; too much = overload, false signals and a raised noise floor. Start in the middle, watch the waterfall, and turn down if you see lots of 'ghost' signals. For SDRplay receivers 0-100% controls the LNA state and IF gain together. Turning it switches AGC off; tick Hardware AGC in the Receiver tab to make it automatic. If a strong signal will not decode until you turn the gain down, tick Ease RF gain down on strong signals (Receiver tab): the knob becomes the most gain, and AndySDR lowers it a step at a time while a signal is too strong, starting again from the knob each time you change frequency. ADS-B keeps a gain of its own: starting ADS-B switches to the gain you last used for aircraft (the receiver's highest the first time), and stopping it puts your normal gain back."],
   power: ["AUDIO / MUTED", "Switches sound on this computer on and off. It reads AUDIO ON (green light) while sound is playing, and MUTED with a slow red glow when there is no sound - press it to switch between the two (the MUTE button in the quick buttons does exactly the same, so the two always agree). Muting is instant and also stops the radio sending sound to this screen. Browsers need one click before they may play audio, so press it once after opening AndySDR."],
   lcd: ["Display", "Top row: status flags – SCAN, SRCH (search), HOLD (stopped on a signal), MAN (manual), PRI (priority on), DLY (resume delay), L/O (channel locked out), AGC, REC (recording), DEC (decoder running). Second row: banks 0-9, lit if the bank will be scanned, underlined = bank in use. CH = channel number (bank × 100 + channel). Then the frequency in MHz, mode, channel name and step size. S-meter shows signal strength in dBFS."],
