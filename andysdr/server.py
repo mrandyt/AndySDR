@@ -299,6 +299,15 @@ class Server:
         self._install_wait = threading.Thread(target=run, name="update-wait", daemon=True)
         self._install_wait.start()
 
+    def _discone_listening(self):
+        """A screen is viewing the discone with its sound on."""
+        return any(c.view == "discone" and c.audio for c in list(self.clients))
+
+    def _hook_rx3_audio(self, r):
+        rx = getattr(r, "rx3", None)
+        if rx is not None and getattr(rx, "listeners_fn", None) is None:
+            rx.listeners_fn = self._discone_listening
+
     def _from_radio(self, kind, payload):
         if kind == "hf_report":                       # the daily HF report is ready: a short summary goes to the phone
             try:
@@ -1147,6 +1156,7 @@ class Server:
                 r.clear_activity()
             elif cmd == "audio":
                 c.audio = bool(m.get("on", True))
+                self._hook_rx3_audio(r)
             elif cmd == "alert_test":
                 self.alerts.add("test", "Test alert from AndySDR", time.strftime("Sent at %H:%M:%S – if you can read this on the tablet, alerts work."))
                 self._reply(c, "event", {"level": "info", "text": "Test alert sent – the tablet app shows it within a few seconds"})
@@ -1602,6 +1612,7 @@ class Server:
             elif cmd == "rx_view":
                 rid = m.get("id")
                 c.view = rid if rid in r.receivers.ids() else None
+                self._hook_rx3_audio(r)
                 if c.view == "discone" and getattr(r, "rx3", None) is not None:
                     # a screen watching the discone wants its sound. After a restart the discone came back silent:
                     # the screen re-sent its view on reconnecting but nothing turned the sound back on (12 Dec)

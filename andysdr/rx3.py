@@ -386,6 +386,24 @@ class Rx3:
         self._push()
 
     # ---------------------------------------------------------------- manual radio controls
+    @property
+    def want_audio(self):
+        """True when the discone should make sound: asked for explicitly, or a screen that is viewing the discone has its
+        sound on. Before, this was one flag that leaving manual tuning (and a few decoder / ADS-B / zombie changes) switched
+        off - and nothing but a change of view or a restart switched it on again, so the discone stayed silent with AUDIO ON
+        lit (20 Dec: no sound on a DMR channel and on Radio 1)."""
+        if getattr(self, "_want_audio", False):
+            return True
+        fn = getattr(self, "listeners_fn", None)
+        try:
+            return bool(fn and fn())
+        except Exception:                                # noqa: BLE001
+            return False
+
+    @want_audio.setter
+    def want_audio(self, v):
+        self._want_audio = bool(v)
+
     def manual_on(self, on):
         self.manual = bool(on)
         if not self.manual:
