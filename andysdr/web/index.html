@@ -229,6 +229,7 @@
     <span class="vfo-band" id="vfoBand">–</span>
     <span class="sig-chip" id="sigChip" data-help="autoid" hidden></span>
     <span class="grow"></span>
+    <button class="btn sm cap-btn" id="capBtn" hidden data-help="capture">📌 Capture</button>
     <label class="mini keep auto-id" data-help="autoid"><input type="checkbox" id="autoId" checked> Auto ID</label>
     <span class="vfo-hint muted small" id="vfoHint"></span>
   </div>
@@ -294,6 +295,7 @@
     <button class="tab" data-tab="mesh">MESHCORE <span class="tab-badge" id="meshBadge" hidden></span></button>
     <button class="tab" data-tab="img">WEATHER IMAGES</button>
     <button class="tab" data-tab="rec">RECORDINGS</button>
+    <button class="tab" data-tab="unk">UNKNOWN SIGNALS <span class="tab-badge" id="unkBadge" hidden>0</span></button>
     <button class="tab" data-tab="hist">HISTORY</button>
     <button class="tab" data-tab="bp">UK BAND PLAN</button>
     <button class="tab" data-tab="rep">REPEATERS</button>
@@ -848,6 +850,13 @@
   </div>
 
   <!-- RECORDINGS -->
+  <div class="tabpage" id="tab-unk">
+    <div class="row wrapline"><b>📌 Unknown signals</b>
+      <span class="small muted">signals you saved with the Capture button, to identify later</span><span class="grow"></span>
+      <button class="btn" id="unkRefresh">Refresh</button></div>
+    <div class="unklist" id="unkList"></div>
+    <p class="muted small">On the discone, when a signal will not decode or Auto ID cannot name it, press <b>📌 Capture</b> next to the VFO. AndySDR saves the <b>10 seconds before</b> you pressed and the <b>20 seconds after</b>: the raw radio data (IQ), the sound, and a picture of the spectrum and waterfall, plus what Auto ID thought it was and which decoder was running. Play the sound here, give it a name and a note, or press <b>Download IQ</b> to open it in Inspectrum, URH, SDR# or GNU Radio (complex unsigned 8-bit; the sample rate is shown on each card). <b>Open</b> tunes the discone back to that frequency. The files live in the recordings folder, under <b>unknown</b>, and each capture takes about 60 MB, so delete the ones you have solved.</p>
+  </div>
   <div class="tabpage" id="tab-rec">
     <div data-help="tm"><div class="row wrapline"><b>⏮ Time machine – recent calls</b>
       <span class="small muted">every call heard in the last 24 hours, newest first – press ▶ to hear it again</span><span class="grow"></span>

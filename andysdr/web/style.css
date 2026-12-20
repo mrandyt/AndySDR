@@ -2206,3 +2206,16 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .rxled .led.ok.on { background: #3dff6e; box-shadow: 0 0 8px #3dff6e; }
 .rxled .led.orange.on { background: #ff9a1f; box-shadow: 0 0 8px #ff9a1f; }
 .rxled .led.orange { background: #3a2005; }
+
+/* unknown signals (the Capture button) */
+.cap-btn { white-space: nowrap; }
+.cap-btn.busy { background: #7a1f1f; color: #fff; border-color: #d44; animation: capPulse 1.2s ease-in-out infinite; }
+@keyframes capPulse { 50% { opacity: .65; } }
+.unklist { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.unkcard { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.2fr); gap: 8px 16px; }
+.unkcard .unkhead { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.unkcard canvas { width: 100%; height: 150px; background: #061018; border-radius: 6px; }
+.unkcard input[type=text], .unkcard textarea { width: 100%; box-sizing: border-box; }
+.unkcard textarea { min-height: 54px; resize: vertical; }
+.unkcard .unkbtns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+@media (max-width: 760px) { .unkcard { grid-template-columns: 1fr; } }

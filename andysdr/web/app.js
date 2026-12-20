@@ -411,6 +411,8 @@ function onJSON(m) {
     case "images": renderImages(d); break;
     case "prop": renderProp(d); break;
     case "recordings": renderRecordings(d); break;
+    case "unknown": renderUnknown(d); break;
+    case "unknown_added": unkAdded(d); break;
     case "mesh": MESH = d; renderMesh(); break;
     case "mesh_msg": meshAddMsg(d); break;
     case "mesh_history": MESHMSG = d; renderMeshList(); renderMeshMsgs(); break;
@@ -2018,6 +2020,7 @@ function tabEffects(name) {
   if (name === "sonde") { DL.unS = 0; dlBadges(); renderSondes(); }
   if (name === "ism") { ISM.unseen = 0; ismBadge(); renderIsm(); ismStat(); }
   if (name === "adsb") setTimeout(() => { adsbBadge(); renderAdsbTable(); adsbStat(); adsDraw(); }, 0);
+  if (name === "unk") { UNK.unseen = 0; $("unkBadge").hidden = true; send({ cmd: "unknown_list" }); }
   sizeCanvases();
 }
 function showTab(name) {
@@ -2106,7 +2109,7 @@ const TAB_GROUPS = [
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec) and the zombie satellites", ["rx2", "zomb"]],
-  ["PICTURES & AUDIO", "Weather pictures and sound recordings", ["img", "rec"]],
+  ["PICTURES & AUDIO", "Weather pictures, sound recordings and unknown signals you saved", ["img", "rec", "unk"]],
 ];
 (function groupBar() {
   const nav = document.querySelector(".tabbar"); if (!nav) return;
@@ -4034,6 +4037,102 @@ function renderRecordings(list) {
     '<p class="muted">No recordings yet. Press the REC key to record what you are listening to, or add a "Record audio" capture in the SCHEDULER.</p>';
 }
 $("recRefresh").onclick = () => send({ cmd: "recordings" });
+
+/* ----- unknown signals: the 📌 Capture button (discone) and its tab ----- */
+const UNK = { list: [], unseen: 0, info: {} };
+function capBtnSync() {
+  const b = $("capBtn"); if (!b) return;
+  const on = window.RXID === "discone";
+  b.hidden = !on; if (!on) return;
+  const left = (window.RX3S && RX3S.cap_left) || 0;
+  b.classList.toggle("busy", left > 0);
+  b.textContent = left > 0 ? `● Capturing ${Math.ceil(left)} s` : "📌 Capture";
+  b.title = "Save the last 10 seconds and the next 20 seconds of this signal (raw radio data, sound and a picture) to the UNKNOWN SIGNALS tab, so it can be identified later";
+}
+setInterval(capBtnSync, 700);
+$("capBtn").addEventListener("click", () => {
+  if (window.RXID !== "discone") { toast("Capture works on the discone for now - switch RX to the discone", "warn"); return; }
+  if (window.RX3S && RX3S.cap_left > 0) { toast("Already capturing - it saves 20 seconds after you press", "info"); return; }
+  send({ cmd: "capture_unknown" });
+  toast("Capturing: the last 10 seconds and the next 20 seconds of this signal", "info");
+});
+function unkAdded(d) {
+  UNK.unseen += 1;
+  const bd = $("unkBadge"); if (bd) { bd.textContent = UNK.unseen; bd.hidden = !!document.querySelector("#tab-unk.active"); }
+  if (document.querySelector("#tab-unk.active")) send({ cmd: "unknown_list" });
+}
+function unkDraw(cv, m) {
+  if (!cv || !m || !m.spec) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 400, H = cv.clientHeight || 150;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const split = Math.round(H * 0.4);
+  // spectrum on top
+  const sp = m.spec, lo = Math.min(...sp), hi = Math.max(...sp) || 1;
+  g.fillStyle = "#061018"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#3fd0ff"; g.beginPath();
+  sp.forEach((v, i) => { const x = (i / (sp.length - 1)) * W, y = split - 4 - ((v - lo) / Math.max(1, hi - lo)) * (split - 10); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  // waterfall below (time runs downwards, oldest at the top)
+  const rows = m.wf_rows, cols = m.wf_cols, bin = atob(m.wf);
+  const img = g.createImageData(cols, rows);
+  for (let i = 0; i < rows * cols; i++) {
+    const v = bin.charCodeAt(i) / 255, o = i * 4;
+    img.data[o] = Math.round(255 * Math.min(1, Math.max(0, (v - 0.5) * 2.4)));
+    img.data[o + 1] = Math.round(255 * Math.min(1, Math.max(0, v < 0.5 ? v * 1.6 : 1.2 - v)));
+    img.data[o + 2] = Math.round(255 * Math.min(1, Math.max(0.12, 0.6 - Math.abs(v - 0.2))));
+    img.data[o + 3] = 255;
+  }
+  const tmp = document.createElement("canvas"); tmp.width = cols; tmp.height = rows; tmp.getContext("2d").putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true; g.drawImage(tmp, 0, split, W, H - split);
+  // the VFO position and the pre/post marker
+  const cx = m.centre_hz, fs = m.fs;
+  if (cx && fs && m.freq_hz) {
+    const x = ((m.freq_hz - cx) / fs + 0.5) * W;
+    g.strokeStyle = "#ff4d4d"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+  }
+  const pre = m.pre_s || 0, tot = pre + (m.post_s || 0);
+  if (tot > 0) { const y = split + (H - split) * (pre / tot); g.strokeStyle = "#ffd24d"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); }
+}
+function unkLoadPicture(x, cv) {
+  if (UNK.info[x.id]) { unkDraw(cv, UNK.info[x.id]); return; }
+  fetch(recUrl("unknown/" + x.id + "/info.json")).then((r) => r.json()).then((m) => { UNK.info[x.id] = m; unkDraw(cv, m); }).catch(() => {});
+}
+function renderUnknown(list) {
+  UNK.list = list || [];
+  const box = $("unkList"); if (!box) return;
+  box.innerHTML = UNK.list.length ? UNK.list.map((x) => {
+    const a = x.auto || {}, guess = [a.label, a.snr != null ? Math.round(a.snr) + " dB SNR" : "", a.bw ? (a.bw / 1000).toFixed(1) + " kHz wide" : ""].filter(Boolean).join(" · ");
+    const dur = x.pending ? "saving…" : `${(x.pre_s || 0) + (x.post_s || 0)} s` + (x.truncated ? ` (stopped early: ${x.truncated})` : "");
+    return `<div class="unkcard" data-id="${esc(x.id)}">
+      <div class="unkhead"><b>${esc(x.name || (x.freq_hz ? fmtMHz(x.freq_hz, 4) + " MHz" : x.id))}</b>
+        <span class="muted small">${esc([x.when, x.freq_hz ? fmtMHz(x.freq_hz, 4) + " MHz" : "", x.mode, dur, x.iq_bytes ? fmtSize(x.iq_bytes) : ""].filter(Boolean).join(" · "))}</span></div>
+      <div>
+        <div class="small muted">${guess ? "Auto ID thought: " + esc(guess) : "Auto ID had no guess"}${x.decoder ? " · decoder running: " + esc(x.decoder + (x.decoder_sub && x.decoder_sub !== "auto" ? " " + x.decoder_sub : "")) : ""}</div>
+        <div class="small muted">${x.fs ? "IQ: centre " + fmtMHz(x.centre_hz, 4) + " MHz · " + (x.fs / 1000) + " kS/s · complex unsigned 8-bit" : ""}</div>
+        ${x.pending ? "" : `<audio controls preload="none" src="${recUrl("unknown/" + x.id + "/audio.wav")}" style="width:100%;margin:6px 0"></audio>`}
+        <input type="text" class="unk-name" placeholder="Name it, e.g. 'buzzing data at the end of the garden'" value="${esc(x.name || "")}">
+        <textarea class="unk-note" placeholder="Notes: what you heard, where, what time">${esc(x.note || "")}</textarea>
+        <div class="unkbtns">
+          <button class="btn sm unk-open" ${x.freq_hz ? "" : "disabled"}>Open on the discone</button>
+          <a class="btn sm" href="${recUrl("unknown/" + x.id + "/iq.cu8")}" download="${esc(x.id)}_${x.fs || 960000}sps.cu8">⬇ Download IQ</a>
+          <a class="btn sm" href="${recUrl("unknown/" + x.id + "/audio.wav")}" download="${esc(x.id)}.wav">⬇ Sound</a>
+          <button class="btn sm unk-del">Delete</button></div>
+      </div>
+      <div><canvas class="unk-pic" title="Top: spectrum. Below: waterfall, oldest at the top. Red line: the VFO. Yellow dashes: the moment you pressed Capture"></canvas></div>
+    </div>`;
+  }).join("") : '<p class="muted">Nothing captured yet. On the discone, press 📌 Capture beside the VFO when a signal will not decode.</p>';
+  box.querySelectorAll(".unkcard").forEach((c) => {
+    const x = UNK.list.find((q) => q.id === c.dataset.id); if (!x || x.pending) return;
+    unkLoadPicture(x, c.querySelector("canvas"));
+    const save = () => send({ cmd: "unknown_edit", id: x.id, name: c.querySelector(".unk-name").value, note: c.querySelector(".unk-note").value, quiet: true });
+    c.querySelector(".unk-name").addEventListener("change", save);
+    c.querySelector(".unk-note").addEventListener("change", save);
+    c.querySelector(".unk-open").onclick = () => { if (window.RXID !== "discone") setRxView("discone"); send({ cmd: "rx3_tune", freq: x.freq_hz, mode: x.mode }); showTab("mem"); };
+    c.querySelector(".unk-del").onclick = () => { if (confirm("Delete this capture (the radio data, the sound and your notes)? This cannot be undone.")) { delete UNK.info[x.id]; send({ cmd: "unknown_delete", id: x.id }); } };
+  });
+}
+$("unkRefresh").onclick = () => send({ cmd: "unknown_list" });
 
 /* ----- receiver ----- */
 function renderDevices(list) {
@@ -6304,6 +6403,7 @@ const HELP = {
   decoders: ["Decoders", "Pick what to decode on the current frequency. Digital voice uses DSD-FME (choose DMR, P25, NXDN, dPMR, YSF, M17, D-STAR or Auto; if a DMR or dPMR signal shows sync but only garbage, try the Inverted entry). AndySDR also centres the signal for the decoder automatically so a dongle's tuning error doesn't break decoding; pagers use multimon-ng (POCSAG & FLEX); WEFAX, SSTV and ADS-B aircraft tracking (1090 MHz, see the ADS-B tab) are built in; Meteor-M LRPT records the satellite pass and hands it to SatDump. Decoded text appears in the log and on the LCD bottom line; pager messages are also listed in the PAGER MESSAGES tab. Memory channels can start their decoder automatically."],
   biaspanel: ["Bias-T panel", "Shows whether the bias-T (antenna power) is on and can reach your antenna (RSP2: Antenna B only), the receiver noise floor over the last two minutes, and receiver overloads. No SDR can measure the current it supplies, so a drop in noise floor is used to spot lost power. 'Run power check' switches bias-T off for 6 s then on for 8 s and tells you how many dB the powered antenna or LNA adds - if there is no change, nothing is being powered. Do not run it during a scheduled capture."],
   receiver: ["Receiver", "Choose which SDR to use: every SoapySDR device (RTL-SDR/Nooelec, SDRplay RSP1A/RSP2/RSP2pro/RSPdx/RSPduo, Airspy, HackRF, LimeSDR, Pluto…), rtl_tcp servers on other machines, or the Simulator for practice. Sample rate sets how wide the waterfall is. Antenna picks the input (RSP2: Antenna A, B or Hi-Z). Device switches (bias-T, notch filters, direct sampling) appear underneath automatically."],
+  capture: ["📌 Capture (save an unknown signal)", "Shown while you view the discone. When a signal will not decode, or Auto ID cannot name it, press Capture. AndySDR saves the 10 seconds before you pressed and the 20 seconds after: the raw radio data (IQ), the sound and a picture of the spectrum and waterfall, with what Auto ID guessed and which decoder was running. Find them in the UNKNOWN SIGNALS tab (under PICTURES & AUDIO): play the sound, name it, add notes, download the IQ for Inspectrum / URH / SDR#, or press Open to tune back to the frequency. Each capture takes about 60 MB. Tune the discone to the signal first, with the sound playing on the screen."],
   autoid: ["Auto ID (automatic signal identification)", "When ticked, AndySDR analyses whatever you are listening to and shows what it is next to the VFO: DMR (it spots the 30 ms TDMA bursts), P25, NXDN, dPMR, pagers (POCSAG/FLEX), APRS, DTMF, SSTV, WEFAX, TETRA, TETRAPOL or analogue voice (with any CTCSS tone). It then switches to the right mode and starts the matching decoder by itself, and stops it again when the channel goes back to voice. SSTV pictures are caught from their very first line. A decoder you pick yourself, or one stored on a memory channel, is never overridden. It also picks the right analogue mode: it tells FM, AM and upper/lower sideband apart from the signal itself and switches to NFM, AM, USB or LSB (after two readings in a row, so one odd second changes nothing). It only does that when the evidence is clear - a carrier with nobody talking is left alone - and never over a mode you chose by hand with the MODE buttons until you tune somewhere else. WFM (broadcast) and CW are never changed. Untick to turn it off."],
   morsebox: ["Morse code decoder", "Press the MORSE key (DECODE row) to open this box. AndySDR switches to CW mode and reads Morse from the audio: it finds the pitch of the tone by itself, follows the sending speed (about 5-50 WPM) and prints the letters on the ticker tape, newest on the right; the box underneath keeps everything decoded. SPEED, TONE and SIGNAL show what it hears and the green light flashes with the keying. Click a popular frequency to tune it – most activity is near the QRP spots (7.030, 14.060 MHz), the IARU beacons (14.100, 28.200 MHz) and aviation NDB beacons (190-530 kHz). Weak or very fast signals decode with mistakes (shown as ¿); a clean tone with the signal 15 dB or more above the noise works best. SENT BY says how the Morse is being sent, from its timing (needs about 30 clear dots and dashes): Machine (computer, beacon or memory keyer – everything exactly in step), Operator (paddle) – an electronic keyer with hand-timed spacing, Operator (bug) or Operator (straight key). STATIONS HEARD lists each callsign that follows DE, with its country from the callsign and whatever the station itself sent: Op (name), QTH, Rig, Pwr, Ant, the RST it gave and its locator (then distance and bearing from you); nothing is looked up on the internet. On the IARU / NCDXF beacon frequencies (14.100, 18.110, 21.150, 24.930, 28.200 MHz) BEACON NOW names the beacon whose 10-second turn it is and the next one. ✕ hides the box but decoding carries on; ■ Stop ends it."],
   ft8map: ["FT8 world map", "Every station heard in the last hour that has sent its grid square, drawn where it is, with a line from you (your position: ADS-B tab). Blue = calling CQ, green = in a contact. Mouse wheel (or ＋ / －) zooms, drag moves the map, double-click zooms in there, ⤢ shows the whole world again. Stations in the same grid square are spread round it on short lines so each can be clicked. Click a station, or a callsign in the list, and the panel on the right shows everything heard from it: country, locator, distance and bearing, bands and modes, who it is in contact with, reports, its last messages, and links to its QRZ.com profile (name, location, often its transceiver) and PSKReporter. To keep FT8 running whenever the radio is idle, choose “listens to FT8” under Settings → Scheduler → When idle: the band then follows the time of day (10-17 m around midday, 20 m afternoon and evening, 40/80 m at night) and moves on after 15 minutes if a band is quiet. The map comes from OpenStreetMap, so it needs the internet; the dots work without."],

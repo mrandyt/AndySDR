@@ -18,7 +18,7 @@ import numpy as np
 from scipy import signal as sps
 
 from . import devices, showers
-from .config import exact_step, on_grid
+from .config import VERSION, exact_step, on_grid
 from .dsp import Receiver, Spectrum
 from .radiosonde import RadiosondeDecoder
 
@@ -407,6 +407,7 @@ class Rx3:
     def manual_on(self, on):
         self.manual = bool(on)
         if not self.manual:
+            self._cap_end("the discone left manual tuning")
             if getattr(self, "rec", None) is not None:
                 self.record(False)
             if self.cfg()["job"] != "scan":          # a search plays its stops: leaving hand-tuning used to mute it (12 Dec)
@@ -449,6 +450,68 @@ class Rx3:
         self.manual = True
         self._auto_reset()
         self._retune = True
+        self._push()
+
+    # ---------------------------------------------------------------- CAPTURE: keep an unknown signal for identification
+    def _cap_feed(self, x, out):
+        """Every block: keep the last PRE_S seconds in memory, and feed a capture that is running."""
+        try:
+            from . import unknowns as U
+            ring = getattr(self, "_pre", None)
+            if ring is None:
+                ring = self._pre = U.Ring(U.PRE_S)
+            key = (int(self.center), int(FS))
+            if getattr(self, "_pre_key", None) != key:
+                ring.clear()                             # a retune: older blocks are on another centre frequency
+                self._pre_key = key
+            iq, pcm, dur = U.to_cu8(x), U.to_pcm(out["audio"]), len(x) / float(FS)
+            cap = getattr(self, "_cap", None)
+            if cap is not None:
+                if (cap.centre, cap.fs) != key:
+                    self._cap_end("the dongle was retuned")
+                elif not cap.add(iq, pcm, dur):
+                    self._cap_end("")
+            ring.add(iq, pcm, dur)
+        except Exception:                                # noqa: BLE001
+            log.exception("rx3 capture")
+
+    def _cap_end(self, why):
+        cap = getattr(self, "_cap", None)
+        self._cap = None
+        if cap is None:
+            return
+        cap.close(why)
+        self._log(f"Receiver 3: captured {cap.meta['freq_hz'] / 1e6:.4f} MHz ({cap.meta['pre_s'] + cap.meta['post_s']:.0f} s)"
+                  + (f" - stopped early: {why}" if why else ""))
+
+        def done(brief):
+            try:
+                self.radio._emit("unknown_added", brief)
+                self.radio._emit("event", {"level": "info", "text":
+                                           f"Captured {brief['freq_hz'] / 1e6:.4f} MHz - see the UNKNOWN SIGNALS tab"})
+            except Exception:                            # noqa: BLE001
+                pass
+        cap.finish(done)
+        self._push()
+
+    def capture_unknown(self):
+        """CAPTURE: save the last 10 s and the next 20 s of this signal (raw radio data, sound and notes)."""
+        from . import unknowns as U
+        if getattr(self, "_cap", None) is not None:
+            raise ValueError("Already capturing - wait for it to finish")
+        ring = getattr(self, "_pre", None)
+        if not self.manual or self.mrx is None or ring is None or not ring.q:
+            raise ValueError("Tune the discone to the signal first (it has to be playing on the screen), then press Capture")
+        if not U.free_ok():
+            raise ValueError("Less than 500 MB free on the PC's disk - clear some space first")
+        d = getattr(self, "decoders", None)
+        sig = dict(getattr(self, "signal", None) or {})
+        meta = {"freq_hz": int(self.m_freq), "mode": self.m_mode, "bw_hz": self._bw_now(), "level_db": self.level,
+                "m_level_db": self.m_level, "gain": self.m_gain, "auto": {k: v for k, v in sig.items() if v is not None},
+                "decoder": (d.active if d is not None else None), "decoder_sub": (getattr(d, "sub", None) if d is not None else None),
+                "version": VERSION}
+        self._cap = U.Capture(meta, ring.snapshot(), FS, int(self.center))
+        self._log(f"Receiver 3: capturing {self.m_freq / 1e6:.4f} MHz - the last {self._cap.meta['pre_s']:.0f} s and the next {U.POST_S:.0f} s")
         self._push()
 
     def record(self, on):
@@ -849,6 +912,7 @@ class Rx3:
         except Exception:                                # noqa: BLE001
             log.exception("rx3 auto-identify")
         self.m_level = round(float(out["level_db"]), 1)
+        self._cap_feed(x, out)                           # the "unknown signal" pre-roll and CAPTURE
         self._scan_hold_check(out)
         if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
             try:
@@ -1397,6 +1461,7 @@ class Rx3:
                     scan_freq=getattr(self, "scan_freq", 0), scan_parked=getattr(self, "scan_parked", False), scan_hits=getattr(self, "scan_hits", [])[:10],
                     scan_name=(getattr(self, "scan_names", {}).get(int(getattr(self, "scan_freq", 0) or 0), "") if getattr(self, "scan_mem", False) else ""),
                     scan_mode_now=(getattr(self, "scan_mode_now", None) if getattr(self, "scan_mem", False) else None),
+                    cap_left=(round(max(0.0, self._cap.left), 1) if getattr(self, "_cap", None) is not None else 0),
                     m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),

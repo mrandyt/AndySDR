@@ -1277,6 +1277,18 @@ class Server:
                 self._reply(c, "images", self._images())
             elif cmd == "recordings":
                 self._reply(c, "recordings", self._recordings())
+            elif cmd == "capture_unknown":
+                r.rx3.capture_unknown()
+            elif cmd == "unknown_list":
+                from . import unknowns
+                self._reply(c, "unknown", unknowns.listing())
+            elif cmd == "unknown_edit":
+                from . import unknowns
+                unknowns.edit(m.get("id"), name=m.get("name"), note=m.get("note"))
+            elif cmd == "unknown_delete":
+                from . import unknowns
+                unknowns.delete(m.get("id"))
+                self._reply(c, "unknown", unknowns.listing())
             elif cmd == "decoders":
                 self._reply(c, "decoders", r.decoders.available())
             elif cmd == "mesh_connect":
