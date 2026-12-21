@@ -1068,8 +1068,48 @@ class SimDevice(BaseDevice):
 
 
 # --------------------------------------------------------------------------------------
-def list_devices(extra_rtltcp=None):
-    """Enumerate every receiver we can find."""
+# Soapy driver names for the modules that ship with AndySDR (the module file is e.g. HackRFSupport.dll).  Drivers that AndySDR
+# talks to directly - SDRplay and RTL-SDR - are never asked through Soapy as well: the second look went through a second
+# set of driver code on the very dongles that were streaming (21 Dec, two crashes in a day, see engine._look_for_main).
+_SOAPY_ALIAS = {"lms7": "lime", "hackrf": "hackrf", "plutosdr": "plutosdr"}
+_SOAPY_DIRECT = ("sdrplay", "rtlsdr")
+
+
+def soapy_drivers(S, skip=()):
+    """Driver names of the Soapy modules found, without the ones in `skip` (or any SDRplay / RTL-SDR one that AndySDR
+    handles itself).  Empty if the module list cannot be read."""
+    names = []
+    try:
+        mods = list(S.listModules())
+    except Exception:                                    # noqa: BLE001
+        return names
+    for m in mods:
+        stem = os.path.basename(str(m).replace("\\", "/")).lower().rsplit(".", 1)[0]
+        if stem.startswith("lib"):
+            stem = stem[3:]
+        stem = stem.replace("soapy", "")
+        if stem.endswith("support"):
+            stem = stem[:-len("support")]
+        stem = stem.strip("_- ")
+        drv = _SOAPY_ALIAS.get(stem, stem)
+        if not drv or drv in skip or any(drv.startswith(d) for d in skip) or drv in names:
+            continue
+        names.append(drv)
+    return names
+
+
+def rtl_device_count():
+    """How many RTL-SDR dongles Windows lists right now - without opening any of them (so it is safe while they stream).
+    None when librtlsdr is not there."""
+    lib = rtl_lib()
+    if not lib:
+        return None
+    return int(lib.rtlsdr_get_device_count())
+
+
+def list_devices(extra_rtltcp=None, soapy_scan=True):
+    """Enumerate every receiver we can find.  soapy_scan=False leaves out the Soapy drivers (HackRF, Airspy, Lime, Pluto,
+    remote): they are only worth the time and the USB traffic when the person asks to find receivers."""
     out = []
     # SDRplay RSPs: talk to SDRplay's own API directly (preferred)
     native_rsp = []
@@ -1086,10 +1126,29 @@ def list_devices(extra_rtltcp=None):
         out.extend(native_rtl)
     except Exception as e:  # noqa: BLE001
         log.warning("librtlsdr: %s", e)
-    S = soapy()
+    S = soapy() if soapy_scan else None
     if S:
-        try:
-            for d in S.Device.enumerate():
+        # one driver at a time, so the SDRplay and RTL-SDR ones that AndySDR reads itself are not asked a second time
+        skip = []
+        if native_rsp or _sdrplay_api_ok():
+            skip.append("sdrplay")
+        if native_rtl or rtl_lib():
+            skip.append("rtlsdr")
+        drivers = soapy_drivers(S, skip=tuple(skip))
+        found = []
+        if drivers:
+            for drv in drivers:
+                try:
+                    found.extend(S.Device.enumerate({"driver": drv}))
+                except Exception as e:                       # noqa: BLE001
+                    log.warning("Soapy enumerate (%s) failed: %s", drv, e)
+        else:
+            try:
+                found = list(S.Device.enumerate())          # module list unreadable: ask them all, as before
+            except Exception as e:                           # noqa: BLE001
+                log.warning("Soapy enumerate failed: %s", e)
+        for d in found:
+            try:
                 args = {k: d[k] for k in d.keys()}
                 drv = args.get("driver", "?")
                 if drv in ("audio",) or (native_rsp and "sdrplay" in drv) or (native_rtl and drv == "rtlsdr"):
@@ -1098,10 +1157,9 @@ def list_devices(extra_rtltcp=None):
                 keep = {k: args[k] for k in ("driver", "serial", "label") if k in args}
                 if "sdrplay" in drv and "label" in keep:
                     keep.pop("label")
-                dev = SoapyDevice(keep, label)
-                out.append(dev)
-        except Exception as e:
-            log.warning("Soapy enumerate failed: %s", e)
+                out.append(SoapyDevice(keep, label))
+            except Exception as e:                           # noqa: BLE001
+                log.warning("Soapy device skipped: %s", e)
     for spec in extra_rtltcp or []:
         try:
             host, port = spec.rsplit(":", 1)
@@ -1110,6 +1168,15 @@ def list_devices(extra_rtltcp=None):
             pass
     out.append(SimDevice())
     return out
+
+
+def _sdrplay_api_ok():
+    """True when SDRplay's own API loads (so AndySDR reads RSPs itself, and the Soapy SDRplay module is not needed)."""
+    try:
+        from . import sdrplay
+        return bool(sdrplay._load())                       # only the DLL: no connection to the SDRplay service is made
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def soapy_status():

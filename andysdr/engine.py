@@ -472,6 +472,7 @@ class Radio:
                 dev = real[0]
             if key != "sim":
                 self._dev_missing = key
+                self._miss_seen = None
                 self._health_alert("Main receiver missing",
                                    f"{key} was not found (unplugged, or another program such as SDRconnect / SDR# is "
                                    "using it). AndySDR keeps looking and switches back by itself when it is free.")
@@ -650,16 +651,46 @@ class Radio:
         and waterfall froze for a few seconds every 30 s whenever the main dongle was unplugged); the switch itself
         goes back onto the radio thread."""
         try:
-            if any(d.key == miss for d in devices.list_devices(self.s.get("rtl_tcp_servers", []))):
+            if self._main_is_present(miss):
                 self.call(self._main_is_back, miss)
         except Exception:                                  # noqa: BLE001
             log.exception("looking for the main receiver")
         finally:
             self._miss_busy = False
 
+    SOAPY_LOOK_S = 300      # a saved Soapy receiver (HackRF, Airspy...) is looked for this seldom
+
+    def _main_is_present(self, miss):
+        """Is the saved main receiver plugged in again?  Done with the lightest look there is for its kind.  Until 2.3.34
+        this was a full scan of every driver (SDRplay's API, every RTL dongle, then Soapy's HackRF / Airspy / Lime /
+        remote / RTL modules) each 30 s, on top of the dongles that were streaming.  AndySDR crashed twice on 21 Dec
+        (16:00 in the SDRplay stream, 19:08 in the discone's numpy code), each a long time into a spell with the main
+        dongle unplugged and that scan running.  The cause is not proven; the scan was the one thing that touched every
+        driver while all of them were busy, so it no longer does."""
+        key = str(miss or "")
+        kind = key.split(":", 1)[0]
+        if kind in ("rtlsdr", "rtlpos"):
+            n = devices.rtl_device_count()              # a count of the USB list, nothing opened
+            if n is None:
+                return False
+            last = getattr(self, "_miss_seen", None)
+            if last is not None and last[0] == key and last[1] == n:
+                return False                             # nothing plugged in or out since the last look
+            self._miss_seen = (key, n)
+            return any(d.key == key for d in devices.list_rtl_native(with_positions=(kind == "rtlpos")))
+        if kind == "sdrplay":
+            from . import sdrplay
+            return any(d.key == key for d in sdrplay.list_sdrplay())
+        now = time.time()
+        if now - getattr(self, "_miss_soapy_t", 0) < self.SOAPY_LOOK_S:
+            return False
+        self._miss_soapy_t = now
+        return any(d.key == key for d in devices.list_devices(self.s.get("rtl_tcp_servers", [])))
+
     def _main_is_back(self, miss):
         if getattr(self, "_dev_missing", None) != miss or self.job is not None:     # chosen another meanwhile / a job started
             return
+        self._miss_seen = None                         # if opening it fails, the next look checks again
         try:
             log.info("main receiver %s is back - switching to it", miss)
             self.refresh_devices()

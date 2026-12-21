@@ -18,6 +18,7 @@ import webbrowser
 
 from . import autostart
 from . import childjob
+from . import keepalive
 from .config import APP_NAME, VERSION, Settings, app_dir, data_dir
 from .engine import Radio
 from .server import Server, lan_addresses
@@ -254,6 +255,15 @@ def main():
     radio = Radio(settings)
     server = Server(radio, settings)
     radio.start()
+    if settings.get("keepalive", True) and keepalive.start(sys.argv[1:]):
+        log.info("keep-alive watcher started: AndySDR is started again by itself if it crashes")
+    try:
+        note = keepalive.take_note()
+        if note:                                     # a crash an hour ago: say so once the screen is up
+            log.warning("restarted after a crash: %s", note)
+            threading.Timer(25.0, lambda: radio._health_alert("AndySDR restarted after a crash", note)).start()
+    except Exception:                                # noqa: BLE001
+        log.exception("keep-alive note")
     try:
         from . import updater
         half = updater.incomplete_install()
@@ -267,6 +277,7 @@ def main():
     url = f"http://127.0.0.1:{settings['server_port']}/"
 
     def quit_all():
+        keepalive.mark_clean()                   # quitting on purpose: the watcher must not start AndySDR again
         radio.stop()
 
     if args.server:

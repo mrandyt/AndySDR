@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "2.3.33"
+VERSION = "2.3.34"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -68,6 +68,7 @@ DEFAULTS = {
     "agc": False,
     "satrx_enabled": False,       # a second receiver (RTL-SDR dongle) used only for 137 MHz Meteor passes
     "satrx_device": "",           # its key ("" = the first RTL-SDR dongle the main radio is not using)
+    "keepalive": True,            # a watcher starts AndySDR again by itself after a crash (keepalive.py)
     "lrpt_fill_wide": True,       # also fill wide black bands in Meteor pictures (a cosmetic copy of the cloud either side; the pass report keeps the real fill figure)
     "tidy_min_fill": 0,           # set aside satellite pictures that are less than this % filled in (0 = off)
     "satrx_both": False,          # record a Meteor pass on BOTH receivers and merge the frames they each heard

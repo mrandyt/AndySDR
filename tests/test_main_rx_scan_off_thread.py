@@ -35,6 +35,9 @@ class Fake:
         self._miss_busy = True
         self.found, self.delay = found, delay
 
+    _main_is_present = Engine._main_is_present      # 2.3.34: the look itself is the light one (see test_main_rx_light_look.py)
+    SOAPY_LOOK_S = Engine.SOAPY_LOOK_S
+
     def _main_is_back(self, miss):
         pass
 
@@ -42,11 +45,12 @@ class Fake:
         self.calls.append((fn.__name__, a))
 
 
-real = E.devices.list_devices
+real = E.devices.list_devices, E.devices.rtl_device_count, E.devices.list_rtl_native
 try:
     # a slow scan (2 s) that finds the dongle: the caller is not held up, and the switch is queued for the radio thread
     f = Fake(True, 2.0)
-    E.devices.list_devices = lambda extra=None: (time.sleep(f.delay), [Dev("rtlsdr:A"), Dev("rtlsdr:HFV4L")])[1]
+    E.devices.rtl_device_count = lambda: 2
+    E.devices.list_rtl_native = lambda with_positions=True: (time.sleep(f.delay), [Dev("rtlsdr:A"), Dev("rtlsdr:HFV4L")])[1]
     t0 = time.time()
     th = threading.Thread(target=Engine._look_for_main, args=(f, "rtlsdr:HFV4L"))
     th.start()
@@ -57,20 +61,22 @@ try:
 
     # not there: nothing queued
     f = Fake(False, 0.0)
-    E.devices.list_devices = lambda extra=None: [Dev("rtlsdr:A")]
+    E.devices.rtl_device_count = lambda: 1
+    E.devices.list_rtl_native = lambda with_positions=True: [Dev("rtlsdr:A")]
     Engine._look_for_main(f, "rtlsdr:HFV4L")
     check("dongle still missing: nothing queued", f.calls == [] and f._miss_busy is False)
 
     # a scan that blows up must not leave the flag stuck on
     f = Fake(False, 0.0)
 
-    def boom(extra=None):
+    def boom(*a, **k):
         raise RuntimeError("usb")
-    E.devices.list_devices = boom
+    E.devices.rtl_device_count = lambda: 3
+    E.devices.list_rtl_native = boom
     Engine._look_for_main(f, "rtlsdr:HFV4L")
     check("a failing scan still clears the busy flag", f._miss_busy is False and f.calls == [])
 finally:
-    E.devices.list_devices = real
+    E.devices.list_devices, E.devices.rtl_device_count, E.devices.list_rtl_native = real
 
 # _main_is_back ignores a stale request (receiver already changed, or a job is running)
 class Stale:
