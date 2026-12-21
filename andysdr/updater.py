@@ -29,7 +29,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-from .config import APP_NAME, GITHUB_REPO, VERSION, app_dir, data_dir
+from .config import APP_NAME, GITHUB_REPO, VERSION, app_dir, data_dir, resource_dir
 
 log = logging.getLogger("andysdr.updater")
 from .quietlog import swallowed  # noqa: E402
@@ -195,6 +195,26 @@ def install_mode():
     if os.path.exists(os.path.join(app_dir(), "unins000.exe")):
         return "installer"
     return "portable"
+
+
+def incomplete_install(now_gap=1800):
+    """'' when the program folder looks whole, else a sentence saying what is wrong.
+    21 Dec 2026: an installer that stopped half way (a file in use) left the new AndySDR.exe beside the screens of the
+    version before; nothing said so.  Every build writes the program and the screens within minutes of each other, so a
+    screen file hours older than the program means the update did not finish."""
+    try:
+        if install_mode() != "installer":
+            return ""
+        exe = os.path.join(app_dir(), "AndySDR.exe")
+        page = os.path.join(resource_dir(), "web", "index.html")
+        gap = os.path.getmtime(exe) - os.path.getmtime(page)
+    except OSError:
+        return ""
+    if gap > now_gap:
+        return ("The last update stopped half way: the program is new but its screens are from an older version, so some "
+                "buttons may be missing. Press Check for updates (Settings > Updates & system) or run AndySDR-Setup.exe "
+                "again. The installer's own notes are in the logs folder (setup.log).")
+    return ""
 
 
 class Updater:

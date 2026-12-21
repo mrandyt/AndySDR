@@ -254,6 +254,14 @@ def main():
     radio = Radio(settings)
     server = Server(radio, settings)
     radio.start()
+    try:
+        from . import updater
+        half = updater.incomplete_install()
+        if half:                                     # say so once the screen is up (an alert sent now would have no one to read it)
+            log.warning("update incomplete: %s", half)
+            threading.Timer(25.0, lambda: radio._health_alert("Update did not finish", half)).start()
+    except Exception:                                # noqa: BLE001
+        log.exception("install check")
     run_server_thread(server, radio)
     time.sleep(0.6)
     url = f"http://127.0.0.1:{settings['server_port']}/"
