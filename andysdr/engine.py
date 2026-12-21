@@ -612,18 +612,10 @@ class Radio:
             return
         self._health_t = now
         miss = getattr(self, "_dev_missing", None)
-        if miss and now - getattr(self, "_miss_t", 0) > 30 and self.job is None:
+        if miss and now - getattr(self, "_miss_t", 0) > 30 and self.job is None and not getattr(self, "_miss_busy", False):
             self._miss_t = now
-            try:
-                if any(d.key == miss for d in devices.list_devices(self.s.get("rtl_tcp_servers", []))):
-                    log.info("main receiver %s is back - switching to it", miss)
-                    self.refresh_devices()
-                    self._open_device(miss)
-                    if not getattr(self, "_dev_missing", None):
-                        self._emit("event", {"level": "info", "text": f"Main receiver is back: {self.dev.label}"})
-                        self.call(self.resume_run)
-            except Exception:                              # noqa: BLE001
-                log.exception("looking for the main receiver")
+            self._miss_busy = True            # a scan of every USB radio takes seconds: never on the thread that plays the sound
+            threading.Thread(target=self._look_for_main, args=(miss,), name="main-rx-look", daemon=True).start()
         r3 = getattr(self, "rx3", None)
         if r3 is not None and r3.cfg()["enabled"] and not r3.run and now - getattr(self, "_rx3_t", now - 50) > 60:
             self._rx3_t = now                             # Receiver 3 stopped or its dongle went: try again each minute
@@ -652,6 +644,31 @@ class Radio:
         self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
         self._warmup_tick(now)
         self._lock_keeper(now)
+
+    def _look_for_main(self, miss):
+        """Is the saved main receiver back?  The scan runs here, off the radio thread (while it ran on that thread, sound
+        and waterfall froze for a few seconds every 30 s whenever the main dongle was unplugged); the switch itself
+        goes back onto the radio thread."""
+        try:
+            if any(d.key == miss for d in devices.list_devices(self.s.get("rtl_tcp_servers", []))):
+                self.call(self._main_is_back, miss)
+        except Exception:                                  # noqa: BLE001
+            log.exception("looking for the main receiver")
+        finally:
+            self._miss_busy = False
+
+    def _main_is_back(self, miss):
+        if getattr(self, "_dev_missing", None) != miss or self.job is not None:     # chosen another meanwhile / a job started
+            return
+        try:
+            log.info("main receiver %s is back - switching to it", miss)
+            self.refresh_devices()
+            self._open_device(miss)
+            if not getattr(self, "_dev_missing", None):
+                self._emit("event", {"level": "info", "text": f"Main receiver is back: {self.dev.label}"})
+                self.call(self.resume_run)
+        except Exception:                                  # noqa: BLE001
+            log.exception("looking for the main receiver")
 
     LOCK_KEEP_RESTART_S = 150      # STD-C / AERO unlocked this long on one frequency: restart its decoder once
     LOCK_KEEP_GAP_S = 600          # ... and not again for this long (a weak channel is not hammered)

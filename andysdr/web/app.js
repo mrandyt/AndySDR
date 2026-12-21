@@ -4204,8 +4204,12 @@ function renderDevice() {
   if (!DEV || !DEV.key) return;
   applyDeviceBandplan();
   if (knobs.gain) { knobs.gain.min = DEV.gain_min; knobs.gain.max = gainMax(); knobs.gain.render(); }
+  // The radio in use must always be in the Receiver box and selected. When the saved main receiver was missing at start
+  // the box came up empty (21 Dec 2026) and there was nothing to choose: add the one in use if it is not listed.
+  if (![...$("devSel").options].some((o) => o.value === DEV.key))
+    $("devSel").insertAdjacentHTML("afterbegin", `<option value="${esc(DEV.key)}">${esc(DEV.label || DEV.key)} (${esc(DEV.kind || "")})</option>`);
   [...$("devSel").options].forEach((o) => (o.selected = o.value === DEV.key));
-  $("rateSel").innerHTML = (DEV.rates || []).filter((r) => r >= 960000).map((r) => `<option value="${r}" ${r === DEV.sample_rate ? "selected" : ""}>${(r / 1e6).toFixed(2)} MS/s</option>`).join("");
+  $("rateSel").innerHTML =(DEV.rates || []).filter((r) => r >= 960000).map((r) => `<option value="${r}" ${r === DEV.sample_rate ? "selected" : ""}>${(r / 1e6).toFixed(2)} MS/s</option>`).join("");
   $("antSel").innerHTML = (DEV.antennas || []).map((a) => `<option ${a === DEV.antenna ? "selected" : ""}>${esc(a)}</option>`).join("") || "<option>default</option>";
   $("antHfSel").innerHTML = `<option value="">the same input</option>` + (DEV.antennas || []).map((a) => `<option ${a === DEV.antenna_hf ? "selected" : ""}>${esc(a)}</option>`).join("");
   $("antHfSel").parentElement.hidden = (DEV.antennas || []).length < 2;
