@@ -132,47 +132,42 @@ def _refl(m, n):
     return m if m < n else 2 * n - 1 - m
 
 
-def _fill_wide(a3, nodata, i, j):
-    """Fill the lost rows i..j-1 of a long gap (more than a couple of strips) with a cross-fade of the picture just above
+def _fill_wide(P, nodata, i, j):
+    """Fill the lost rows i..j-1 of a long gap in one colour plane P (h x w) with a cross-fade of the picture just above
     (turned upside down, so it carries on from the edge) into the picture just below (also mirrored).  This is a cosmetic
     copy of the neighbouring weather, not received data - the pass report keeps the real fill figure."""
-    h = a3.shape[0]
+    h = P.shape[0]
     n = j - i
     up = i                                                   # rows available above
     dn = h - j                                               # and below
     for k in range(n):
         t = (k + 1) / (n + 1)
-        ru = a3[i - 1 - _refl(k, min(up, n))].astype(np.float32)
-        rd = a3[j + _refl(n - 1 - k, min(dn, n))].astype(np.float32)
+        ru = P[i - 1 - _refl(k, min(up, n))].astype(np.float32)
+        rd = P[j + _refl(n - 1 - k, min(dn, n))].astype(np.float32)
         # a pixel that is itself lost on one side (the edge of the gap is often half lost) is not copied: use the other side
-        vu = (ru[:, :3] > _BLACK).any(axis=1).astype(np.float32)[:, None]
-        vd = (rd[:, :3] > _BLACK).any(axis=1).astype(np.float32)[:, None]
-        wu, wd = (1 - t) * vu, t * vd
+        wu, wd = (1 - t) * (ru > _BLACK), t * (rd > _BLACK)
         tot = wu + wd
         row = np.where(tot > 0, (ru * wu + rd * wd) / np.maximum(tot, 1e-6), 0.0)
         m = nodata[i + k]
-        a3[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(a3.dtype)
+        P[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(P.dtype)
 
 
 PATCH_MIN_RUN = 12       # a no-data stretch this many pixels wide along a line is a lost part-strip, not a dark pixel
 
 
-def _fill_patches(a3, max_v):
-    """Fill what is left after the whole-line gaps: black stretches across part of the width (a strip that was only
-    half lost, or one that starts or ends part way across).  Each is filled straight down the column from the pixel above
-    to the pixel below.  Returns the number of lines touched."""
-    col = a3[:, :, :3] if a3.shape[2] >= 3 else a3
-    nodata = (col <= _BLACK).all(axis=2)
+def _fill_patches(P, protect, max_v, rows):
+    """Fill what is left of one colour plane after the whole-line gaps: black stretches across part of the width (a strip
+    that was only half lost, the edge of a band, the top edge).  Each is filled straight down the column from the pixel
+    above to the pixel below.  Marks the lines touched in `rows`."""
+    nodata = (P <= _BLACK) & ~protect
     h, w = nodata.shape
     mask = np.zeros_like(nodata)
     for r in np.flatnonzero(nodata.mean(axis=1) > 0.005):
         x = np.concatenate(([0], nodata[r].astype(np.int8), [0]))
         d = np.diff(x)
-        starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
-        for s0, e0 in zip(starts, ends):
+        for s0, e0 in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)):
             if e0 - s0 >= PATCH_MIN_RUN:
                 mask[r, s0:e0] = True
-    touched = np.zeros(h, dtype=bool)
     for c in np.flatnonzero(mask.any(axis=0)):
         idx = np.flatnonzero(mask[:, c])
         for run in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
@@ -183,50 +178,27 @@ def _fill_patches(a3, max_v):
             if r0 == 0:                                   # at the top edge: carry the first good pixel up
                 if nodata[r1 + 1, c]:
                     continue
-                a3[r0:r1 + 1, c] = a3[r1 + 1, c]
-                touched[r0:r1 + 1] = True
-                continue
-            if r1 >= h - 1:                               # at the bottom edge: carry the last good pixel down
+                P[r0:r1 + 1, c] = P[r1 + 1, c]
+            elif r1 >= h - 1:                             # at the bottom edge: carry the last good pixel down
                 if nodata[r0 - 1, c]:
                     continue
-                a3[r0:r1 + 1, c] = a3[r0 - 1, c]
-                touched[r0:r1 + 1] = True
-                continue
-            if nodata[r0 - 1, c] or nodata[r1 + 1, c]:
-                continue
-            top, bot = a3[r0 - 1, c].astype(np.float32), a3[r1 + 1, c].astype(np.float32)
-            for k in range(n):
-                t = (k + 1) / (n + 1)
-                a3[r0 + k, c] = np.clip(np.rint(top * (1 - t) + bot * t), 0, 255).astype(a3.dtype)
-            touched[r0:r1 + 1] = True
-    return int(touched.sum())
+                P[r0:r1 + 1, c] = P[r0 - 1, c]
+            else:
+                if nodata[r0 - 1, c] or nodata[r1 + 1, c]:
+                    continue
+                top, bot = float(P[r0 - 1, c]), float(P[r1 + 1, c])
+                t = (np.arange(n) + 1) / (n + 1)
+                P[r0:r1 + 1, c] = np.clip(np.rint(top * (1 - t) + bot * t), 0, 255).astype(P.dtype)
+            rows[r0:r1 + 1] = True
 
 
-def fill_dropouts(path, max_gap=FILL_MAX_LINES, wide_max=0):
-    """Fill thin black bands (up to max_gap lines, with picture above and below) in place; with wide_max set, longer bands
-    (up to wide_max lines) are filled too, with a cross-faded copy of the lines on each side (_fill_wide).
-
-    Only no-data pixels are replaced, so a map outline drawn across a gap stays. Returns the number of lines filled
-    (0 if nothing was filled or the picture can't be read). (Pale grey corrupt strips are not touched yet: a block-wise
-    try on 14 Dec left dark dashes along the coastlines.)"""
-    if Image is None:
-        return 0
-    try:
-        with Image.open(path) as im:
-            mode = im.mode
-            if mode not in ("L", "RGB", "RGBA"):
-                return 0
-            a = np.asarray(im).copy()
-    except Exception:
-        return 0
-    a3 = a[:, :, None] if a.ndim == 2 else a
-    col = a3[:, :, :3] if a3.shape[2] >= 3 else a3
-    nodata = (col <= _BLACK).all(axis=2)
+def _fill_plane(P, protect, max_gap, wide_max, rows):
+    """Fill the lost lines of one colour plane in place (see fill_dropouts); marks the lines filled in `rows`."""
+    nodata = (P <= _BLACK) & ~protect
     frac = nodata.mean(axis=1)
     gap = frac >= 0.9                                         # a lost strip (a few map-outline pixels allowed)
     good = frac < 0.5
-    h = a3.shape[0]
-    filled = 0
+    h = P.shape[0]
     i = 0
     while i < h:
         if not gap[i]:
@@ -241,21 +213,56 @@ def fill_dropouts(path, max_gap=FILL_MAX_LINES, wide_max=0):
         while j < h and not good[j] and not gap[j]:
             j += 1
         n = j - i                                             # rows i .. j-1 are the gap
-        if wide_max and max_gap < n <= wide_max and i > 0 and j < h and good[i - 1] and good[j]:
-            _fill_wide(a3, nodata, i, j)
-            filled += n
-        elif n <= max_gap and i > 0 and j < h and good[i - 1] and good[j]:
-            above = a3[i - 1].astype(np.float32)
-            below = a3[j].astype(np.float32)
-            for k in range(n):
-                t = (k + 1) / (n + 1)
-                row = above * (1 - t) + below * t
-                m = nodata[i + k]
-                a3[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(a3.dtype)
-            filled += n
+        if i > 0 and j < h and good[i - 1] and good[j]:
+            if wide_max and max_gap < n <= wide_max:
+                _fill_wide(P, nodata, i, j)
+                rows[i:j] = True
+            elif n <= max_gap:
+                above = P[i - 1].astype(np.float32)
+                below = P[j].astype(np.float32)
+                for k in range(n):
+                    t = (k + 1) / (n + 1)
+                    row = above * (1 - t) + below * t
+                    m = nodata[i + k]
+                    P[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(P.dtype)
+                rows[i:j] = True
         i = j
     if wide_max:
-        filled += _fill_patches(a3, wide_max)
+        _fill_patches(P, protect, wide_max, rows)
+
+
+def fill_dropouts(path, max_gap=FILL_MAX_LINES, wide_max=0):
+    """Fill black bands (up to max_gap lines, with picture above and below) in place; with wide_max set, longer bands
+    (up to wide_max lines) are filled too, with a cross-faded copy of the lines on each side (_fill_wide), and black
+    patches across part of the width are filled down the column (_fill_patches).
+
+    Each colour is treated on its own: in a colour composite one channel is often lost where the others are not (a blue or
+    yellow line instead of a black one).  Only no-data pixels are replaced, and a map outline (pure yellow, cyan or magenta)
+    drawn across a gap stays.  Returns the number of lines filled (0 if nothing was filled or the picture can't be read).
+    (Pale grey corrupt strips are not touched yet: a block-wise try on 14 Dec left dark dashes along the coastlines.)"""
+    if Image is None:
+        return 0
+    try:
+        with Image.open(path) as im:
+            mode = im.mode
+            if mode not in ("L", "RGB", "RGBA"):
+                return 0
+            a = np.asarray(im).copy()
+    except Exception:
+        return 0
+    a3 = a[:, :, None] if a.ndim == 2 else a
+    nch = 1 if a.ndim == 2 else 3
+    protect = np.zeros(a3.shape[:2], dtype=bool)
+    if nch == 3:
+        hi = a3[:, :, :3] >= 250
+        lo = a3[:, :, :3] <= _BLACK
+        protect = (hi.sum(axis=2) == 2) & (lo.sum(axis=2) == 1)          # an outline colour: two channels full, one empty
+    rows = np.zeros(a3.shape[0], dtype=bool)
+    for c in range(nch):
+        P = np.ascontiguousarray(a3[:, :, c])
+        _fill_plane(P, protect, max_gap, wide_max, rows)
+        a3[:, :, c] = P
+    filled = int(rows.sum())
     if not filled:
         return 0
     try:

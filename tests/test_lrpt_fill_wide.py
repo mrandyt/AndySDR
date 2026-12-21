@@ -75,3 +75,32 @@ def test_folder_passes_wide():
 if __name__ == "__main__":
     test_wide_band_filled_only_when_asked(); test_gap_longer_than_limit_or_at_edge_stays()
     test_half_lost_edge_rows_and_patches(); test_dark_pixels_and_outlines_kept(); test_folder_passes_wide(); print("ok")
+
+
+def test_one_lost_colour_is_filled():
+    """In a colour composite the blue channel can be lost where red and green are not: a yellow line, not a black one."""
+    a = _pic(); a[200:280, :, 2] = 0; a[400:410, :, 0] = 0; a[400:410, :, 1] = 0   # blue lost over 80 lines; red+green over 10
+    p = _save(a)
+    n = imgcheck.fill_dropouts(p, wide_max=200)
+    b = np.asarray(Image.open(p)).astype(int)
+    assert n == 90, n
+    assert b[200:280, :, 2].min() > 2 and b[400:410, :, 0].min() > 2 and b[400:410, :, 1].min() > 2
+    assert (b[200:280, :, 0] == a[200:280, :, 0]).all()                                # red and green there were received: untouched
+    # thin-only mode still mends the 10-line one, leaves the 80-line one
+    p2 = _save(a)
+    imgcheck.fill_dropouts(p2)
+    c = np.asarray(Image.open(p2))
+    assert (c[200:280, :, 2] == 0).all() and c[400:410, :, 0].min() > 2
+
+
+def test_pure_outline_colours_kept_in_colour_picture():
+    a = _pic(); a[200:288] = 0
+    a[250, 10:30] = (255, 255, 0); a[251, 10:30] = (0, 255, 255)
+    p = _save(a)
+    imgcheck.fill_dropouts(p, wide_max=200)
+    b = np.asarray(Image.open(p))
+    assert (b[250, 10:30] == (255, 255, 0)).all() and (b[251, 10:30] == (0, 255, 255)).all()
+
+
+if __name__ == "__main__":
+    test_one_lost_colour_is_filled(); test_pure_outline_colours_kept_in_colour_picture(); print("ok2")
