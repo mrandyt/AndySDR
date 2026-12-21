@@ -175,6 +175,8 @@ class RtlShare:
         cmds = threading.Thread(target=self._commands, args=(conn,), name="rtlshare-cmd", daemon=True)
         cmds.start()
         try:
+            self.dev.set_sample_rate(DEFAULT_RATE)           # each program starts from rtl_tcp's defaults, with no stale samples
+            self.dev.set_center(DEFAULT_FREQ)
             tuner = int(getattr(self.dev, "tuner_type", 5) or 5)
             steps = getattr(self.dev, "gain_steps", None)
             conn.sendall(b"RTL0" + struct.pack(">II", tuner, len(steps) if steps else 29))
