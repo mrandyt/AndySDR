@@ -319,7 +319,7 @@ class Rx3:
             if getattr(r, "pager", None) is not None:
                 d.on_pager = lambda line: r.pager.add_line(line, self.m_freq, "Discone")
             if getattr(r, "lastheard", None) is not None:
-                d.on_dsd_line = r.lastheard.feed
+                d.on_dsd_line = lambda line: r.lastheard.feed(line, rx="discone", freq=self.m_freq)
             self.decoders = d
         return self.decoders
 

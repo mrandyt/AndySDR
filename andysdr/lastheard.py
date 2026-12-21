@@ -133,25 +133,29 @@ class LastHeard:
         self.timers = timers
         self._lock = threading.Lock()
         self.rows = collections.deque(maxlen=MAX_ROWS)
-        self.active = {}                  # (proto, slot) -> the row being added to
+        self.active = {}                  # (receiver, proto, slot) -> the row being added to
         self.ctx = {}
         self.seq = 1
         self._dirty = set()
         self._timer = None
 
     # ------------------------------------------------------------------ input
-    def feed(self, line):
-        """Called with every line DSD-FME prints (from its reader thread).  Never raises."""
+    def feed(self, line, rx="lband", freq=None):
+        """Called with every line DSD-FME prints (from its reader thread).  Never raises.
+
+        rx is the receiver that heard it ("lband" = the main radio, "discone") and freq that receiver's frequency in Hz
+        (None = the main radio's), so the big display shows a call only on the receiver that heard it (21 Dec)."""
         try:
             hit = parse(line, self.ctx)
             if hit:
+                hit["rx"], hit["freq"] = rx, freq
                 self._heard(hit)
         except Exception as e:      # noqa: BLE001
             log.debug("last heard: %s", e)
 
     def _heard(self, h):
         now = self.clock()
-        key = (h["proto"], h["slot"])
+        key = (h.get("rx", "lband"), h["proto"], h["slot"])      # two receivers decoding at once keep separate calls
         new_row = push_row = None
         with self._lock:
             row = self.active.get(key)
@@ -197,7 +201,8 @@ class LastHeard:
                "src": h["src"], "call": h["src"] if text else (who["call"] if who else ""),
                "name": who["name"] if who else "", "place": who["place"] if who else "",
                "tgt": h["tgt"], "tgname": tgname, "kind": h["kind"], "emerg": h["emerg"], "enc": h["enc"],
-               "freq": int(self.freq_fn() or 0), "first": round(now, 1), "last": now, "n": 1,
+               "freq": int((h.get("freq") if h.get("freq") is not None else self.freq_fn()) or 0), "rx": h.get("rx", "lband"),
+               "first": round(now, 1), "last": now, "n": 1,
                "t": time.strftime("%H:%M:%S", time.localtime(now))}
         self.seq += 1
         return row

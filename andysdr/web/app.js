@@ -304,6 +304,7 @@ function setRxView(id) {
   try { decApplyFilter(); } catch (e) { /* the log filter is not ready yet */ }
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
   smooth = null; wfQueue.length = 0; wfOut.length = 0; wfPrev = null;   // start the trace and waterfall fresh for the new receiver
+  ONAIR.until = 0; { const cb = $("lcdCaller"); if (cb && callerCard.rx && callerCard.rx !== id) { cb.hidden = true; cb.classList.remove("live"); } }   // another receiver's caller does not follow you to this view (21 Dec)
   // ...and forget the last receiver's picture: an idle receiver sends no spectrum, so the RSP2's L-band trace and its
   // "VFO 1537.10165" label stayed on screen under the dipole's 137.900 readout (9 Dec). Its bottom line goes too.
   spec = null; lcdText($("lcdDecode"), ""); scopeIdle(); clearTimeout(setRxView.t); setRxView.t = setTimeout(scopeIdle, 1500);
@@ -5382,6 +5383,7 @@ const LH = { rows: [], db: null, t: null };
 function onAir(r) {
   if (!r || !["DMR", "P25", "NXDN", "YSF", "D-STAR", "M17"].includes(r.proto)) return;
   if (r.last && Date.now() / 1000 - r.last > 6) return;          // an old entry being refreshed, not a live call
+  if (r.rx && r.rx !== (window.RXID || "lband")) return;         // heard by another receiver (e.g. the Discone): not on this view's display (21 Dec)
   const callsignMode = typeof r.src === "string";                // Fusion / D-Star / M17 carry callsigns, not IDs
   const to = callsignMode ? `${r.proto === "YSF" ? "FUSION" : r.proto}${r.tgt ? " → " + r.tgt : ""}`
     : r.kind === "private" ? `PRIVATE ${r.tgt}` : `TG ${r.tgt}${r.tgname ? " " + r.tgname : ""}`;
@@ -5395,6 +5397,7 @@ function onAir(r) {
 // BlueDV-style caller card under the frequency: CALL, NAME, CITY / COUNTRY, talkgroup, slot, time, ID
 function callerCard(r, to) {
   const box = $("lcdCaller"); if (!box) return;
+  callerCard.rx = r.rx || window.RXID || "lband";
   $("ccCall").textContent = String(r.call || r.src || "").toUpperCase();
   $("ccName").textContent = r.name || "";
   $("ccPlace").textContent = r.place || "";

@@ -119,5 +119,16 @@ check("... with the ID, name, talkgroup name and frequency", rows[1][5] == "2356
 check("a callsign that looks like a formula is made safe", rows[2][6].startswith("'="))
 check("an empty list still exports a header", len(list(_csv.reader(_io.StringIO(LastHeard({}, lambda k, p: None, timers=False).export_csv())))) == 1)
 
+# 21 Dec: every row says which receiver heard it, with that receiver's own frequency, and the two never merge
+n2 = [9000.0]
+lh4 = LastHeard({}, lambda k, p: None, FakeDb(), freq_fn=lambda: 7000000, clock=lambda: n2[0], timers=False)
+lh4.feed("SLOT 1 TGT=1000 SRC=555 Group Call")                                  # the main radio (default)
+lh4.feed("SLOT 1 TGT=1000 SRC=555 Group Call", rx="discone", freq=438412500)    # the discone, same talkgroup, same slot, same moment
+rows4 = lh4.snapshot()
+check("main radio row is tagged lband on the main frequency", any(r["rx"] == "lband" and r["freq"] == 7000000 for r in rows4))
+check("discone row is tagged discone on the discone's frequency", any(r["rx"] == "discone" and r["freq"] == 438412500 for r in rows4))
+check("two receivers hearing the same call keep two rows", len(rows4) == 2)
+check("the CSV columns do not change", "rx" not in LastHeard.CSV_FIELDS)
+
 print("FAILED: " + ", ".join(fails) if fails else "ALL PASS")
 sys.exit(1 if fails else 0)
