@@ -114,6 +114,15 @@ check("this receiver treats the discone's dongle as taken", "rtlsdr:DIPOLE" in r
 rx.configure(gain=36)
 check("gain changed live without a restart", d_old.gain == 36 and rx.run)
 
+# the screen gets ~20 waterfall rows a second like the other receivers: two frames for each 0.1 s block (it was one per
+# 0.25 s, about 3 a second, so the ADS-B waterfall looked chunky and slow - 21 Dec)
+n0, f0 = len([1 for k, _ in radio.events if k == "spectrum5"]), len(radio.adsb.fed)
+time.sleep(1.0)
+n1, f1 = len([1 for k, _ in radio.events if k == "spectrum5"]), len(radio.adsb.fed)
+per_block = (n1 - n0) / max(1, f1 - f0)
+check("two screen frames per 0.1 s block (20 a second): %.2f per block" % per_block, 1.8 <= per_block <= 2.2)
+check("block size stays 0.1 s so that is 20 frames a second", A.BLOCK == A.FS // 10 and A.SPEC_FRAME == A.FS // 20)
+
 # the ADS-B tab's Stop pauses and keeps the mode; Settings 'off' hands ADS-B back to the discone
 rx.configure(enabled=False, keep=True)
 check("Stop pauses the dongle", not rx.run and not d_old.opened and radio.s["adsb_rx"] == "dongle")

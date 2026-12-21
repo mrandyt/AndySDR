@@ -25,7 +25,8 @@ ADSB_FREQ = 1090000000               # centred on 1090 MHz direct, the demodulat
 BLOCK = FS // 10
 STALL_SECS = 4.0
 DEFAULT_GAIN = 44.0
-SPEC_EVERY = 0.25                    # s between spectrum frames for the screen (4 waterfall rows a second is plenty here)
+SPEC_FRAME = FS // 20                # one spectrum frame for the screen per 0.05 s of signal = 20 waterfall rows a second, as
+                                     # on the main radio, the discone and L-band (it was 1 per 0.25 s: ~3 a second and chunky)
 SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale), as Receivers 3 and 4
 DISCARD_BLOCKS = 4                   # after (re)opening: let the tuner settle before the decoder sees samples
 
@@ -246,9 +247,8 @@ class AdsbRx:
                 self.radio.adsb.feed(iq, FS)
             except Exception:                            # noqa: BLE001
                 log.exception("rx5 adsb feed")
-            if now - self._spec_t >= SPEC_EVERY:
-                self._spec_t = now
-                self._spectrum(iq)
+            for part in np.array_split(iq, max(1, len(iq) // SPEC_FRAME)):
+                self._spectrum(part)
             if now - last_push > 2.0:
                 last_push = now
                 self._push()
