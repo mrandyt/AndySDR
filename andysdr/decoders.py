@@ -1577,10 +1577,11 @@ class DecoderManager:
             except Exception:                                    # noqa: BLE001
                 swallowed(log, "decoders:1178")
             # thin black stripes (one or two lost 8-line strips) are filled from the lines either side; the pass report
-            # keeps the figure from before, so it still says how the signal really was (14 Dec)
+            # keeps the figure from before, so it still says how the signal really was (14 Dec; 21 Dec: wide bands too, on request)
             if kept and self.settings.get("lrpt_fill_gaps", True):
                 try:
-                    rep = imgcheck.fill_folder(out)
+                    wide = imgcheck.FILL_WIDE_MAX if self.settings.get("lrpt_fill_wide", True) else 0
+                    rep = imgcheck.fill_folder(out, wide_max=wide)
                     if rep["files"]:
                         after = imgcheck.folder_fill(out)
                         if fill is not None:
@@ -1593,6 +1594,11 @@ class DecoderManager:
                             with open(os.path.join(out, "repaired.txt"), "w", encoding="utf-8") as fh:
                                 fh.write(f"Thin black stripes (up to {imgcheck.FILL_MAX_LINES} lines) were filled from "
                                          f"the lines above and below: {rep['lines']} lines in {rep['files']} pictures.\n")
+                                if wide:
+                                    fh.write(f"Wider black bands (up to {wide} lines) were filled too with a cross-faded copy of the "
+                                             "picture either side. That part is not received data, only a cosmetic fill; "
+                                             "the pass report keeps the real fill figure. Switch it off on the Satellites tab "
+                                             "('Fill wide black bands').\n")
                         except OSError:
                             pass
                 except Exception:                                # noqa: BLE001

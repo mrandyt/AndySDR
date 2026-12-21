@@ -1108,6 +1108,7 @@
       <div class="tablewrap"><table class="grid" id="satLog">
         <thead><tr><th>When</th><th>Satellite</th><th>Peak</th><th>RF gain</th><th>Signal</th><th>Result</th><th title="Of the frames the satellite sent while it was in reach, how many arrived – and the weakest signal that was still producing them">Frames</th><th title="How much of the picture is filled in – scan lines that have data, between the first and the last">Fill</th></tr></thead><tbody></tbody></table></div>
     </div>
+    <div class="row wrapline small" style="margin-top:6px"><label><input id="fillWide" type="checkbox" checked> Fill wide black bands in Meteor pictures</label><span class="muted">Thin stripes are always filled. This also fills long lost stretches with a copy of the cloud either side: it looks right but is not received data (the pass report still shows the real fill).</span></div>
     <div class="row wrapline small" style="margin-top:6px"><label>Set aside pictures that are less than <input id="tidyFill" class="inp" type="number" min="0" max="95" step="5" style="width:4.5em" value="0">% filled in</label><span class="muted">0 = keep everything. They go to a separate 'poor pictures' folder, not the bin, and the pass report says so.</span></div>
     <details class="card" id="amBox" style="margin-top:10px" data-help="antennamap">
       <summary><b>Antenna map</b> <span class="muted small">– where in the sky is your signal strong or weak?</span></summary>

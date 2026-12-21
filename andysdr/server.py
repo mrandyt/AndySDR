@@ -735,7 +735,7 @@ class Server:
             "settings": {k: self.s[k] for k in ("scan_delay", "scan_dwell", "search_threshold_db",
                                                  "server_port", "require_password_local",
                                                  "deemphasis_us", "theme",
-                                                 "update_check", "update_auto_download", "hidden_buttons", "tidy_min_fill",
+                                                 "update_check", "update_auto_download", "hidden_buttons", "tidy_min_fill", "lrpt_fill_wide",
                                                  "alert_pager", "alert_emergency", "alert_priority", "alert_capture", "alert_watch", "alert_pass", "alert_health",
                                                  "watch_list", "dmr_db_auto", "start_with_windows",
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
@@ -1217,7 +1217,7 @@ class Server:
                            "hotspot_rf_level": lambda v: max(0, min(100, int(float(v)))),
                            "hotspot_tx_offset": lambda v: max(-20000, min(20000, int(float(v)))),
                            "hotspot_rx_offset": lambda v: max(-20000, min(20000, int(float(v)))),
-                           "dmr_db_auto": bool, "start_with_windows": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
+                           "dmr_db_auto": bool, "start_with_windows": bool, "lrpt_fill_wide": bool, "tidy_min_fill": lambda v: max(0, min(95, int(float(v))))}
                 for k, v in m.get("values", {}).items():
                     if k in allowed:
                         if k == "password" and (not self._is_local(c.peer) or len(str(v)) < 4):

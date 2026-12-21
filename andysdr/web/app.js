@@ -523,6 +523,7 @@ function onHello(h) {
   $("bmPort").value = st.bm_port || 62031; $("bmPass").placeholder = st.bm_password_set ? "saved – type to change" : "not set yet";
   $("ntfyOn").checked = !!st.ntfy_enabled; $("ntfyTopic").value = st.ntfy_topic || ""; $("ntfyServer").value = st.ntfy_server || "https://ntfy.sh";
   $("tidyFill").value = st.tidy_min_fill || 0;
+  $("fillWide").checked = st.lrpt_fill_wide !== false;
   $("updAuto").checked = st.update_check !== false; $("updDl").checked = !!st.update_auto_download;
   showAutostart(h.autostart, st.start_with_windows);
   gcalSaved(h.gaincal); gcalWhere();
@@ -5039,6 +5040,7 @@ $("gcalStop").onclick = () => send({ cmd: "gain_cal", stop: true });
 
 $("startWin").onchange = () => send({ cmd: "settings", values: { start_with_windows: $("startWin").checked } });
 $("updAuto").onchange = () => send({ cmd: "settings", values: { update_check: $("updAuto").checked }, quiet: true });
+$("fillWide").onchange = () => send({ cmd: "settings", values: { lrpt_fill_wide: $("fillWide").checked }, quiet: true });
 $("tidyFill").onchange = () => send({ cmd: "settings", values: { tidy_min_fill: $("tidyFill").value }, quiet: true });
 $("updDl").onchange = () => send({ cmd: "settings", values: { update_auto_download: $("updDl").checked }, quiet: true });
 [["alPager", "alert_pager"], ["alEmerg", "alert_emergency"], ["alPri", "alert_priority"], ["alCap", "alert_capture"], ["alPass", "alert_pass"], ["alHealth", "alert_health"], ["alWatch", "alert_watch"]].forEach(([id, key]) =>

@@ -120,11 +120,91 @@ def folder_fill(out_dir):
 # A gap that thin is filled by blending the line above into the line below - weather pictures change little over
 # 8-16 km. Wider gaps are left black: filling them would be inventing cloud.
 FILL_MAX_LINES = 16       # one or two missing strips
+FILL_WIDE_MAX = 200       # 21 Dec 2026: "fill in the black lines": wider gaps too, as a cosmetic copy (see _fill_wide)
 _BLACK = 2                # a pixel at or under this in every colour is "no data"
 
 
-def fill_dropouts(path, max_gap=FILL_MAX_LINES):
-    """Fill thin black bands (up to max_gap lines, with picture above and below) in place.
+def _refl(m, n):
+    """Index m folded back and forth into 0..n-1 (0 1 2 .. n-1 n-1 .. 1 0 0 1 ...)."""
+    if n <= 1:
+        return 0
+    m %= 2 * n
+    return m if m < n else 2 * n - 1 - m
+
+
+def _fill_wide(a3, nodata, i, j):
+    """Fill the lost rows i..j-1 of a long gap (more than a couple of strips) with a cross-fade of the picture just above
+    (turned upside down, so it carries on from the edge) into the picture just below (also mirrored).  This is a cosmetic
+    copy of the neighbouring weather, not received data - the pass report keeps the real fill figure."""
+    h = a3.shape[0]
+    n = j - i
+    up = i                                                   # rows available above
+    dn = h - j                                               # and below
+    for k in range(n):
+        t = (k + 1) / (n + 1)
+        ru = a3[i - 1 - _refl(k, min(up, n))].astype(np.float32)
+        rd = a3[j + _refl(n - 1 - k, min(dn, n))].astype(np.float32)
+        # a pixel that is itself lost on one side (the edge of the gap is often half lost) is not copied: use the other side
+        vu = (ru[:, :3] > _BLACK).any(axis=1).astype(np.float32)[:, None]
+        vd = (rd[:, :3] > _BLACK).any(axis=1).astype(np.float32)[:, None]
+        wu, wd = (1 - t) * vu, t * vd
+        tot = wu + wd
+        row = np.where(tot > 0, (ru * wu + rd * wd) / np.maximum(tot, 1e-6), 0.0)
+        m = nodata[i + k]
+        a3[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(a3.dtype)
+
+
+PATCH_MIN_RUN = 12       # a no-data stretch this many pixels wide along a line is a lost part-strip, not a dark pixel
+
+
+def _fill_patches(a3, max_v):
+    """Fill what is left after the whole-line gaps: black stretches across part of the width (a strip that was only
+    half lost, or one that starts or ends part way across).  Each is filled straight down the column from the pixel above
+    to the pixel below.  Returns the number of lines touched."""
+    col = a3[:, :, :3] if a3.shape[2] >= 3 else a3
+    nodata = (col <= _BLACK).all(axis=2)
+    h, w = nodata.shape
+    mask = np.zeros_like(nodata)
+    for r in np.flatnonzero(nodata.mean(axis=1) > 0.005):
+        x = np.concatenate(([0], nodata[r].astype(np.int8), [0]))
+        d = np.diff(x)
+        starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+        for s0, e0 in zip(starts, ends):
+            if e0 - s0 >= PATCH_MIN_RUN:
+                mask[r, s0:e0] = True
+    touched = np.zeros(h, dtype=bool)
+    for c in np.flatnonzero(mask.any(axis=0)):
+        idx = np.flatnonzero(mask[:, c])
+        for run in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+            r0, r1 = int(run[0]), int(run[-1])
+            n = r1 - r0 + 1
+            if n > max_v or (r0 == 0 and r1 >= h - 1):
+                continue
+            if r0 == 0:                                   # at the top edge: carry the first good pixel up
+                if nodata[r1 + 1, c]:
+                    continue
+                a3[r0:r1 + 1, c] = a3[r1 + 1, c]
+                touched[r0:r1 + 1] = True
+                continue
+            if r1 >= h - 1:                               # at the bottom edge: carry the last good pixel down
+                if nodata[r0 - 1, c]:
+                    continue
+                a3[r0:r1 + 1, c] = a3[r0 - 1, c]
+                touched[r0:r1 + 1] = True
+                continue
+            if nodata[r0 - 1, c] or nodata[r1 + 1, c]:
+                continue
+            top, bot = a3[r0 - 1, c].astype(np.float32), a3[r1 + 1, c].astype(np.float32)
+            for k in range(n):
+                t = (k + 1) / (n + 1)
+                a3[r0 + k, c] = np.clip(np.rint(top * (1 - t) + bot * t), 0, 255).astype(a3.dtype)
+            touched[r0:r1 + 1] = True
+    return int(touched.sum())
+
+
+def fill_dropouts(path, max_gap=FILL_MAX_LINES, wide_max=0):
+    """Fill thin black bands (up to max_gap lines, with picture above and below) in place; with wide_max set, longer bands
+    (up to wide_max lines) are filled too, with a cross-faded copy of the lines on each side (_fill_wide).
 
     Only no-data pixels are replaced, so a map outline drawn across a gap stays. Returns the number of lines filled
     (0 if nothing was filled or the picture can't be read). (Pale grey corrupt strips are not touched yet: a block-wise
@@ -155,8 +235,16 @@ def fill_dropouts(path, max_gap=FILL_MAX_LINES):
         j = i
         while j < h and gap[j]:
             j += 1
+        # a row beside a lost strip is often mostly lost too (not quite 90% black): take it into the gap
+        while i > 0 and not good[i - 1] and not gap[i - 1]:
+            i -= 1
+        while j < h and not good[j] and not gap[j]:
+            j += 1
         n = j - i                                             # rows i .. j-1 are the gap
-        if n <= max_gap and i > 0 and j < h and good[i - 1] and good[j]:
+        if wide_max and max_gap < n <= wide_max and i > 0 and j < h and good[i - 1] and good[j]:
+            _fill_wide(a3, nodata, i, j)
+            filled += n
+        elif n <= max_gap and i > 0 and j < h and good[i - 1] and good[j]:
             above = a3[i - 1].astype(np.float32)
             below = a3[j].astype(np.float32)
             for k in range(n):
@@ -166,6 +254,8 @@ def fill_dropouts(path, max_gap=FILL_MAX_LINES):
                 a3[i + k][m] = np.clip(np.rint(row[m]), 0, 255).astype(a3.dtype)
             filled += n
         i = j
+    if wide_max:
+        filled += _fill_patches(a3, wide_max)
     if not filled:
         return 0
     try:
@@ -176,7 +266,7 @@ def fill_dropouts(path, max_gap=FILL_MAX_LINES):
     return filled
 
 
-def fill_folder(out_dir, max_gap=FILL_MAX_LINES):
+def fill_folder(out_dir, max_gap=FILL_MAX_LINES, wide_max=0):
     """fill_dropouts on every picture of one pass (not the map projections, whose lines are warped).
     Returns {"files": n, "lines": most lines filled in one picture}."""
     import glob
@@ -184,7 +274,7 @@ def fill_folder(out_dir, max_gap=FILL_MAX_LINES):
     for f in glob.glob(os.path.join(out_dir, "**", "*.png"), recursive=True):
         if "project" in os.path.basename(f).lower():
             continue
-        k = fill_dropouts(f, max_gap)
+        k = fill_dropouts(f, max_gap, wide_max)
         if k:
             n += 1
             most = max(most, k)
