@@ -396,19 +396,42 @@ class SdrplayDevice(BaseDevice):
         self.antenna = ""
         self.flags = {"bias_t": False, "fm_notch": False, "dab_notch": False}
         self._cbs = None
+        self._old_cbs = []                  # callback tables of earlier streams (see _open_inner)
+        self._alive = False                 # True only while the driver may call _stream
+        self._cb_lock = threading.Lock()    # held by _stream while it reads the driver's buffer
         self.overloads = 0
         self.ppm = 0.0
 
     # ----- streaming callbacks (run on the API's thread)
+    MAX_CB_SAMPLES = 4_000_000
+    _alive = False
+
     def _stream(self, xi, xq, params, num, reset, ctx):
-        try:
-            i = np.ctypeslib.as_array(xi, shape=(num,)).astype(np.float32)
-            q = np.ctypeslib.as_array(xq, shape=(num,)).astype(np.float32)
-            self.q.put_nowait(((i + 1j * q) * (1.0 / 32768.0)).astype(np.complex64))
-        except queue.Full:
-            pass
-        except Exception:
-            swallowed(log, "sdrplay:410")
+        # 21 Dec: the program died here (access violation inside as_array) a minute after the RSP2 had been closed and
+        # opened again.  A call that arrives while the stream is being closed, or with a pointer or length the driver
+        # did not fill in, is dropped instead of read; close() waits for a call that is already running.
+        if not self._alive or not xi or not xq or num <= 0 or num > self.MAX_CB_SAMPLES:
+            return
+        with self._cb_lock:
+            if not self._alive:
+                return
+            try:
+                i = np.ctypeslib.as_array(xi, shape=(num,)).astype(np.float32)
+                q = np.ctypeslib.as_array(xq, shape=(num,)).astype(np.float32)
+                self.q.put_nowait(((i + 1j * q) * (1.0 / 32768.0)).astype(np.complex64))
+            except queue.Full:
+                pass
+            except Exception:
+                swallowed(log, "sdrplay:410")
+
+    def _quiesce(self):
+        """Stop taking data from the driver and wait for a _stream call that is already running.  Must be done before the
+        device is released or the API closed: the buffers belong to the driver and go away with them."""
+        self._alive = False
+        lock = getattr(self, "_cb_lock", None)
+        if lock is not None:
+            with lock:
+                pass
 
     def _event(self, event_id, tuner, params, ctx):
         if event_id == 1 and self.devT is not None:   # power overload change – must acknowledge
@@ -429,6 +452,7 @@ class SdrplayDevice(BaseDevice):
             raise
 
     def _abort_open(self, lib):
+        self._alive = False
         if self.devT is not None:
             for fn in ("sdrplay_api_Uninit", "sdrplay_api_ReleaseDevice"):
                 try:
@@ -479,15 +503,20 @@ class SdrplayDevice(BaseDevice):
         self._apply_gain_values(rx)
         self._apply_antenna_values()
         saved = dict(self.flags)
+        if self._cbs is not None:             # a driver thread may still be inside the old table: never free it while it runs
+            self._old_cbs.append(self._cbs)
+            del self._old_cbs[:-40]
         self._cbs = CallbackFnsT(StreamCb(self._stream), StreamCb(lambda *a: None), EventCb(self._event))
         self.pending = np.zeros(0, np.complex64)
         err = None
         for attempt in range(3):             # a radio that was killed mid-stream can need a moment to reset
             try:
+                self._alive = True
                 _check(lib.sdrplay_api_Init(self.devT.dev, C.byref(self._cbs), None), "Init")
                 err = None
                 break
             except RuntimeError as e:
+                self._alive = False
                 err = e
                 log.warning("SDRplay Init failed (try %d/3): %s | driver says: %s | fs=%s bw=%s centre=%s agc=%s gain=%s ant=%s hw=%s",
                             attempt + 1, e, _last_error(lib, self.devT.dev) or _last_error(lib) or "(nothing)",
@@ -506,11 +535,14 @@ class SdrplayDevice(BaseDevice):
 
     def close(self):
         lib = _load()
+        self._alive = False                   # first: a call from the driver from now on is dropped
         if self.devT is not None and lib:
             try:
                 lib.sdrplay_api_Uninit(self.devT.dev)
             except Exception:
                 swallowed(log, "sdrplay:512")
+            self._quiesce()
+            time.sleep(0.05)                  # the driver's own thread is given a moment to leave the buffer
             try:
                 lib.sdrplay_api_ReleaseDevice(C.byref(self.devT))
             except Exception:

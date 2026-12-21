@@ -135,6 +135,14 @@ def update_script(args, exe, logf, relaunch="", interactive=True):
     after = f"explorer.exe {q(exe)}" if relaunch not in ("--server", "--browser") else f'start "" {q(exe)} {relaunch}'
     import ntpath                                       # a batch file: always Windows paths
     lock = q(ntpath.join(ntpath.dirname(logf), UPDATE_LOCK))
+    # 21 Dec: the installer stopped with code 5 (a file in the program folder was in use) and left the new program next to
+    # the old web pages.  AndySDR.exe was already gone, so a decoder or helper started from the program folder was the
+    # likely holder: every program running from this folder (the installer's own _update copy apart) is ended first.
+    inst = ntpath.dirname(exe)
+    setup_log = next((a[5:] for a in args if a.startswith("/LOG=")), "")
+    keep_log = [f'copy /y "{setup_log}" "{setup_log}.first" > nul 2>&1'] if setup_log else []   # the retry would overwrite it
+    free = ('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Process | Where-Object { '
+            "$_.Path -like '" + inst + "\\*' -and $_.Path -notlike '*\\_update\\*' } | Stop-Process -Force\" > nul 2>&1")
     text = "\r\n".join([
         "@echo off",
         # While this runs, an AndySDR started by hand (or by Windows) closes straight away: on 7 Dec one was opened
@@ -145,12 +153,15 @@ def update_script(args, exe, logf, relaunch="", interactive=True):
         # (code 5) and the update rolled back without a word. A second go covers a file that was still being released.
         "ping -n 4 127.0.0.1 > nul",
         "taskkill /F /IM AndySDR.exe > nul 2>&1",
+        free,
         "ping -n 2 127.0.0.1 > nul",
         line,
         "set rc=%errorlevel%",
         f"echo %date% %time% INFO update task: installer finished with code %rc% >> {q(logf)}",
         'if "%rc%"=="0" goto relaunch',
+    ] + keep_log + [
         "taskkill /F /IM AndySDR.exe > nul 2>&1",
+        free,
         "ping -n 6 127.0.0.1 > nul",
         line,
         "set rc=%errorlevel%",
@@ -736,7 +747,8 @@ def apply_update():
             subprocess.run(["taskkill", "/F", "/IM", "AndySDR.exe", "/FI", f"PID ne {me}"], capture_output=True,
                            creationflags=0x08000000)
             time.sleep(2)
-        args = [dst, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS"]
+        args = [dst, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS",
+                "/LOGCLOSEAPPLICATIONS", "/LOG=" + os.path.join(data_dir(), "logs", "setup.log")]     # says which file held an update up
         relaunch = ""
         try:
             with open(os.path.join(upd, "relaunch.txt"), encoding="utf-8") as f:

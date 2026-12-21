@@ -41,7 +41,7 @@ from .acars import AcarsDecoder
 from .vdl2 import Vdl2Decoder
 from .hfdl import HfdlBand
 from .radiosonde import RadiosondeDecoder
-from . import capturemeta, imgcheck
+from . import capturemeta, childjob, imgcheck
 from .sstv import SstvDecoder
 from .wefax import WefaxDecoder
 from .tetrademod import TetraDemod
@@ -190,7 +190,9 @@ def _popen(args, **kw):
     flags = 0
     if sys.platform.startswith("win"):
         flags = 0x08000000  # CREATE_NO_WINDOW
-    return subprocess.Popen(args, creationflags=flags, cwd=os.path.dirname(args[0]) or None, **kw)
+    proc = subprocess.Popen(args, creationflags=flags, cwd=os.path.dirname(args[0]) or None, **kw)
+    childjob.adopt(proc)           # ends with AndySDR, however AndySDR ends (see childjob.py)
+    return proc
 
 
 class _Reader(threading.Thread):

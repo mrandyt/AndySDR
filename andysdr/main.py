@@ -17,7 +17,8 @@ import time
 import webbrowser
 
 from . import autostart
-from .config import APP_NAME, VERSION, Settings, data_dir
+from . import childjob
+from .config import APP_NAME, VERSION, Settings, app_dir, data_dir
 from .engine import Radio
 from .server import Server, lan_addresses
 
@@ -238,6 +239,9 @@ def main():
                 webbrowser.open(f"http://127.0.0.1:{settings['server_port']}/")
         return
 
+    # no other AndySDR is running (the port was free): anything still running from the decoders folder is left over from an
+    # earlier run that ended badly - it would hold SatDump's files and stop the next update half way (21 Dec)
+    childjob.sweep(os.path.join(app_dir(), "decoders"))
     autostart.sync(settings)        # keep Windows' sign-in start list agreeing with the setting
     try:
         from . import companion
