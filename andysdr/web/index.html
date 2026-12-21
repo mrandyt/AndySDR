@@ -1232,6 +1232,11 @@
           <p class="muted">The rest of the time it watches ADS-B. It switches by itself; the RSP2 is not interrupted.</p>
           </div>
           <div id="rx3Stat" class="muted"></div>
+          <div id="rx3ShareBox" style="margin-top:8px;padding:6px 8px;border:1px solid #556;border-radius:6px">
+            <label title="Lends this dongle (and the discone aerial) to SDR++ or SDR# on another PC, such as your laptop"><input type="checkbox" id="rx3Share"> Share the discone with SDR++ / SDR# on another PC</label>
+            <p class="muted small" style="margin:4px 0">While this is ticked AndySDR's own discone jobs (VDL2, AIS, search) are paused, because a dongle can only be used by one program. In <b>SDR++</b> choose the source <b>RTL-TCP</b>, in <b>SDR#</b> choose <b>RTL-SDR (TCP)</b>, type the address below and port, then press Play. Only PCs on your home network (or Tailscale) can connect. If nobody connects for 10 minutes the dongle goes back to AndySDR by itself. The <b>On</b> box and the dongle above must be set.</p>
+            <div id="rx3ShareStat" class="small"></div>
+          </div>
           <div id="rx3Met"></div>
         </details>
         <details class="small" id="rx4Card" style="margin-top:8px"><summary><b>Fourth receiver – L-band dongle</b> (STD-C all the time, RSP2 free for HF)</summary>

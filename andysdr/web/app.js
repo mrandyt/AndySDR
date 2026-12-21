@@ -534,6 +534,7 @@ function onHello(h) {
   const port = h.server.port;
   $("netAddrs").innerHTML = (h.server.addresses.length ? h.server.addresses : [location.hostname])
     .map((a) => `<span>http://${a}:${port}</span>`).join("") + `<span class="small muted">or http://${h.server.host}:${port}</span>`;
+  window.SRVADDR = [...(h.server.addresses || []), ...(h.server.tailscale || [])];
   $("netPass").textContent = h.server.password || "(shown on the main PC only)";
   const ts = h.server.tailscale || [];
   if ($("netTs")) $("netTs").innerHTML = ts.length
@@ -6814,6 +6815,7 @@ function renderRx3(d) {
   sel.innerHTML = '<option value="">– choose the discone dongle –</option>' + opts.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("");
   sel.value = d.device || "";
   $("rx3On").checked = !!d.enabled;
+  if ($("rx3Share")) { $("rx3Share").checked = !!d.share; rx3ShareStat(d); }
   if (document.activeElement !== $("rx3Gain")) $("rx3Gain").value = d.gain;
   $("rx3Showers").checked = d.showers !== false;
   if ($("rx3Passes")) { $("rx3Passes").checked = !!d.passes; if (document.activeElement !== $("rx3PassEl")) $("rx3PassEl").value = d.pass_max_el ?? 45;
@@ -6829,9 +6831,21 @@ function renderRx3(d) {
   const mh = d.meteor_hours || [], mx = Math.max(1, ...mh.map((h) => h[1]));
   $("rx3Met").innerHTML = mh.some((h) => h[1]) ? `<div class="small"><b>Meteor pings per hour</b> (last 24 h)</div><div class="metchart">${mh.map((h) => `<div title="${new Date(h[0] * 1000).getHours()}:00 – ${h[1]} pings" style="height:${Math.round(100 * h[1] / mx)}%"></div>`).join("")}</div><div class="metaxis"><span>${new Date(mh[0][0] * 1000).getHours()}:00</span><span>now</span></div>` : "";
 }
-const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "adsb",
+function rx3ShareStat(d) {                      // 21 Dec: the discone lent to SDR++ / SDR# on another PC
+  const el = $("rx3ShareStat"); if (!el) return;
+  const sh = d.shared, port = d.share_port || 1234;
+  const addrs = (window.SRVADDR || []).map((a) => `<b>${esc(a)}</b>`).join(" or ") || "this PC's address";
+  if (d.share_error) { el.innerHTML = `<span style="color:#e8a33d">Could not share: ${esc(d.share_error)}</span>`; return; }
+  if (!d.share) { el.textContent = ""; return; }
+  if (!d.enabled || !d.device) { el.textContent = "Tick On and choose the discone dongle above first."; return; }
+  if (!sh) { el.textContent = "Starting …"; return; }
+  el.innerHTML = sh.client
+    ? `<b>Connected:</b> ${esc(sh.client)} · ${sh.mb} MB sent · address ${addrs} port ${port}`
+    : `Waiting for SDR++ / SDR# to connect: address ${addrs}, port <b>${port}</b>. Gives the dongle back to AndySDR in ${Math.max(0, Math.ceil((600 - (sh.idle_s || 0)) / 60))} min if nobody connects.`;
+}
+const rx3Send = () => send({ cmd: "rx3_cfg", enabled: $("rx3On").checked, ...($("rx3Share") ? { share: $("rx3Share").checked } : {}), device: $("rx3Dev").value, gain: +$("rx3Gain").value || 40, sondes: false, showers: $("rx3Showers").checked, job: $("rx3Job") ? $("rx3Job").value : "adsb",
   ...($("rx3Passes") ? { passes: $("rx3Passes").checked, pass_max_el: +$("rx3PassEl").value || 0, pass_gain: +$("rx3PassGain").value || 40 } : {}) });
-["rx3On", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job", "rx3Passes", "rx3PassEl", "rx3PassGain"].forEach(id => $(id) && $(id).addEventListener("change", rx3Send));
+["rx3On", "rx3Share", "rx3Dev", "rx3Gain", "rx3Showers", "rx3Job", "rx3Passes", "rx3PassEl", "rx3PassGain"].forEach(id => $(id) && $(id).addEventListener("change", rx3Send));
 $("rx3Find").onclick = () => send({ cmd: "rx3_status" });
 $("rx3Card").addEventListener("toggle", () => { if ($("rx3Card").open) send({ cmd: "rx3_status" }); });
 setTimeout(() => { try { send({ cmd: "rx3_status" }); } catch (e) { /* not connected yet */ } }, 3000);

@@ -491,6 +491,8 @@ class Scheduler:
         p3, rx3 = getattr(self.radio, "passrx3", None), getattr(self.radio, "rx3", None)
         if p3 is None or rx3 is None or not self.running2 or not p3.wants(job) or not rx3.cfg()["enabled"]:
             return
+        if rx3.cfg().get("share"):                       # the dongle is lent to SDR++ / SDR# on another PC (21 Dec): leave it be
+            return
         # Listening to the discone by hand comes first: a pass used to take the dongle away mid-listen, with nothing on
         # screen to say why (12 Dec). A search is different - "dipole takes priority" (15 Dec): the discone pauses its
         # search, helps the dipole with the pass and goes back to searching afterwards.

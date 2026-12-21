@@ -734,6 +734,32 @@ class RtlNativeDevice(BaseDevice):
         if self.dev:
             rtl_lib().rtlsdr_set_freq_correction(self.dev, self.ppm)  # returns -2 if unchanged: fine
 
+    # the rtl_tcp-style controls the network share passes straight through (see rtlshare.py)
+    @property
+    def tuner_type(self):
+        return int(rtl_lib().rtlsdr_get_tuner_type(self.dev)) if self.dev else 5
+
+    def raw_gain_mode(self, manual):
+        if self.dev:
+            rtl_lib().rtlsdr_set_tuner_gain_mode(self.dev, 1 if manual else 0)
+
+    def raw_gain(self, tenth):
+        if self.dev:
+            rtl_lib().rtlsdr_set_tuner_gain(self.dev, int(tenth))
+
+    def raw_agc(self, on):
+        if self.dev:
+            rtl_lib().rtlsdr_set_agc_mode(self.dev, 1 if on else 0)
+
+    def raw_direct(self, mode):
+        if self.dev:
+            rtl_lib().rtlsdr_set_direct_sampling(self.dev, int(mode))
+
+    def raw_offset(self, on):
+        lib = rtl_lib()
+        if self.dev and hasattr(lib, "rtlsdr_set_offset_tuning"):
+            lib.rtlsdr_set_offset_tuning(self.dev, 1 if on else 0)
+
     def antennas(self):
         return ["RX"]
 

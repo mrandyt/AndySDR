@@ -17,7 +17,7 @@ import time
 import numpy as np
 from scipy import signal as sps
 
-from . import devices, showers
+from . import devices, rtlshare, showers
 from .config import VERSION, exact_step, on_grid
 from .dsp import Receiver, Spectrum
 from .radiosonde import RadiosondeDecoder
@@ -165,6 +165,10 @@ def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN, floor
     hits = sorted(((int(ch[i]), round(float(rel[i]), 1)) for i in idx), key=lambda h: -h[1])
     return hits, floor
 
+SHARE_WATCH_S = 15.0                # how often the idle check runs
+SHARE_IDLE_S = 600                  # nobody connected for 10 minutes: the shared dongle goes back to AndySDR (21 Dec)
+
+
 class Rx3:
     _dec_lock = threading.RLock()              # (also set per receiver in __init__; this covers test doubles)
 
@@ -211,6 +215,8 @@ class Rx3:
         self.adsb_on = False
         self.msgs = 0                    # ACARS messages seen via VDL2 on this receiver
         self.fs = FS
+        self.share = None                # rtlshare.RtlShare while the dongle is lent to SDR++ / SDR# on another PC
+        self.share_error = ""
 
     # ---------------------------------------------------------------- settings / devices
     def cfg(self):
@@ -223,7 +229,8 @@ class Rx3:
                 "scan_mode": str(s.get("rx3_scan_mode", "NFM")),
                 "scan_src": "memory" if s.get("rx3_scan_src") == "memory" else "range",   # a frequency range, or the memory banks (20 Dec)
                 "passes": bool(s.get("rx3_passes", False)), "pass_gain": float(s.get("rx3_pass_gain", 40.0)),
-                "pass_max_el": float(s.get("rx3_pass_max_el", 45))}
+                "pass_max_el": float(s.get("rx3_pass_max_el", 45)),
+                "share": bool(s.get("rx3_share", False)), "share_port": int(s.get("rx3_share_port", rtlshare.DEFAULT_PORT) or rtlshare.DEFAULT_PORT)}
 
     def configure(self, **kw):
         if kw and set(kw) <= {"scan_sq"}:               # the squelch slider: change it live, no dongle restart (12 Dec)
@@ -268,6 +275,10 @@ class Rx3:
         for k in ("sondes", "showers", "passes"):
             if k in kw:
                 self.s["rx3_" + k] = bool(kw[k])
+        if "share" in kw:
+            self.s["rx3_share"] = bool(kw["share"])
+        if "share_port" in kw:
+            self.s["rx3_share_port"] = max(1024, min(65535, int(kw["share_port"])))
         if "pass_gain" in kw:
             self.s["rx3_pass_gain"] = max(0.0, min(50.0, float(kw["pass_gain"])))
         if "pass_max_el" in kw:
@@ -633,12 +644,66 @@ class Rx3:
             self.error = "the discone dongle was not found (plugged in? its own serial?)"
             self._push()
             return
+        if c["share"]:
+            self._share_begin(d, c["share_port"])
+            return
         self.dev = d
         self.run = True
         self.thread = threading.Thread(target=self._loop, name="rx3", daemon=True)
         self.thread.start()
 
+    # ---------------------------------------------------------------- lending the dongle to SDR++ / SDR# (21 Dec)
+    def _share_begin(self, d, port):
+        """The Discone's dongle becomes an rtl_tcp server for programs on other PCs.  AndySDR's own Discone receiver is
+        stopped meanwhile (a dongle can only be opened by one program), and goes back by itself when nobody is using it."""
+        self.share_error = ""
+        sh = rtlshare.RtlShare(d, port, on_state=self._push)
+        try:
+            sh.start()
+        except Exception as e:                       # noqa: BLE001
+            self.share_error = str(e)
+            self.s["rx3_share"] = False              # fall back to the normal Discone, never leave it dead
+            self.s.save()
+            log.warning("rx3: network share did not start: %s", e)
+            self._push()
+            self.restart()
+            return
+        self.share = sh
+        self.share_t = threading.Timer(SHARE_WATCH_S, self._share_watch)
+        self.share_t.daemon = True
+        self.share_t.start()
+        self._log(f"Receiver 3: the discone dongle is shared on the network (port {port}) - AndySDR's own discone jobs are paused")
+        self._push()
+
+    def _share_watch(self):
+        """Every 15 s: if nobody has used the shared dongle for SHARE_IDLE_S, hand it back to AndySDR."""
+        sh = self.share
+        if sh is None or not sh.run:
+            return
+        if not sh.client and time.time() - sh.idle_since >= SHARE_IDLE_S:
+            self._log("Receiver 3: nobody used the shared discone for 10 minutes - handed back to AndySDR")
+            self.s["rx3_share"] = False
+            self.s.save()
+            threading.Thread(target=self.restart, name="rx3-unshare", daemon=True).start()
+            return
+        self.share_t = threading.Timer(SHARE_WATCH_S, self._share_watch)
+        self.share_t.daemon = True
+        self.share_t.start()
+
+    def _share_end(self):
+        t = getattr(self, "share_t", None)
+        if t is not None:
+            t.cancel()
+        self.share_t = None
+        sh, self.share = self.share, None
+        if sh is not None:
+            try:
+                sh.stop()
+            except Exception:                        # noqa: BLE001
+                pass
+
     def stop(self):
+        self._share_end()
         self.run = False
         self._ping_close()
         if self.adsb_on:
@@ -1468,6 +1533,7 @@ class Rx3:
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],
                     recording=getattr(self, "rec", None) is not None,
                     voice=self._voice_stats(), auto_hold=bool(getattr(self, "_auto_hold", 0.0)),
+                    shared=(self.share.status() if self.share is not None else None), share_error=self.share_error,
                     signal=getattr(self, "signal", None) if (self.manual or getattr(self, "scan_parked", False)) else None)
 
     # ------------------------------------------------------------------ Auto ID (same classifier as the RSP2)
