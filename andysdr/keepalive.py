@@ -165,6 +165,7 @@ def run(pid, app_args, *, wait=wait_for_exit, launch=None, sleep=time.sleep, now
     exe = os.path.abspath(sys.executable)
     launch = launch or (lambda: subprocess.Popen([exe] + list(app_args), close_fds=True, creationflags=DETACHED,
                                                  cwd=os.path.dirname(exe)))
+    _note(log_dir, f"WATCHING pid {pid}", now)             # 22 Dec: proof in the log that the watcher is really there
     code = wait(pid)
     marker = os.path.join(log_dir, CLEAN_FMT.format(pid=pid))
     if os.path.exists(marker):                              # it said it was quitting: whatever Windows reports is not a crash
