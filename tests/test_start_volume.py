@@ -20,6 +20,10 @@ check("the volume knob opens at START_VOL", re.search(r'vol: new Knob\(\$\("kVol
 check("the saved level is never read back (it is only written)", "getItem(\"andysdr_vol\")" not in js)
 check("the player starts at the knob's level", "vol: knobs.vol.value / 100" in js)
 
+css = open(os.path.join(ROOT, "andysdr", "web", "style.css"), encoding="utf-8").read()
+m2 = re.search(r"\.imgview img \{([^}]*)\}", css)
+check("a picture opened in the viewer fits the window (no max-width: none)", m2 and "max-width: calc(100vw" in m2.group(1) and "max-height: calc(100vh" in m2.group(1) and "max-width: none" not in m2.group(1))
+
 import sys
 sys.path.insert(0, ROOT)
 from andysdr import keepalive as K

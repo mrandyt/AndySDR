@@ -347,7 +347,8 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
 .toast.error { border-left-color: #e04a4a; }
 .toast.warn { border-left-color: #e0b04a; }
 .imgview { position: fixed; inset: 0; background: rgba(0,0,0,.9); z-index: 80; overflow: auto; cursor: zoom-out; display: flex; align-items: flex-start; justify-content: center; }
-.imgview img { max-width: none; margin: 56px 20px 20px; }
+/* 22 Dec (Andy: "the image is too big and zoomed in, make it so it fits screen"): the whole picture fits the window; it was shown at its full size (2800 px wide) with scroll bars */
+.imgview img { max-width: calc(100vw - 40px); max-height: calc(100vh - 76px); width: auto; height: auto; object-fit: contain; margin: 56px 20px 20px; }
 
 /* ---------- small screens / tablets used as remotes ---------- */
 @media (max-width: 1150px) {
