@@ -66,10 +66,11 @@
           <button class="btn sm" id="gainAgc" title="Hardware auto gain on / off (turn it off for manual RF gain)">AGC</button>
         </div>
       </div>
-      <div class="sliders" aria-label="Volume, squelch and RF gain">
+      <div class="sliders" aria-label="Volume, squelch, RF gain and tuning step">
         <div class="sl-row" data-help="volume"><span class="sl-lab">VOLUME</span><output id="sVolO"></output><input type="range" id="sVol" min="0" max="100" step="2"></div>
         <div class="sl-row" data-help="squelch"><span class="sl-lab">SQUELCH</span><output id="sSqO"></output><input type="range" id="sSq" min="-120" max="-10" step="1"></div>
         <div class="sl-row" data-help="gain"><span class="sl-lab">RF GAIN</span><output id="sGainO"></output><input type="range" id="sGain" min="0" max="50" step="1"></div>
+        <div class="sl-row" data-help="stepsl"><span class="sl-lab">STEP</span><output id="sStepO"></output><input type="range" id="sStepSl" min="0" max="10" step="1" title="Tuning step: how far the arrows, the mouse wheel and a click on the spectrum move the frequency"></div>
       </div>
       <button class="key key-power is-muted" id="pwrBtn" data-help="power"><span class="led" id="pwrLed"></span><span id="pwrTxt">MUTED</span></button>
       <div class="leds" data-help="leds">

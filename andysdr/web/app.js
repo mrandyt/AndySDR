@@ -594,6 +594,7 @@ function renderLCD() {
   $("lcdMode").textContent = vfoMode();
   const st = viewStep() || 0;
   $("lcdStep").textContent = st >= 1000 ? (st / 1000).toString().replace(/\.0+$/, "") + "k" : st + "Hz";
+  renderStepSlider(st);
   let tag = "";
   const viewing = (window.RXID || "lband") !== "lband";
   const bandName = (f) => { const b = f ? bandsAt(f).filter((x) => !x.point)[0] : null; return b ? b.name.toUpperCase() : "MANUAL"; };
@@ -872,6 +873,25 @@ const knobs = {
 };
 
 knobs.vol.link($("sVol"), $("sVolO")); knobs.sq.link($("sSq"), $("sSqO")); knobs.gain.link($("sGain"), $("sGainO"));
+
+/* STEP-SLIDER-HELPERS (Andy, 22 Dec: "i think i need another slider ... the step size i cant find very easy"):
+   the tuning step as a slider under RF GAIN. It is the same step as the STEP key and the small figure on the display,
+   one notch for each entry of STEPS (100 Hz ... 100 kHz), and every receiver keeps its own (see RX_STEP). */
+function stepName(st) { st = +st || 0; return st < 1000 ? st + " Hz" : Math.round(st / 10) / 100 + " kHz"; }
+function stepIndex(st) { st = +st || 12500; let bi = 0; STEPS.forEach((s, i) => { if (Math.abs(s - st) < Math.abs(STEPS[bi] - st)) bi = i; }); return bi; }
+/* END-STEP-SLIDER-HELPERS */
+var stepSlTouched = 0;                                  // a moment after you move it, the radio's own echo of the step must not tug the handle back
+function renderStepSlider(st) {
+  const sl = $("sStepSl"); if (!sl) return;
+  if (Date.now() - stepSlTouched < 700) return;
+  const i = stepIndex(st);
+  sl.value = String(i); $("sStepO").textContent = stepName(STEPS[i]);
+}
+if ($("sStepSl")) $("sStepSl").addEventListener("input", () => {
+  const hz = STEPS[Math.max(0, Math.min(STEPS.length - 1, +$("sStepSl").value))];
+  stepSlTouched = Date.now(); $("sStepO").textContent = stepName(hz);
+  send({ cmd: "stepsize", hz });
+});
 
 /* ======================================================= keypad */
 function key(k) {
@@ -6412,6 +6432,7 @@ const HELP = {
   volume: ["VOLUME knob", "Loudness on THIS computer only (each remote listener has their own). Drag up/down, use the mouse wheel, or click it and use the arrow keys. AndySDR always starts at 15%. Double-click resets to 50%."],
   squelch: ["SQUELCH knob", "Mutes the hiss when nobody is transmitting. Turn it up until the noise just disappears – the little raised bar on the S-meter shows where it is set, and the knob and slider use the same scale as that bar: the travel runs from just below the receiver's own noise to about 50 dB above it, so every part of the turn is useful (double-click puts it a quarter of the way up). OPEN (fully left) = always hear everything. Scanning and searching need squelch set above the noise so they know when a channel is quiet."],
   gain: ["RF GAIN knob", "Receiver amplification. The AGC button under the knob switches the receiver's automatic gain on or off – turn it off to set the gain yourself with the knob; for digital voice (DMR, P25, TETRA) manual gain set just below overload usually decodes best. Too little = weak signals lost; too much = overload, false signals and a raised noise floor. Start in the middle, watch the waterfall, and turn down if you see lots of 'ghost' signals. For SDRplay receivers 0-100% controls the LNA state and IF gain together. Turning it switches AGC off; tick Hardware AGC in the Receiver tab to make it automatic. If a strong signal will not decode until you turn the gain down, tick Ease RF gain down on strong signals (Receiver tab): the knob becomes the most gain, and AndySDR lowers it a step at a time while a signal is too strong, starting again from the knob each time you change frequency. ADS-B keeps a gain of its own: starting ADS-B switches to the gain you last used for aircraft (the receiver's highest the first time), and stopping it puts your normal gain back."],
+  stepsl: ["STEP slider", "How far the frequency moves each time you use the arrows (▲ ▼), the mouse wheel or click on the spectrum. Slide it left for small steps (100 Hz and 500 Hz suit SSB, CW and AM on the HF bands) and right for big ones (100 kHz for FM broadcast). In between: 6.25 kHz (PMR446), 8.33 kHz (airband), 12.5 kHz (PMR, amateur and business radio) and 25 kHz (marine). Each receiver remembers its own step, so the discone can keep 12.5 kHz while the HF receiver keeps 100 Hz. The STEP key under the display does the same one notch at a time, and the figure on the display shows the same step."],
   power: ["AUDIO / MUTED", "Switches sound on this computer on and off. It reads AUDIO ON (green light) while sound is playing, and MUTED with a slow red glow when there is no sound - press it to switch between the two (the MUTE button in the quick buttons does exactly the same, so the two always agree). Muting is instant and also stops the radio sending sound to this screen. Browsers need one click before they may play audio, so press it once after opening AndySDR."],
   lcd: ["Display", "Top row: status flags – SCAN, SRCH (search), HOLD (stopped on a signal), MAN (manual), PRI (priority on), DLY (resume delay), L/O (channel locked out), AGC, REC (recording), DEC (decoder running). Second row: banks 0-9, lit if the bank will be scanned, underlined = bank in use. CH = channel number (bank × 100 + channel). Then the frequency in MHz, mode, channel name and step size. S-meter shows signal strength in dBFS."],
   k_scan: ["SCAN", "Scans all memory channels in the lit banks, skipping locked-out channels. On the discone view it scans the channels above 30 MHz (the RSP2 is HF only) and SCAN again stops it. AndySDR uses the spectrum to skip silent channels instantly, so scanning is very fast. It stops on activity, waits the resume delay after the transmission ends, then carries on. ▲/▼ change scan direction or skip the current channel."],
