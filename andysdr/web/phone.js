@@ -47,14 +47,22 @@
     built = true;
     tabButtons().forEach((b) => (tabNames[b.dataset.tab] = labelOf(b)));
 
-    // big controls under the display
-    const ctl = document.createElement("div");
-    ctl.id = "phCtl";
-    ctl.innerHTML = `
+    // tuning controls straight under the frequency display (Andy, 22 Dec: the gain and volume were at the bottom of the screen and the VFO at the top):
+    // Down / Up, and the Step slider that sets how far each press moves
+    const tune = document.createElement("div");
+    tune.id = "phTune";
+    tune.innerHTML = `
       <div class="ph-tune">
         <button type="button" class="ph-big" data-hold="down" aria-label="Tune down"><b>&#9660;</b><span>Down</span></button>
         <button type="button" class="ph-big" data-hold="up" aria-label="Tune up"><b>&#9650;</b><span>Up</span></button>
       </div>
+      <label class="ph-sl ph-step"><span>Step</span><input type="range" id="phStep" min="0" max="10" step="1" aria-label="Tuning step: how far Up, Down and a tap on the spectrum move the frequency"><output id="phStepO"></output></label>`;
+    lcd.insertAdjacentElement("afterend", tune);
+
+    // the other big controls under the display and waterfall
+    const ctl = document.createElement("div");
+    ctl.id = "phCtl";
+    ctl.innerHTML = `
       <div class="ph-act">
         <button type="button" class="ph-btn" id="phScan">Scan</button>
         <button type="button" class="ph-btn" id="phSrch">Search</button>
@@ -247,7 +255,7 @@
       else { const el = document.querySelector(`[data-k="${k}"]`); if (el) el.click(); }
     };
     // up / down: one tap = one step, hold = keep stepping
-    document.querySelectorAll("#phCtl [data-hold]").forEach((b) => {
+    document.querySelectorAll("#phTune [data-hold]").forEach((b) => {
       let t0 = 0, t1 = 0, held = false;
       const stop = () => { clearTimeout(t0); clearInterval(t1); t0 = t1 = 0; };
       b.addEventListener("pointerdown", (e) => {
@@ -304,6 +312,7 @@
       });
       [["phVolO", "oVol"], ["phSqO", "oSq"], ["phGainO", "oGain"]].forEach(([a, b]) => { if ($(a) && $(b)) $(a).textContent = $(b).textContent; });
     }
+    if (typeof renderStepSlider === "function" && typeof viewStep === "function") { try { renderStepSlider(viewStep()); } catch (e) { /* the app is still starting */ } }
     const on = (id, el) => { const e = $(id); if (e) e.classList.toggle("on", !!(el && el.classList.contains("on"))); };
     on("phScan", $("fScan")); on("phSrch", $("fSrch"));
     on("phAudio", $("pwrLed")); on("phAgc", $("gainAgc"));

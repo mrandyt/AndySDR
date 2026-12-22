@@ -1,5 +1,5 @@
 /* AndySDR phone layout - every rule here is under body.phone (set by phone.js on small screens), so PCs and tablets are untouched */
-#phNav, #phBar, #phMore, #phScopeOpt, #phMeter, #phCtl, #phToPhone { display: none; }
+#phNav, #phBar, #phMore, #phScopeOpt, #phMeter, #phCtl, #phTune, #phToPhone { display: none; }
 
 body.phone { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 body.phone.ph-typing { padding-bottom: 12px; }
@@ -43,6 +43,7 @@ body.phone .radio-top { min-height: 0; padding-top: 4px; padding-bottom: 0; }
 body.phone .radio-body { display: flex; flex-direction: column; gap: 12px; }
 body.phone .lcd { order: 0; }
 body.phone #phCtl { display: flex; flex-direction: column; gap: 10px; order: 1; }
+body.phone #phTune { display: flex; flex-direction: column; gap: 8px; order: 0; }
 body.phone .q-jump { order: 2; }
 body.phone .quick { order: 3; }
 
@@ -62,6 +63,10 @@ body.phone .quick { order: 3; }
 .ph-sl { display: grid; grid-template-columns: 72px minmax(0, 1fr) 58px; gap: 10px; align-items: center; min-height: 46px; font-size: 14px; }
 .ph-sl span { color: var(--muted); }
 .ph-sl input[type="range"] { width: 100%; min-width: 0; height: 34px; margin: 0; touch-action: pan-y; accent-color: var(--accent); }
+.ph-step { grid-template-columns: 1fr auto; grid-template-areas: "lab out" "rng rng"; row-gap: 0; min-height: 70px; align-content: center; }   /* the label and figure on top, the slider the full width below: eleven notches are easier to hit with a thumb */
+.ph-step > span { grid-area: lab; }
+.ph-step > output { grid-area: out; font-size: 15px; color: var(--text); }
+.ph-step > input[type="range"] { grid-area: rng; height: 40px; }
 .ph-sl output { text-align: right; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
 
 /* spectrum on the phone: options are tucked away */
@@ -249,7 +254,7 @@ body.phone[data-pp="lband"] #aeroFreqs .btn { min-height: 48px; margin: 0; width
 body.phone[data-pp="lband"] .lockbadge { font-size: 14px; }
 /* the Satellites tabs now have three choices */
 body.phone #phSeg button { font-size: 13px; }
-body.phone:not([data-pp="radio"]) #phCtl { display: none; }
+body.phone:not([data-pp="radio"]) #phCtl, body.phone:not([data-pp="radio"]) #phTune { display: none; }
 body.phone[data-pp="radio"] #phCtl { margin: 8px 0 12px; }
 /* the L-band and Satellites pages: no Receiver 2 sky plot or receiver strip above them (they pushed the page down a screen) */
 body.phone[data-pp="lband"] #rx2Panel, body.phone[data-pp="lband"] #rxStrip,

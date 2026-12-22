@@ -48,6 +48,21 @@ else:
         check("an odd step lands on the nearest notch", o["i2k"] in (2, 3) and o["big"] == 10)
         check("no step at all falls back to 12.5 kHz", o["none"] == 7)
 
-check("version raised", re.search(r'^VERSION = "2\.3\.37"', open(os.path.join(ROOT, "andysdr", "config.py")).read(), re.M))
+# ---- the phone layout (2.3.38): the PC slider is hidden there, so the phone layout has its own, right under the display ----
+pjs = open(os.path.join(WEB, "phone.js"), encoding="utf-8").read()
+pcss = open(os.path.join(WEB, "phone.css"), encoding="utf-8").read()
+check("phone: a Step slider (phStep) with a notch per STEPS entry", re.search(r'id="phStep" min="0" max="%d"' % (n - 1), pjs))
+check("phone: Down / Up and Step sit right under the display, not in the bottom block",
+      'lcd.insertAdjacentElement("afterend", tune)' in pjs and pjs.index('id="phStep"') < pjs.index('id = "phCtl"') and 'data-hold="down"' in pjs[:pjs.index('id = "phCtl"')])
+check("phone: the hold-to-repeat Down / Up still work from their new place", '"#phTune [data-hold]"' in pjs)
+check("phone: the app moves both sliders and listens to both", 'id !== "sStepSl" && t.id !== "phStep"' in js and '["sStepSl", "phStep"]' in js)
+check("phone: the layout keeps the slider in step with the radio", "renderStepSlider(viewStep())" in pjs)
+check("phone: the Step block is hidden off the radio page and on the PC", '#phTune, #phToPhone { display: none; }' in pcss and 'body.phone:not([data-pp="radio"]) #phTune' in pcss)
+check("phone: the slider is the full width of the screen", ".ph-step > input" in pcss and 'grid-template-areas: "lab out" "rng rng"' in pcss)
+
+def _ver():
+    m = re.search(r'^VERSION = "(\d+)\.(\d+)\.(\d+)"', open(os.path.join(ROOT, "andysdr", "config.py")).read(), re.M)
+    return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+check("version raised (STEP slider came in 2.3.37, the phone one in 2.3.38)", _ver() >= (2, 3, 38), _ver())
 print("all passed" if ok else "FAILED")
 sys.exit(0 if ok else 1)
