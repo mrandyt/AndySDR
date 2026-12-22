@@ -14,6 +14,9 @@ so AndySDR can switch to the right demodulator and start the right decoder by it
   wide 25 kHz, non-constant envelope -> TETRA (shown only – UK Airwave is encrypted)
   GMSK 8000 Bd, 12.5 kHz + 20 ms sync -> TETRAPOL (Tetrapol-kit; signalling only – not used in the UK)
   otherwise                          -> analogue voice (FM with CTCSS tone reported, AM, SSB) – no decoder
+
+Where it is matters too (22 Dec 2026): below 25 MHz there is no digital voice, pager, TETRA(POL) or 1200 Bd packet to
+find, and SSTV is only named on HF near its calling frequencies (see HF_TOP / SSTV_HF).
 """
 import numpy as np
 from scipy import signal
@@ -52,6 +55,29 @@ TETRA_BW_MIN = 18000.0      # a 25 kHz channel; below this it is a 12.5 kHz syst
 TETRA_BW_MAX = 30000.0
 TETRA_ENV_MIN = 0.18        # pi/4-DQPSK does not hold a constant envelope ...
 TETRA_ENV_MAX = 1.5         # ... but it does not swing wildly either: above this it is bursty, not a carrier
+
+
+# 22 Dec 2026 (Andy: "incorrect decoder?", "it also uses sstv decoder on lower hf"): the classifier looked only at the
+# signal, never at where it was, so a steady carrier at 2.705 MHz was "NXDN 4800 or dPMR" and hum or a utility station on
+# 3.25 / 3.385 MHz was "SSTV picture".  The log of 21-22 Dec shows the same on 4.42, 4.77, 8.59, 10.74 and 15.04 MHz.
+# Digital voice (DMR, P25, NXDN, dPMR), pagers, TETRAPOL and 1200 Bd packet do not exist below about 25 MHz, and SSTV on
+# HF sits on a handful of calling frequencies (IARU Region 1 and North America).
+HF_TOP = 25e6
+SSTV_HF = (3735e3, 3845e3, 3857e3, 7040e3, 7171e3, 10132e3, 14230e3, 14233e3, 14236e3, 18117e3, 21340e3, 24927e3,
+           24975e3, 28680e3)
+SSTV_HALF = 25e3            # picture signals are heard a little either side of the calling frequency
+
+
+def is_hf(freq):
+    """True when the tuned frequency is known and below 25 MHz (0 = not known: nothing is ruled out)."""
+    f = float(freq or 0)
+    return 0 < f < HF_TOP
+
+
+def sstv_possible(freq):
+    """SSTV pictures: anywhere above 25 MHz (CB, 10 m, 2 m, the ISS), on HF only near a calling frequency."""
+    f = float(freq or 0)
+    return not is_hf(f) or any(abs(f - c) <= SSTV_HALF for c in SSTV_HF)
 
 
 def _in_band(freq, bands):
@@ -238,6 +264,7 @@ class SignalClassifier:
         d = d[m][100:] if m.sum() > 4000 else d[100:]
 
         pure_tone = _tone_dominance(dfull) > 0.6      # one steady whistle, not data: never a digital system
+        hf = is_hf(freq)                              # below 25 MHz: no digital voice, pagers, TETRA(POL) or 1200 Bd packet
         info = {"snr": round(snr, 1), "bw": round(bw / 1000, 1), "duty": round(duty, 2), "cv": round(env_cv, 2)}
 
         def R(kind, label, decoder="", sub="auto", dmode=None, conf=0.7, **extra):
@@ -257,7 +284,7 @@ class SignalClassifier:
         # raised to where a 12.5 kHz system cannot reach. The envelope now has a ceiling too: TETRA's varies, but
         # modestly - one of the false calls swung at 4.4, which is a bursty signal, not a carrier.
         tetra_shape = (TETRA_BW_MIN < bw < TETRA_BW_MAX and snr > 15 and TETRA_ENV_MIN < env_full < TETRA_ENV_MAX
-                       and duty > 0.75 and mode not in ("AM", "USB", "LSB", "CW"))
+                       and duty > 0.75 and mode not in ("AM", "USB", "LSB", "CW") and not hf)
         if tetra_shape and _in_band(freq, TETRA_BANDS):
             return R("TETRA", "TETRA (π/4-DQPSK, 25 kHz) – " + _tetra_note(freq), "tetra", "", dmode="DIG25", conf=0.8)
         if tetra_shape:
@@ -269,7 +296,8 @@ class SignalClassifier:
 
         # ---- TETRAPOL: GMSK 8000 Bd in 12.5 kHz (constant envelope).  A cheap 8000 Bd line test first, then the
         # real proof: the frame-sync pattern that repeats every 20 ms (tetrapol.probe).
-        if not wide and snr > 12 and env_cv < 0.35 and not pure_tone and mode not in ("AM", "USB", "LSB", "CW") and len(dfull) > 8000:
+        if (not wide and snr > 12 and env_cv < 0.35 and not pure_tone and not hf
+                and mode not in ("AM", "USB", "LSB", "CW") and len(dfull) > 8000):
             if _line_strength(np.diff(dfull) ** 2, [8000])[8000] > 40:
                 tp = tetrapol.probe(iq)
                 if tp:
@@ -277,7 +305,7 @@ class SignalClassifier:
                              "tetrapol", "", dmode="DIG", conf=0.92, frames=tp["frames"])
 
         # ---- audio-tone signals (work in FM and SSB): SSTV, WEFAX, AFSK/APRS, DTMF
-        tone = self._tones(audio, mode)
+        tone = self._tones(audio, mode, freq)
         if tone:
             tone.update(info)
             return tone
@@ -286,7 +314,7 @@ class SignalClassifier:
             return R("Morse (CW)", "Morse (CW)", conf=0.5)
 
         # ---- FSK digital: symbol rate lines + discriminator levels
-        if env_cv < 0.35 and not pure_tone and mode not in ("USB", "LSB"):
+        if env_cv < 0.35 and not pure_tone and mode not in ("USB", "LSB") and not hf:
             dd = np.diff(dfull) ** 2
             lines = _line_strength(dd, [512, 1200, 1600, 2400, 3200, 4800])
             best = max(lines, key=lines.get)
@@ -406,7 +434,7 @@ class SignalClassifier:
         best = min(CTCSS, key=lambda c: abs(c - f[i]))
         return best if abs(best - f[i]) < 1.5 else None
 
-    def _tones(self, audio, mode):
+    def _tones(self, audio, mode, freq=0):
         a = audio - audio.mean()
         if np.std(a) < 1e-4:
             return None
@@ -414,7 +442,7 @@ class SignalClassifier:
         tot = float(P[(f > 300) & (f < 3400)].sum()) + 1e-20
         # AFSK1200 (APRS / packet): energy at 1200 and 2200 Hz
         p12, p22 = _band_power(f, P, 1200, 200), _band_power(f, P, 2200, 200)
-        if (p12 + p22) / tot > 0.5 and p12 / tot > 0.12 and p22 / tot > 0.1 and 0.25 < p12 / p22 < 4:
+        if (p12 + p22) / tot > 0.5 and p12 / tot > 0.12 and p22 / tot > 0.1 and 0.25 < p12 / p22 < 4 and not is_hf(freq):
             return {"kind": "APRS", "label": "AFSK 1200 – APRS / packet data", "decoder": "data", "sub": "auto",
                     "mode": None, "conf": 0.85}
         # DTMF: one low-group and one high-group tone
@@ -436,7 +464,7 @@ class SignalClassifier:
         sync = float(np.mean(np.abs(inst - 1200) < 60))
         pix = float(np.mean((inst > 1450) & (inst < 2350)))
         spread = float(np.std(inst[(inst > 1450) & (inst < 2350)])) if pix > 0.1 else 0.0
-        if 0.008 < sync < 0.25 and pix > 0.55:
+        if 0.008 < sync < 0.25 and pix > 0.55 and sstv_possible(freq):
             return {"kind": "SSTV", "label": "SSTV picture", "decoder": "sstv", "sub": "auto", "mode": None,
                     "conf": 0.85}
         if sync < 0.01 and pix > 0.85 and spread > 120 and mode in ("USB", "LSB"):
