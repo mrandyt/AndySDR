@@ -2227,3 +2227,9 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .unkcard textarea { min-height: 54px; resize: vertical; }
 .unkcard .unkbtns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 @media (max-width: 760px) { .unkcard { grid-template-columns: 1fr; } }
+
+/* tune by digits: which half of which number a click would move (23 Dec) */
+.lcd-unit { cursor: pointer; }
+.lcd-freq .seg { touch-action: manipulation; }
+.lcd-freq .seg.dig-up { background: linear-gradient(to bottom, rgba(130,170,255,.38), rgba(130,170,255,.05) 50%, transparent 50%); border-radius: 6px; }
+.lcd-freq .seg.dig-down { background: linear-gradient(to top, rgba(130,170,255,.38), rgba(130,170,255,.05) 50%, transparent 50%); border-radius: 6px; }

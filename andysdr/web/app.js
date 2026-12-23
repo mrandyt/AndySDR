@@ -324,6 +324,7 @@ function vfoGlide(f, span) {                                   // where to draw 
 }
 function vfoNote(o) {                                          // called for everything sent to the radio
   if (!o) return;
+  if (o.cmd === "gain" || (o.cmd === "rx_cmd" && o.action === "gain")) peakD = null;     // levels at another gain do not compare
   if (o.cmd === "tune") vfoAsk(o.freq, o.main ? "lband" : null);
   else if (o.cmd === "rx_cmd" && o.action === "tune") vfoAsk(o.freq, o.id);
   else if (o.cmd === "step" && !["scan", "search", "hold"].includes(S.scan)) {          // the RSP2 steps from its own figure
@@ -617,11 +618,23 @@ function ropeColour(p) {                              // colour of the track at 
   const t = b[0] === a[0] ? 0 : (p - a[0]) / (b[0] - a[0]);
   return `rgba(${a[1].map((v, k) => Math.round(v + (b[1][k] - v) * t)).join(",")},.85)`;
 }
+let lcdHover = null;                                   // the digit under the mouse: { n: places from the right, up: top half }
+function lcdMark() {
+  const d = $("lcdFreq").querySelectorAll(".seg");
+  d.forEach((s, i) => { const h = lcdHover && d.length - i === lcdHover.n; s.classList.toggle("dig-up", !!h && lcdHover.up); s.classList.toggle("dig-down", !!h && !lcdHover.up); });
+}
+function digitTune(place, dir) {                      // move one digit of the frequency, carrying over like a counter
+  if ((window.RXID || "lband") === "adsb") { toast("The ADS-B dongle is fixed on 1090 MHz", "info"); return; }
+  const f = Math.round(vfoFreq()) + dir * place;
+  if (f < 1000) return;                                // would go below zero
+  send({ cmd: "tune", freq: f });
+}
 function renderLCD() {
   let ftxt;
   if (entry) ftxt = entry.length > 10 ? entry.slice(-10) : entry;
   else ftxt = fmtMHz(vfoFreq(), 5).replace(/^0+(?=\d)/, "");
   $("lcdFreq").innerHTML = segText(ftxt, 9, 84);
+  if (lcdHover) lcdMark();
   $("lcdFreqTxt").textContent = entry ? entry + "_" : fmtMHz(vfoFreq(), 4);
   const ch = S.channel ? String(S.channel.bank * 100 + S.channel.ch).padStart(3, "0") : "---";
   $("lcdCh").innerHTML = segText(ch, 3, 30);
@@ -997,7 +1010,31 @@ function toggleBank(b) {
   if (!go || !inp) return;
   const open = () => { go.hidden = false; inp.value = ""; inp.focus(); };
   const close = () => { go.hidden = true; inp.blur(); };
-  $("lcdFreq").addEventListener("click", () => { if (!explainOn) (go.hidden ? open() : close()); });
+  /* Tune by digits (Andy, 23 Dec: like SDR++). Scroll over a number to move just that number; click or tap its top half
+     to raise it by one, its bottom half to lower it. The unlit places, or MHz, still open the box to type a frequency. */
+  const lf = $("lcdFreq");
+  const digitAt = (e) => {
+    const d = [...lf.querySelectorAll(".seg")], k = d.findIndex((s) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+    if (k < 0 || entry || !(vfoFreq() > 0)) return null;
+    const r = d[k].getBoundingClientRect();
+    return { el: d[k], place: 10 ** (d.length - k), up: e.clientY < r.top + r.height / 2, lit: !!d[k].querySelector(".s-on") };   // the last digit is 10 Hz
+  };
+  lf.addEventListener("click", (e) => {
+    if (explainOn) return;
+    const d = digitAt(e);
+    if (d && d.lit && go.hidden) digitTune(d.place, d.up ? 1 : -1); else (go.hidden ? open() : close());
+  });
+  lf.addEventListener("wheel", (e) => {
+    const d = digitAt(e); if (!d || explainOn || !(e.deltaY || e.deltaX)) return;
+    e.preventDefault(); digitTune(d.place, (e.deltaY || e.deltaX) < 0 ? 1 : -1);
+  }, { passive: false });
+  lf.addEventListener("pointermove", (e) => {
+    const d = e.pointerType === "mouse" ? digitAt(e) : null;
+    lcdHover = d && d.lit ? { n: Math.round(Math.log10(d.place)), up: d.up } : null; lcdMark();
+  });
+  lf.addEventListener("pointerleave", () => { lcdHover = null; lcdMark(); });
+  const unit = document.querySelector(".lcd-unit");
+  if (unit) { unit.title = "Click to type a frequency in MHz"; unit.addEventListener("click", () => { if (!explainOn) (go.hidden ? open() : close()); }); }
   $("lcdFreqTxt").addEventListener("click", () => { if (!explainOn) (go.hidden ? open() : close()); });
   inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
   go.addEventListener("submit", (e) => {
@@ -1287,10 +1324,32 @@ function onSpectrum(center, fs, freq, data) {
   // light temporal smoothing so the trace and waterfall flow instead of flicker
   if (!smooth || smooth.length !== n) smooth = Float32Array.from(data);
   else for (let i = 0; i < n; i++) smooth[i] += (data[i] - smooth[i]) * 0.55;
+  if (PEAK) peakAdd(center, fs, data);
   spec = { center, fs, freq, data: smooth };
   wfQueue.push({ center, fs, data: Uint8Array.from(smooth) });
   if (wfQueue.length > WF_QMAX) wfQueue.splice(0, wfQueue.length - WF_QMAX);
   if (!scopeLoop) scopeLoop = requestAnimationFrame(scopeTick);   // drawing runs on the display clock, not when data happens to arrive
+}
+/* Peak-hold line (Andy, 23 Dec): the strongest level seen at each point since you came to this part of the band, so a
+   burst you missed stays on screen. Taken from the raw spectrum, before the smoothing that softens short bursts. */
+let PEAK = (() => { try { return localStorage.getItem("andysdr.peakhold") === "1"; } catch (e) { return false; } })();
+let peakD = null, peakAt = null;
+function peakClear() { peakD = null; queueDraw(); }
+function peakAdd(center, fs, data) {
+  const n = data.length, rx = window.RXID || "lband", was = peakAt;
+  peakAt = { center, fs, n, rx };
+  if (!peakD || !was || was.fs !== fs || was.n !== n || was.rx !== rx) { peakD = Float32Array.from(data); return; }
+  if (was.center !== center) {                         // the radio moved along: keep the peaks that are still in view, in their place
+    const sh = Math.round((center - was.center) / (fs / n)), old = peakD; peakD = new Float32Array(n);
+    for (let i = Math.max(0, -sh); i < Math.min(n, n - sh); i++) peakD[i] = old[i + sh];
+    const err = (center - was.center) - sh * fs / n; peakAt.center = center - err;     // carry what is left of a bin, so small steps add up
+  }
+  for (let i = 0; i < n; i++) if (data[i] > peakD[i]) peakD[i] = data[i];
+}
+if ($("peakOn")) {
+  const show = () => { $("peakOn").checked = PEAK; $("peakClr").hidden = !PEAK; };
+  $("peakOn").onchange = () => { PEAK = $("peakOn").checked; peakClear(); show(); try { localStorage.setItem("andysdr.peakhold", PEAK ? "1" : "0"); } catch (e) { /* private */ } };
+  $("peakClr").onclick = peakClear; show();
 }
 let scopeLoop = 0, scopeLastDraw = 0;
 function scopeTick(ts) {
@@ -1456,13 +1515,21 @@ function drawScope(ts) {
     sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, H); sctx.stroke();
     if (x > 40 * dpr) axisLabels.push([fmtMHz(f, nice < 1e5 ? 4 : 2), x + 3 * dpr, H - 5 * dpr, 22]);   // twice the old 11 px (Andy, 12 Dec)
   }
+  if (PEAK && peakD && peakD.length === n) {           // the strongest level seen since you tuned here, behind the live trace
+    const pk = scopeCols(peakD, center, fs, W, f0, span);
+    sctx.beginPath();
+    for (let x = 0; x < W; x++) { const yy = H - (pk[x] - lo) / (hi - lo) * H; x ? sctx.lineTo(x, yy) : sctx.moveTo(x, yy); }
+    sctx.strokeStyle = "rgba(190,160,255,0.9)"; sctx.lineWidth = 1.2 * dpr; sctx.stroke();
+  }
   // the filter of the receiver you view: it always drew the RSP2's, so changing the discone's BW changed nothing on screen (13 Dec)
-  const vid = window.RXID || "lband";
-  const bw = vid === "lband" ? (S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000))
-    : vid === "stdc" ? (window.RX4S && +RX4S.bw ? RX4S.bw / 2 : 1500)       // the L-band receiver: the filter you chose, else about 3 kHz (STD-C)
-    : (vid === "discone" && window.RX3S && RX3S.manual && +RX3S.m_bw ? RX3S.m_bw / 2 : (MODE_BW[vfoMode()] || 6000));
-  const xf = (vfoGlide(freq, span) - f0) / span * W, xb = bw / span * W;
-  sctx.fillStyle = "rgba(255,60,60,0.16)"; sctx.fillRect(xf - xb, 0, xb * 2, H);
+  const flt = filterNow();
+  const xf = (vfoGlide(freq, span) - f0) / span * W, xl = xf + flt.lo / span * W, xr = xf + flt.hi / span * W;
+  sctx.fillStyle = "rgba(255,60,60,0.16)"; sctx.fillRect(xl, 0, xr - xl, H);
+  if (fltHot && flt.can) {                              // an edge you are pointing at or pulling
+    sctx.fillStyle = "rgba(255,150,150,0.95)";
+    if (flt.lo < -200) sctx.fillRect(xl - dpr, 0, 2 * dpr, H);
+    if (flt.hi > 200) sctx.fillRect(xr - dpr, 0, 2 * dpr, H);
+  }
   const y = (v) => H - (v - lo) / (hi - lo) * H;
   sctx.beginPath(); sctx.moveTo(0, H);
   for (let x = 0; x < W; x++) sctx.lineTo(x, y(col[x]));
@@ -1483,10 +1550,57 @@ function drawScope(ts) {
     sctx.strokeStyle = "#ff4040"; sctx.lineWidth = 1.5 * dpr; sctx.beginPath(); sctx.moveTo(xf, stripH); sctx.lineTo(xf, H); sctx.stroke();
     drawVfoFlag(sctx, xf, stripH, W, freq, dpr);
   }
+  if (fltDrag) {
+    const t = "Filter " + fmtBw(flt.w); sctx.font = `bold ${15 * dpr}px Consolas, monospace`;
+    const tw = sctx.measureText(t).width, tx = Math.max(4 * dpr, Math.min(W - tw - 10 * dpr, xr + 8 * dpr)), ty = stripH + 52 * dpr;
+    sctx.fillStyle = "rgba(7,9,11,0.85)"; sctx.fillRect(tx - 5 * dpr, ty - 16 * dpr, tw + 10 * dpr, 23 * dpr);
+    sctx.fillStyle = "#fff"; sctx.fillText(t, tx, ty);
+  }
   wfDrain();
   if (xf >= 0 && xf <= W) { wctx.fillStyle = "rgba(255,64,64,0.8)"; wctx.fillRect(xf - dpr / 2, 0, dpr, 3); }
   $("scopeInfo").textContent = `centre ${fmtMHz(V.c, 4)} MHz · view ${(span / 1e6).toFixed(span < 1e6 ? 3 : 2)} MHz of ${(fs / 1e6).toFixed(2)} · tuned ${fmtMHz(freq, 5)}`;
   drawBandMap();
+}
+/* Drag the filter edges (Andy, 23 Dec: like SDR++). lo / hi are the filter's edges either side of the tuned frequency,
+   w its whole width. SSB listens on one side only (150 Hz up), so only its far edge can be pulled. */
+let fltWant = null, fltHot = false, fltDrag = null;
+function filterNow() {
+  const vid = window.RXID || "lband", dis = vid === "discone" && window.RX3S && RX3S.manual, m = vfoMode();
+  let w = vid === "lband" ? (+S.bw || 2 * (MODE_BW[S.mode] || 6000))
+    : vid === "stdc" ? (window.RX4S && +RX4S.bw ? +RX4S.bw : 3000)       // the L-band receiver: the filter you chose, else about 3 kHz (STD-C)
+    : (dis && +RX3S.m_bw ? +RX3S.m_bw : 2 * (MODE_BW[m] || 6000));
+  if (fltWant && (fltWant.rx !== vid || fltWant.m !== m || (!fltDrag && performance.now() - fltWant.t > VFO_HOLD_MS))) fltWant = null;
+  if (fltWant) w = fltWant.w;                           // your width at once, while the radio catches up
+  const can = (vid === "lband" || dis) && m !== "WFM";
+  if (m === "USB") return { lo: 150, hi: 150 + w, w, can };
+  if (m === "LSB") return { lo: -150 - w, hi: -150, w, can };
+  return { lo: -w / 2, hi: w / 2, w, can };
+}
+function filterEdge(e) {                                // is the pointer on an edge that can be pulled?
+  if (!spec || explainOn) return false;
+  const F = filterNow(); if (!F.can) return false;
+  const r = specC.getBoundingClientRect(), V = viewOf(spec), px = r.width / V.span, x0 = r.left + (vfoPend(spec.freq) - V.f0) * px;
+  const touch = e.pointerType === "touch", far = Math.max(-F.lo, F.hi) * px, out = touch ? 18 : 6, inn = Math.min(out, far / 2);
+  if (far < (touch ? 14 : 9)) return false;            // too thin to aim at: zoom in first; dragging still tunes
+  const near = (h, sign) => { const d = (e.clientX - x0) * sign - Math.abs(h) * px; return d <= out && d >= -inn; };
+  return (F.hi > 200 && near(F.hi, 1)) || (F.lo < -200 && near(F.lo, -1));
+}
+function filterPull(e) {
+  if (!fltDrag.moved && Math.abs(e.clientX - fltDrag.x) < 4) return;     // a plain click there still tunes
+  fltDrag.moved = true;
+  const r = specC.getBoundingClientRect(), V = viewOf(spec), m = vfoMode();
+  const off = Math.abs(V.f0 + (e.clientX - r.left) / r.width * V.span - vfoPend(spec.freq));
+  let w = m === "USB" || m === "LSB" ? off - 150 : off * 2;
+  const g = w >= 5000 ? 500 : w >= 1000 ? 100 : 50, least = m === "CW" ? 50 : m === "USB" || m === "LSB" ? 500 : 2000;
+  w = Math.max(least, Math.min(44000, Math.round(w / g) * g));           // 44 kHz is the most the channel filter can do
+  fltWant = { w, rx: window.RXID || "lband", m, t: performance.now() };
+  if (w !== fltDrag.last && fltWant.t - fltDrag.sent > 100) { fltDrag.sent = fltWant.t; fltDrag.last = w; send({ cmd: "bandwidth", bw: w, auto: false }); }
+  queueDraw();
+}
+function filterDrop() {
+  if (fltWant && fltWant.w !== fltDrag.last) send({ cmd: "bandwidth", bw: fltWant.w, auto: false });
+  if (fltWant) fltWant.t = performance.now();
+  fltDrag = null; fltHot = false; queueDraw();
 }
 function scopeFreq(e, c) {
   if (!spec) return null;
@@ -1557,11 +1671,19 @@ for (const c of [specC, wfC]) {
   }, { passive: false });
   c.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.setPointerCapture(e.pointerId);
+    if (c === specC && pointers.size === 1 && !(e.button > 0) && filterEdge(e)) { fltDrag = { id: e.pointerId, x: e.clientX, last: 0, sent: 0 }; fltHot = true; dragged = true; dragStart = null; queueDraw(); return; }
+    if (fltDrag) filterDrop();                         // a second finger: that is a pinch
     dragged = false; dragStart = { x: e.clientX, c: spec ? viewOf(spec).c : 0, f: vfoFreq(), sent: 0, last: 0 };
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; dragged = true; }
   });
   c.addEventListener("pointermove", (e) => {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fltDrag) { if (e.pointerId === fltDrag.id) filterPull(e); return; }
+    if (c === specC && !pointers.size) {
+      const hot = filterEdge(e); c.style.cursor = hot ? "ew-resize" : "";
+      if (hot !== fltHot) { fltHot = hot; queueDraw(); }
+      if (hot) { c.title = "Drag to make the filter wider or narrower"; return; }
+    }
     const r = c.getBoundingClientRect();
     if (pointers.size === 2 && pinch0) {               // two fingers: stretch = zoom in, pinch = zoom out
       const [a, b] = [...pointers.values()];
@@ -1595,6 +1717,7 @@ for (const c of [specC, wfC]) {
     }
   });
   const up = (e) => {
+    if (fltDrag && e.pointerId === fltDrag.id) { const moved = fltDrag.moved; filterDrop(); if (moved || e.type === "pointercancel") { pointers.delete(e.pointerId); return; } dragged = false; }
     const wasPinch = pointers.size === 2;
     pointers.delete(e.pointerId); if (pointers.size < 2) pinch0 = null;
     if (dragged && dragStart && dragStart.want && dragStart.want !== dragStart.last && !wasPinch) send({ cmd: "tune", freq: dragStart.want });   // where the drag ended
@@ -4738,6 +4861,7 @@ function renderBw() {
       : dis ? `<option value="auto" ${auto ? "selected" : ""}>Default – ${((list.find((x) => /default/.test(x[1])) || [])[1]) || "this mode's normal width"}</option>`
       : `<option value="auto" ${auto ? "selected" : ""}>Auto – ${sug ? fmtBw(sug.hz) : "default"} (suggested)</option>`;
     html += list.map(([hz, lab]) => `<option value="${hz}" ${!auto && hz === cur ? "selected" : ""}>${sug && hz === sug.hz ? "★ " : ""}${lab}</option>`).join("");
+    if (!auto && cur && !list.some(([hz]) => hz === cur)) html += `<option value="${cur}" selected>${fmtBw(cur)} – set by hand</option>`;
     sel.innerHTML = html;
     sel.disabled = mode === "WFM";
     const btn = $("bwSug");
@@ -6504,7 +6628,7 @@ const HELP = {
   navtex: ["NAVTEX", "Ships' weather forecasts, gale warnings and navigation warnings sent as text from coast stations (Niton, Cullercoats, Portpatrick and others round Europe). Tune 517.0 kHz USB for 518 kHz (English), 489.0 kHz USB for 490 kHz (local language) or 4208.5 kHz USB for 4209.5 kHz, using the HF antenna. AndySDR finds the two tones itself, so the dial does not need to be exact. The display shows what it is receiving; each finished message (ZCZC to NNNN) goes into HISTORY with its station letter, subject (A navigation warning, B weather warning, D search and rescue, E forecast) and full text. Each station sends in its own time slot every 4 hours, and night-time reception is best. The NAVTEX tab has a button for each channel and lists every message it has read. The MEMORY page has an Add NAVTEX channels button. While the daily HF survey is running, a signal on one of the three channels makes AndySDR stop sweeping, tune that channel, read the messages and then carry on with the survey; untick the box on the NAVTEX tab to stop that. It never does this while you are using the radio or a satellite pass is being recorded."],
   meteors: ["Meteor scatter", "The French GRAVES space-surveillance radar transmits on 143.050 MHz. From the UK it is normally silent, but a meteor burning up leaves an ionised trail that reflects it for a moment: a ping or whistle near 1 kHz. Tune 143.049 MHz USB (or use the scheduler preset) and AndySDR counts every ping – the display shows pings this hour and today, each ping goes into HISTORY, and a spreadsheet per day is kept in the meteors folder. Counts are highest around dawn and in meteor showers (Geminids about 13-14 December, Quadrantids early January, Perseids mid August). The 137 MHz V-dipole is close enough in frequency to work well too."],
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
-  scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
+  scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). Drag an edge of the red shading to make the filter wider or narrower (zoom in first if it is too thin to grab; not on WFM). Peak draws a violet line at the strongest level seen, so short bursts stay visible; Clear starts it again. The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
   ais: ["AIS ships", "AIS is the radio beacon every large ship and many boats carry (VHF 161.975 and 162.025 MHz). Choose the receiver (RSP2 if the discone is plugged into it, or the discone's own dongle) and press Start AIS: it tunes to both AIS channels, and each ship that is heard appears on the map and in the table with its name, type, speed, course and position. A ship reports where it is every few seconds to a few minutes, so give it a minute or two. Range is about line of sight - near the coast or a river, 20-40 miles for ships, less indoors. Stop ends it (the discone dongle goes back to what it was doing before; the RSP2 stays where it is). Ships only appear if you can hear them: no ships means no AIS signal reached the aerial, not a fault."],
   aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
@@ -6549,7 +6673,7 @@ const HELP = {
   lay2: ["Screen layout", "Wide puts every control - frequency display, signal meter, knobs, keys and quick buttons - in one panel down the left that stays put, and gives the rest of the screen to the spectrum and a tall waterfall; the knobs and keys are bigger. Classic is the earlier arrangement with the radio across the top. On a narrow window or a phone the Classic arrangement is used automatically. Each computer remembers its own choice."],
   wfpal: ["Waterfall colour", "The colours the waterfall is painted in, weakest to strongest signal. 'Match the style' follows the colour style you picked; or choose Blue, Ice, Emerald, Purple, Magma, Rainbow or Grey. Each computer remembers its own choice. The waterfall keeps recording while the window is moved, covered or minimised and fills in what you missed when you come back."],
   bandplan: ["Band plan size", "Shows the UK band plan as coloured strips across the top of the spectrum and in the band map above it. Off hides it; Small shows main allocations only; Medium adds sub-bands (e.g. 2 m FM simplex) and markers for key frequencies (Ch 16, 121.5, APRS…); Large makes the strips bigger and names the key frequencies. Each computer remembers its own choice."],
-  vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency. They move as soon as you do; the radio catches up a moment later."],
+  vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency. They move as soon as you do; the radio catches up a moment later. To tune one number at a time, scroll over it on the display, or click its top half (up) or bottom half (down). Click MHz to type a frequency."],
   bandmap: ["Band map", "The whole radio spectrum the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz) on one strip, split into named zones (FM broadcast, Airband, 70 cm …) so you can read where you are – each zone is stretched to the same kind of width, so it is not one even scale. Coloured by who uses it (see the legend in the UK BAND PLAN tab). The red needle is your VFO and the white box is the part the spectrum display is showing. Hover to see a band's name; click a band to jump there in the right mode and step."],
   bptab: ["UK band plan list", "Every UK allocation, amateur sub-band and key frequency the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz). Type a name or a frequency (e.g. 156.8) to find it, pick a category or click the coloured legend, untick sub-bands for the big picture. Tune goes straight there in the right mode; Search loads the band into the Live Activity search so you can find everything active in it. 'Where am I?' lists the bands your VFO is in."],
   mesh: ["MeshCore messaging", "Text chat over the MeshCore LoRa mesh. Your SDRs can only receive, so AndySDR sends and receives through a MeshCore companion board (Heltec V3/V4, RAK4631, T-Deck, T-Beam, Xiao…) flashed with Companion firmware from flasher.meshcore.co.uk – USB Serial firmware for a cable, Bluetooth or Wi-Fi firmware otherwise. Plug it in, pick its COM port (★ = looks like a radio board) and press Connect; AndySDR reconnects by itself next time. Channels on the left: Public and any #hashtag channel anyone can join (+ Join, e.g. #uk), or private channels with a shared key. Contacts are nodes heard advertising – click one for a private, end-to-end encrypted message (✓ = sent, ✓✓ = delivered). Send advert announces you to nearby nodes. UK users normally use the UK/EU narrow preset (869.618 MHz, 62.5 kHz, SF8, CR8) – licence-exempt, the board keeps to the power and duty-cycle limits. Watch on SDR tunes your receiver to the mesh frequency so you can see the packets on the waterfall. Messages are kept in %APPDATA%\\AndySDR\\meshcore_messages.jsonl and work from remote PCs and phones too."],
