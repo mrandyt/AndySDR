@@ -236,7 +236,7 @@ function send(o) {
     } else r.value = o.value;
     o = r;
   }
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  if (ws && ws.readyState === 1) { vfoNote(o); ws.send(JSON.stringify(o)); }
 }
 const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
 // which receiver a decoder belongs on, whatever you are viewing; every other decoder starts on the receiver you are viewing
@@ -297,7 +297,41 @@ function disconeLive() {                              // the discone's own statu
   if (d.mode === "scan") return { f: d.scan_freq, m: d.scan_mode };
   return null;
 }
-function vfoFreq() { const l = disconeLive(); if (l && l.f) return l.f; const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0); }
+/* The tuning line and readout move the moment you do, instead of waiting for the radio to answer with its next screen
+   update (Andy, 23 Dec: "the vfo movement ... it's more smooth" in SDR++). What you asked for is shown until 1.5 s after
+   your last move, then the radio's own figure takes over again (so a refused tune corrects itself). */
+const VFO_HOLD_MS = 1500;
+let vfoWant = null, vfoRaf = 0, vfoDrawn = null, vfoDrawnT = 0;
+function vfoAsk(f, rx) {
+  rx = rx || window.RXID || "lband";
+  f = +f;
+  if (!(f > 0) || freqLocked || rx === "adsb") return;           // locked, or a receiver that cannot be tuned
+  vfoWant = { f, rx, t: performance.now() };
+  if (!vfoRaf) vfoRaf = requestAnimationFrame(() => { vfoRaf = 0; renderLCD(); renderVfo(); queueDraw(); });
+}
+function vfoPend(real) {                                       // the frequency to show: yours while the radio catches up
+  if (!vfoWant) return real;
+  if (vfoWant.rx !== (window.RXID || "lband") || performance.now() - vfoWant.t > VFO_HOLD_MS) { vfoWant = null; return real; }
+  return vfoWant.f;
+}
+function vfoGlide(f, span) {                                   // where to draw the line: it slides to a new spot, not hops
+  const now = performance.now(), dt = Math.min(100, now - vfoDrawnT);
+  vfoDrawnT = now;
+  if (!vfoWant || vfoDrawn === null || Math.abs(f - vfoDrawn) > span / 4) vfoDrawn = f;   // scanning or a big jump: go straight there
+  else vfoDrawn += (f - vfoDrawn) * (1 - Math.exp(-dt / 30));
+  if (Math.abs(f - vfoDrawn) < span / 2000) vfoDrawn = f;
+  return vfoDrawn;
+}
+function vfoNote(o) {                                          // called for everything sent to the radio
+  if (!o) return;
+  if (o.cmd === "tune") vfoAsk(o.freq, o.main ? "lband" : null);
+  else if (o.cmd === "rx_cmd" && o.action === "tune") vfoAsk(o.freq, o.id);
+  else if (o.cmd === "step" && !["scan", "search", "hold"].includes(S.scan)) {          // the RSP2 steps from its own figure
+    const raw = +S.step || 12500, st = exactStep(raw), f0 = vfoPend(S.freq || 0), d = o.dir > 0 ? 1 : -1;
+    if (f0 > 0) vfoAsk(st !== raw ? Math.round((f0 + d * st) / st) * st : f0 + d * raw, "lband");
+  } else if (/^(scan|search|recall|manual|skip|rx3_manual|rx3_cfg)$/.test(o.cmd)) vfoWant = null;   // the radio picks the frequency now
+}
+function vfoFreq() { const l = disconeLive(); if (l && l.f) return vfoPend(l.f); const r = rxView(); return vfoPend((window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0)); }
 function vfoMode() { const l = disconeLive(); if (l && l.m) return String(l.m).toUpperCase(); const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
 function setRxView(id) {
   window.RXID = id;
@@ -1392,7 +1426,8 @@ setTimeout(scopeIdle, 2500);                          // the page opened on a re
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
-  const { center, fs, freq, data } = spec;
+  const { center, fs, data } = spec;
+  const freq = vfoPend(spec.freq);
   const W = specC.width, H = specC.height, dpr = window.devicePixelRatio || 1;
   const n = data.length;
   if ($("scopeAuto").checked) {
@@ -1426,7 +1461,7 @@ function drawScope(ts) {
   const bw = vid === "lband" ? (S.bw ? S.bw / 2 : (MODE_BW[S.mode] || 6000))
     : vid === "stdc" ? (window.RX4S && +RX4S.bw ? RX4S.bw / 2 : 1500)       // the L-band receiver: the filter you chose, else about 3 kHz (STD-C)
     : (vid === "discone" && window.RX3S && RX3S.manual && +RX3S.m_bw ? RX3S.m_bw / 2 : (MODE_BW[vfoMode()] || 6000));
-  const xf = (freq - f0) / span * W, xb = bw / span * W;
+  const xf = (vfoGlide(freq, span) - f0) / span * W, xb = bw / span * W;
   sctx.fillStyle = "rgba(255,60,60,0.16)"; sctx.fillRect(xf - xb, 0, xb * 2, H);
   const y = (v) => H - (v - lo) / (hi - lo) * H;
   sctx.beginPath(); sctx.moveTo(0, H);
@@ -1542,6 +1577,7 @@ for (const c of [specC, wfC]) {
       const now = performance.now();
       if (f !== dragStart.last && now - dragStart.sent > 66) { dragStart.sent = now; dragStart.last = f; send({ cmd: "tune", freq: f }); }
       dragStart.want = f;
+      vfoAsk(f);
       return;
     }
     if (pointers.size === 1 && dragStart && spec && zoom > 1 && Math.abs(e.clientX - dragStart.x) > 5) {   // one finger / button held: drag the view
@@ -1888,7 +1924,7 @@ $("bpSize").onchange = () => setBpSize(+$("bpSize").value);
 
 function renderVfo() {
   const viewing = (window.RXID || "lband") !== "lband";
-  const f = viewing ? ((rxView() || {}).freq || 0) : (S.freq || 0);
+  const f = vfoPend(viewing ? ((rxView() || {}).freq || 0) : (S.freq || 0));
   $("vfoFreq").textContent = (freqLocked ? "🔒 " : "") + fmtMHz(f, 5) + " MHz";
   const here = f ? bandsAt(f) : [];
   const key = f + "|" + (viewing ? "v" : S.mode) + "|" + S.step + "|" + (window.RXID || "lband");
@@ -6513,7 +6549,7 @@ const HELP = {
   lay2: ["Screen layout", "Wide puts every control - frequency display, signal meter, knobs, keys and quick buttons - in one panel down the left that stays put, and gives the rest of the screen to the spectrum and a tall waterfall; the knobs and keys are bigger. Classic is the earlier arrangement with the radio across the top. On a narrow window or a phone the Classic arrangement is used automatically. Each computer remembers its own choice."],
   wfpal: ["Waterfall colour", "The colours the waterfall is painted in, weakest to strongest signal. 'Match the style' follows the colour style you picked; or choose Blue, Ice, Emerald, Purple, Magma, Rainbow or Grey. Each computer remembers its own choice. The waterfall keeps recording while the window is moved, covered or minimised and fills in what you missed when you come back."],
   bandplan: ["Band plan size", "Shows the UK band plan as coloured strips across the top of the spectrum and in the band map above it. Off hides it; Small shows main allocations only; Medium adds sub-bands (e.g. 2 m FM simplex) and markers for key frequencies (Ch 16, 121.5, APRS…); Large makes the strips bigger and names the key frequencies. Each computer remembers its own choice."],
-  vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency."],
+  vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency. They move as soon as you do; the radio catches up a moment later."],
   bandmap: ["Band map", "The whole radio spectrum the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz) on one strip, split into named zones (FM broadcast, Airband, 70 cm …) so you can read where you are – each zone is stretched to the same kind of width, so it is not one even scale. Coloured by who uses it (see the legend in the UK BAND PLAN tab). The red needle is your VFO and the white box is the part the spectrum display is showing. Hover to see a band's name; click a band to jump there in the right mode and step."],
   bptab: ["UK band plan list", "Every UK allocation, amateur sub-band and key frequency the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz). Type a name or a frequency (e.g. 156.8) to find it, pick a category or click the coloured legend, untick sub-bands for the big picture. Tune goes straight there in the right mode; Search loads the band into the Live Activity search so you can find everything active in it. 'Where am I?' lists the bands your VFO is in."],
   mesh: ["MeshCore messaging", "Text chat over the MeshCore LoRa mesh. Your SDRs can only receive, so AndySDR sends and receives through a MeshCore companion board (Heltec V3/V4, RAK4631, T-Deck, T-Beam, Xiao…) flashed with Companion firmware from flasher.meshcore.co.uk – USB Serial firmware for a cable, Bluetooth or Wi-Fi firmware otherwise. Plug it in, pick its COM port (★ = looks like a radio board) and press Connect; AndySDR reconnects by itself next time. Channels on the left: Public and any #hashtag channel anyone can join (+ Join, e.g. #uk), or private channels with a shared key. Contacts are nodes heard advertising – click one for a private, end-to-end encrypted message (✓ = sent, ✓✓ = delivered). Send advert announces you to nearby nodes. UK users normally use the UK/EU narrow preset (869.618 MHz, 62.5 kHz, SF8, CR8) – licence-exempt, the board keeps to the power and duty-cycle limits. Watch on SDR tunes your receiver to the mesh frequency so you can see the packets on the waterfall. Messages are kept in %APPDATA%\\AndySDR\\meshcore_messages.jsonl and work from remote PCs and phones too."],
