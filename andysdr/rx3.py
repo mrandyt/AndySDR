@@ -19,7 +19,7 @@ from scipy import signal as sps
 
 from . import devices, rtlshare, showers
 from .config import VERSION, exact_step, on_grid
-from .dsp import DisplaySpectrum, Receiver, Spectrum, display_bytes
+from .dsp import DisplaySpectrum, MeterHold, Receiver, Spectrum, display_bytes
 from .radiosonde import RadiosondeDecoder
 
 log = logging.getLogger("andysdr.rx3")
@@ -883,6 +883,7 @@ class Rx3:
         self.mrx.set_bandwidth(self._bw_for(self.mrx.mode))
         self.mrx.squelch_db = self.m_sq
         self.mspec = Spectrum(4096)
+        self.meter, self.m_meter, self._meter_t = MeterHold(), None, 0.0
         self._man_last_f = None                          # a fresh start is a jump, not a step
         self._man_apply_tune(dev)
         self._man_push = 0.0
@@ -978,6 +979,12 @@ class Rx3:
         except Exception:                                # noqa: BLE001
             log.exception("rx3 auto-identify")
         self.m_level = round(float(out["level_db"]), 1)
+        # the signal meter on the screen. It used to move only every 3 s, and once more each time the squelch was touched,
+        # so moving the squelch looked as if it changed the signal (24 Dec)
+        self.m_meter = self.meter.feed(self.m_level, now)
+        if now - self._meter_t >= 0.2:
+            self._meter_t = now
+            self.radio._emit("rx3_level", {"level": self.m_meter})
         self._cap_feed(x, out)                           # the "unknown signal" pre-roll and CAPTURE
         self._scan_hold_check(out)
         if self.m_mode == "WFM" and out.get("mpx") is not None:      # RDS: station name and radio text (88-108 MHz)
@@ -1535,7 +1542,7 @@ class Rx3:
                     scan_name=(getattr(self, "scan_names", {}).get(int(getattr(self, "scan_freq", 0) or 0), "") if getattr(self, "scan_mem", False) else ""),
                     scan_mode_now=(getattr(self, "scan_mode_now", None) if getattr(self, "scan_mem", False) else None),
                     cap_left=(round(max(0.0, self._cap.left), 1) if getattr(self, "_cap", None) is not None else 0),
-                    m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, audio=self.want_audio,
+                    m_gain=self.m_gain, m_squelch=self.m_sq, m_bw=self._bw_now(), m_bw_set=self._bw_for(self._bw_mode()), m_level=self.m_level, m_meter=getattr(self, "m_meter", None), audio=self.want_audio,
                     reopens=getattr(self, "reopens", 0),
                     rds=(self.rds.info() if getattr(self, "rds", None) is not None and self.manual and self.m_mode == "WFM" else None),
                     devices=[{"key": d.key, "label": d.label} for d in self.candidates()],

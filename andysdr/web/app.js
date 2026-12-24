@@ -487,6 +487,11 @@ function onJSON(m) {
     case "update_progress": UPD.progress = d.progress; renderUpdateBar(); break;
     case "tm_list": renderTm(d.calls || []); break;
     case "rtl_dongles": renderRtlSer(d.list || []); break;
+    case "rx3_level": {                               // the discone's live signal meter, 5 times a second
+      const r = (window.RXS || []).find((x) => x.id === "discone");
+      if (r) { r.level = d.level; if (window.RXID === "discone") renderLCD(); }
+      break;
+    }
     case "rx3": window.RX3S = d; renderRx3(d); try { aisStat(); } catch (e) {} if (window.RXID === "discone") { renderSignal(); renderLCD(); renderBw(); } if (typeof renderQuick === "function") renderQuick(); window.rx3RadioStatus && rx3RadioStatus(d); break;
     case "rx4": window.RX4S = d; renderRx4(d); renderRx4Centre(); renderRxLights(); try { renderAero(); } catch (e) { /* page not ready */ } try { renderBw(); } catch (e) { /* page not ready */ } if (typeof rxStripRender === "function") rxStripRender(); break;
     case "rx5": window.RX5S = d; renderRx5(d); if (typeof rxStripRender === "function") rxStripRender(); break;

@@ -399,7 +399,7 @@ class Server:
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
             for c in targets:
-                c.push(frame, droppable=(kind in ("state", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
+                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
 
     # ---------------------------------------------------------------- HTTP
     async def handle(self, reader, writer):

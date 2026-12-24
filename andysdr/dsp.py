@@ -173,6 +173,19 @@ class Spectrum:
         return self.avg
 
 
+class MeterHold:
+    """A steady signal reading: the strongest block of the last 0.4 s. A DMR handset sends 30 ms in every 60, so single
+    50 ms blocks read up to ~2 dB apart on a signal that has not changed (Andy, 24 Dec, 167.925 MHz)."""
+    HOLD_S = 0.4
+
+    def __init__(self):
+        self.seen = []
+
+    def feed(self, db, now):
+        self.seen = [(t, v) for t, v in self.seen if 0 <= now - t < self.HOLD_S] + [(now, float(db))]
+        return round(max(v for _, v in self.seen), 1)
+
+
 class DisplaySpectrum:
     """The fine spectrum the main waterfall is painted from, made the way SDR++ makes its own: one long FFT (up to
     65536 points, Nuttall window) for each row, with no averaging over time (Andy, 24 Dec: SDR++ "seems more

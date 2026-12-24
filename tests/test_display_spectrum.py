@@ -83,6 +83,19 @@ def test_squelch_does_not_move_the_level():
     assert np.allclose(got[0], got[1]) and np.allclose(got[0], got[2]) and np.allclose(got[0], got[3])
 
 
+def test_meter_is_steady_on_dmr():
+    from andysdr.dsp import MeterHold
+    g, m, n = np.random.default_rng(5), MeterHold(), 960_000 // 20
+    rx = Receiver(960_000); rx.set_mode("DIG")
+    t = np.arange(n * 40)
+    x = (0.05 * np.exp(2j * np.pi * 0.1 * t) * ((t / 960_000) % 0.06 < 0.03) + 1e-3 * g.normal(size=len(t))).astype(np.complex64)
+    raw = [rx.process(x[i * n:(i + 1) * n], 96_000)["level_db"] for i in range(40)]
+    shown = [m.feed(v, i * 0.05) for i, v in enumerate(raw)][10:]
+    print(f"DMR meter swing: was {np.ptp(raw[10:]):.1f} dB, now {np.ptp(shown):.1f} dB")
+    assert np.ptp(raw[10:]) > 1.5 and np.ptp(shown) < 0.3
+    assert m.feed(-90, 3.0) == -90                                  # and it lets go when the signal does
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):
