@@ -109,6 +109,13 @@ function connect() {
       if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, new Uint8Array(ev.data, 26));
       else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, new Uint8Array(ev.data, 26));
     } else if (t === 7) player.push(new Int16Array(ev.data.slice(2)));
+    else if (t === 8) {                             // the receiver in view with its fine waterfall row: normal row, then the fine one
+      const i = dv.getUint8(1), a = [dv.getFloat64(2, true), dv.getFloat64(10, true), dv.getFloat64(18, true)], n = dv.getUint32(26, true);
+      const row = new Uint8Array(ev.data, 30, n);
+      if (i === ({ lband: 0, meteor: 1, discone: 2, stdc: 3, adsb: 4 })[window.RXID || "lband"]) onSpectrum(...a, row, new Uint8Array(ev.data, 30 + n));
+      if (i === 1 && typeof rx2OnSpec === "function") rx2OnSpec(...a, row);
+      else if (i === 2 && window.rx3Spectrum) rx3Spectrum(...a, row);
+    }
   };
 }
 function mhzToHz(v) {                                 // typed frequency -> Hz. 118144 (no dot) is read as kHz = 118.144 MHz
@@ -338,7 +345,7 @@ function setRxView(id) {
   window.RXID = id;
   try { decApplyFilter(); } catch (e) { /* the log filter is not ready yet */ }
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
-  smooth = null; wfQueue.length = 0; wfOut.length = 0; wfPrev = null;   // start the trace and waterfall fresh for the new receiver
+  smooth = null; wfReset();   // start the trace and waterfall fresh for the new receiver
   ONAIR.until = 0; { const cb = $("lcdCaller"); if (cb && callerCard.rx && callerCard.rx !== id) { cb.hidden = true; cb.classList.remove("live"); } }   // another receiver's caller does not follow you to this view (21 Dec)
   // ...and forget the last receiver's picture: an idle receiver sends no spectrum, so the RSP2's L-band trace and its
   // "VFO 1537.10165" label stayed on screen under the dipole's 137.900 readout (9 Dec). Its bottom line goes too.
@@ -411,7 +418,7 @@ function onJSON(m) {
       token = ""; tokStore.removeItem("andysdr_token"); sessionStorage.removeItem("andysdr_token");
       $("loginErr").textContent = "Wrong password";
       break;
-    case "hello": onHello(d); break;
+    case "hello": onHello(d); wfAskFine(); break;
     case "hidden_buttons": custRemote(d); break;
     case "gaincal": gcalEvent(d); break;
     case "satgaincal": rx2GcalEvent(d); break;
@@ -1202,6 +1209,9 @@ const sctx = specC.getContext("2d"), wctx = wfC.getContext("2d");
 let palette = [];
 let autoLo = null;
 const WF_PALETTES = {
+  // SDR++'s own default colours ("Classic", by Youssef Touil; SDR++ is GPL-3 like AndySDR), evenly spaced
+  sdrpp: ["000020", "000030", "000050", "000091", "1E90FF", "FFFFFF", "FFFF00", "FE6D16", "FE6D16", "FF0000", "FF0000", "C60000", "9F0000", "750000", "4A0000"]
+    .concat("4A0000").map((h, i, a) => [i / (a.length - 1), [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16))]),
   blue: [[0, [0, 0, 10]], [0.25, [10, 30, 120]], [0.5, [20, 120, 220]], [0.72, [60, 200, 235]], [0.88, [170, 235, 250]], [1, [255, 255, 255]]],
   rainbow: [[0, [0, 0, 8]], [0.25, [10, 30, 110]], [0.45, [0, 140, 200]], [0.62, [60, 210, 90]], [0.78, [250, 230, 60]], [0.9, [255, 70, 90]], [1, [255, 255, 255]]],
   emerald: [[0, [0, 6, 2]], [0.3, [0, 50, 25]], [0.55, [10, 140, 70]], [0.75, [60, 220, 130]], [0.9, [180, 255, 210]], [1, [255, 255, 255]]],
@@ -1210,9 +1220,16 @@ const WF_PALETTES = {
   magma: [[0, [0, 0, 4]], [0.3, [50, 10, 90]], [0.55, [160, 30, 110]], [0.75, [235, 70, 90]], [0.9, [255, 190, 200]], [1, [255, 255, 255]]],
   grey: [[0, [0, 0, 0]], [1, [255, 255, 255]]],
 };
+try {                                                  // 24 Dec, Andy: "make the waterfall the same as SDR++" - set once, still yours to change
+  if (localStorage.getItem("andysdr.wf_like_sdrpp") !== "1") {
+    localStorage.setItem("andysdr_wfpal", "sdrpp"); localStorage.setItem("andysdr.wfsmooth", "0"); localStorage.setItem("andysdr.wf_like_sdrpp", "1");
+  }
+} catch (e) { /* private window */ }
+let palGen = 0;                                        // goes up when the colours change, so the waterfall is repainted
 function makePalette() {
+  palGen++;
   let pick = "auto";
-  try { pick = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* private window */ }
+  try { pick = localStorage.getItem("andysdr_wfpal") || "sdrpp"; } catch (e) { /* private window */ }
   if (!WF_PALETTES[pick]) {                           // "Match the style": each colour theme its own waterfall (12 Dec: all were blue)
     const th = document.body.dataset.theme || "andysdr";
     pick = { andysdr: "blue", graphite: "grey", crimson: "magma", midnight: "purple", arctic: "ice", mist: "emerald", softlight: "rainbow" }[th] || "blue";
@@ -1227,8 +1244,8 @@ function makePalette() {
   }
 }
 if ($("wfPal")) {
-  try { $("wfPal").value = localStorage.getItem("andysdr_wfpal") || "auto"; } catch (e) { /* */ }
-  $("wfPal").onchange = () => { try { localStorage.setItem("andysdr_wfpal", $("wfPal").value); } catch (e) { /* */ } makePalette(); };
+  try { $("wfPal").value = localStorage.getItem("andysdr_wfpal") || "sdrpp"; } catch (e) { /* */ }
+  $("wfPal").onchange = () => { try { localStorage.setItem("andysdr_wfpal", $("wfPal").value); } catch (e) { /* */ } makePalette(); queueDraw(); };
 }
 makePalette();
 function sizeCanvases() {
@@ -1237,8 +1254,7 @@ function sizeCanvases() {
     if (!c.clientWidth) continue;
     const w = Math.floor(c.clientWidth * dpr), h = Math.floor(c.clientHeight * dpr);
     if (c.width !== w || c.height !== h) {
-      if (c === wfC && c.width) { const tmp = document.createElement("canvas"); tmp.width = c.width; tmp.height = c.height; tmp.getContext("2d").drawImage(c, 0, 0); c.width = w; c.height = h; wctx.drawImage(tmp, 0, 0, w, h); }
-      else { c.width = w; c.height = h; }
+      c.width = w; c.height = h;                        // the waterfall is repainted from its stored rows at the next draw
     }
   }
 }
@@ -1287,7 +1303,7 @@ sizeCanvases();
 
 /* ---- zoom / pan: the view is a window (viewC centre, fs/zoom wide) into the received span ---- */
 let zoom = 1, viewC = null, follow = true;      // follow = view stays centred on the tuned frequency while zoomed
-let smooth = null, wfAcc = 0, wfLast = 0, frameEma = 60, lastFrameT = 0, drawQueued = false, wfView = null;
+let smooth = null, frameEma = 60, lastFrameT = 0, drawQueued = false;
 function viewOf(sp) {
   const span = sp.fs / zoom;
   let c = follow || viewC === null ? sp.freq : viewC;
@@ -1317,16 +1333,25 @@ $("zoomOut").onclick = () => setZoom(zoom / 1.6);
 $("zoomFit").onclick = () => { zoom = 1; follow = true; viewC = null; syncZoomUi(); queueDraw(); };
 $("zoomFollow").onchange = (e) => { follow = e.target.checked; if (!follow && spec) viewC = viewOf(spec).c; queueDraw(); };
 
-function onSpectrum(center, fs, freq, data) {
+const WF_NORMAL = { a: -130, b: 120 / 255 }, WF_FINE = { a: -170, b: 170 / 255 };     // byte v of a row = a + b*v dB
+function wfFineBins() {                                 // SDR++ detail on this PC; less over the network, least on a phone
+  if (document.body.classList.contains("phone")) return 4096;
+  return /^(localhost|127\.|\[::1\])/.test(location.hostname) ? 65536 : 16384;
+}
+function wfAskFine() { send({ cmd: "wf_fine", bins: wfFineBins() }); }     // after every connect: the server forgets
+window.wfAskFine = wfAskFine;
+function onSpectrum(center, fs, freq, data, fine) {
   const n = data.length, now = performance.now();
   if (lastFrameT) frameEma = frameEma * 0.9 + Math.min(60, Math.max(2, 1000 / Math.max(1, now - lastFrameT))) * 0.1;
   lastFrameT = now;
   // light temporal smoothing so the trace and waterfall flow instead of flicker
   if (!smooth || smooth.length !== n) smooth = Float32Array.from(data);
   else for (let i = 0; i < n; i++) smooth[i] += (data[i] - smooth[i]) * 0.55;
-  if (PEAK) peakAdd(center, fs, data);
-  spec = { center, fs, freq, data: smooth };
-  wfQueue.push({ center, fs, data: Uint8Array.from(smooth) });
+  // data: the averaged row the meters and "centre on signal" measure. fine: the full-detail, unaveraged row that is drawn
+  const draw = fine && fine.length ? { d: fine, ...WF_FINE } : { d: Uint8Array.from(smooth), ...WF_NORMAL };
+  if (PEAK) peakAdd(center, fs, draw.d);
+  spec = { center, fs, freq, data: smooth, draw };
+  wfQueue.push({ center, fs, data: draw.d, a: draw.a, b: draw.b });
   if (wfQueue.length > WF_QMAX) wfQueue.splice(0, wfQueue.length - WF_QMAX);
   if (!scopeLoop) scopeLoop = requestAnimationFrame(scopeTick);   // drawing runs on the display clock, not when data happens to arrive
 }
@@ -1361,7 +1386,7 @@ function scopeTick(ts) {
 }
 function queueDraw() { if (!drawQueued && spec) { drawQueued = true; requestAnimationFrame(drawScope); } }
 // spectrum columns: interpolate between bins when zoomed in, take the peak when several bins share a pixel
-function scopeCols(data, center, fs, W, f0, span) {
+function scopeCols(data, center, fs, W, f0, span, sc = WF_NORMAL) {
   const n = data.length, binHz = fs / n, fLo = center - fs / 2;
   const col = new Float32Array(W);
   for (let x = 0; x < W; x++) {
@@ -1370,7 +1395,7 @@ function scopeCols(data, center, fs, W, f0, span) {
     let m;
     if (bb - ba > 1) { m = 0; for (let i = Math.max(0, Math.floor(ba)); i <= Math.min(n - 1, Math.floor(bb)); i++) if (data[i] > m) m = data[i]; }
     else { const bc = (ba + bb) / 2 - 0.5, i0 = Math.min(n - 1, Math.max(0, Math.floor(bc))), i1 = Math.min(n - 1, i0 + 1), t = Math.min(1, Math.max(0, bc - i0)); m = data[i0] * (1 - t) + data[i1] * t; }
-    col[x] = -130 + m / 255 * 120;
+    col[x] = sc.a + m * sc.b;
   }
   return col;
 }
@@ -1381,7 +1406,7 @@ let wfDrainT = 0;
 // Smooth waterfall: the rows that arrive (10-25 a second, often in bursts) are spread evenly over the display frames,
 // with in-between rows blended from their neighbours, so the picture glides at the screen's own rate instead of
 // stepping. If it falls behind (a busy moment, a hidden window) it catches up rather than lagging.
-let WF_SMOOTH = (() => { try { return localStorage.getItem("andysdr.wfsmooth") !== "0"; } catch (e) { return true; } })();
+let WF_SMOOTH = (() => { try { return localStorage.getItem("andysdr.wfsmooth") === "1"; } catch (e) { return false; } })();
 const WF_OUT = 60;                                   // display rows a second when smooth
 let wfPrev = null, wfOut = [], wfBudget = 0, wfLastT = 0;
 function wfPace(now) {
@@ -1390,7 +1415,7 @@ function wfPace(now) {
   const rate = Math.max(2, Math.min(60, frameEma || 10)), k = Math.max(1, Math.min(8, Math.round(WF_OUT / rate)));
   while (wfQueue.length) {
     const r = wfQueue.shift();
-    if (wfPrev && wfPrev.data.length === r.data.length && wfPrev.center === r.center && wfPrev.fs === r.fs && k > 1) {
+    if (wfPrev && wfPrev.data.length === r.data.length && wfPrev.center === r.center && wfPrev.fs === r.fs && wfPrev.a === r.a && k > 1) {
       for (let i = 1; i <= k; i++) wfOut.push({ a: wfPrev, b: r, t: i / k });
     } else wfOut.push({ a: r, b: r, t: 1 });
     wfPrev = r;
@@ -1405,47 +1430,82 @@ function wfPace(now) {
     if (o.t >= 1 || o.a === o.b) return o.b;
     const a = o.a.data, b = o.b.data, d = new Uint8Array(b.length), t = o.t;
     for (let i = 0; i < b.length; i++) d[i] = a[i] + (b[i] - a[i]) * t;
-    return { center: o.b.center, fs: o.b.fs, data: d };
+    return { center: o.b.center, fs: o.b.fs, data: d, a: o.b.a, b: o.b.b };
   });
   return rows;
+}
+/* Every row is kept as it arrived (like SDR++), so zooming, panning, tuning, new Max / Min levels or new colours repaint
+   the whole waterfall instead of wiping it. A row stays at its own frequencies when the radio moves along the band. */
+const WF_COARSE = 8192;
+let wfRows = [], wfImg = null, wfKey = "", wfColKey = "";
+function wfReset() { wfQueue.length = 0; wfOut.length = 0; wfPrev = null; wfRows = []; wfKey = ""; peakD = null; }
+function wfRowCols(r, W, f0, span) {                    // one stored row -> a byte per screen column, the strongest bin in each
+  let d = r.data;
+  if (d.length > WF_COARSE && span / r.fs * WF_COARSE >= W * 1.5) {        // zoomed out: a smaller copy is enough, and 8x quicker
+    if (!r.small) {
+      const g = d.length / WF_COARSE, q = r.small = new Uint8Array(WF_COARSE);
+      for (let i = 0, k = 0; i < WF_COARSE; i++) { let m = 0; for (let e = k + g; k < e; k++) if (d[k] > m) m = d[k]; q[i] = m; }
+    }
+    d = r.small;
+  }
+  const n = d.length, out = new Uint8Array(W), step = span / W / (r.fs / n);
+  let p = (f0 - (r.center - r.fs / 2)) / (r.fs / n);
+  for (let x = 0; x < W; x++, p += step) {
+    if (p + step <= 0 || p >= n) continue;              // outside what the radio was receiving then
+    let m = 0;
+    if (step > 1) { for (let i = Math.max(0, Math.floor(p)), e = Math.min(n - 1, Math.floor(p + step)); i <= e; i++) if (d[i] > m) m = d[i]; }
+    else { const c = p + step / 2 - 0.5, i0 = Math.min(n - 1, Math.max(0, Math.floor(c))), i1 = Math.min(n - 1, i0 + 1), t = Math.min(1, Math.max(0, c - i0)); m = d[i0] * (1 - t) + d[i1] * t; }
+    out[x] = m;
+  }
+  return out;
+}
+const wfLuts = new Map();
+function wfLut(r, lo, hi) {                              // byte -> screen colour, for this row's scale and the levels now
+  const k = r.a + "|" + r.b; let t = wfLuts.get(k);
+  if (!t) {
+    t = new Uint32Array(256);
+    for (let v = 0; v < 256; v++) {
+      const c = palette[Math.max(0, Math.min(255, Math.round((r.a + v * r.b - lo) / (hi - lo) * 255)))];
+      t[v] = 0xff000000 | (c[2] << 16) | (c[1] << 8) | c[0];
+    }
+    wfLuts.set(k, t);
+  }
+  return t;
 }
 function wfDrain(fromTimer) {
   const now = performance.now();
   wfDrainT = now;
   if (!spec) return;
-  if (WF_SMOOTH && !fromTimer) {
-    const rows = wfPace(now);
-    if (!rows.length) return;
-    wfQueue.push(...rows);                             // drawn below exactly as before, oldest first
-  } else if (wfOut.length) {                         // timer catch-up (window hidden / throttled): no blending
-    const pend = wfOut.splice(0).filter((o) => o.t >= 1).map((o) => o.b);
-    wfQueue.unshift(...pend); wfPrev = null;
+  let rows;
+  if (WF_SMOOTH && !fromTimer) rows = wfPace(now);
+  else {
+    if (wfOut.length) { wfQueue.unshift(...wfOut.splice(0).filter((o) => o.t >= 1).map((o) => o.b)); wfPrev = null; }   // window hidden: no blending
+    rows = wfQueue.splice(0);
   }
-  if (!wfQueue.length) return;
-  const W = wfC.width, WH = wfC.height; if (!W || !WH) return;
-  const dpr = window.devicePixelRatio || 1, per = WF_SMOOTH ? 1 : Math.max(1, Math.round(dpr));
-  const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
-  const V = viewOf(spec), f0 = V.f0, span = V.span;
-  if (wfView && (Math.abs(wfView.f0 - f0) > 1 || Math.abs(wfView.span - span) > 1) && wfView.W === W) {
-    wctx.fillStyle = "#000"; wctx.fillRect(0, 0, W, WH);   // the view changed (tuned or zoomed): start the waterfall fresh instead of smearing the old picture across - that smear was the "tearing"
-    wfQueue.length = 0; wfOut.length = 0; wfPrev = null;
+  const W = wfC.width, WH = wfC.height; if (!W || !WH) { if (rows.length) wfRows = wfRows.concat(rows).slice(-300); return; }
+  const dpr = window.devicePixelRatio || 1, per = WF_SMOOTH ? 1 : Math.max(1, Math.round(dpr)), fit = Math.ceil(WH / per);
+  const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value), V = viewOf(spec), f0 = V.f0, span = V.span;
+  for (const r of rows) wfRows.push(r);
+  if (wfRows.length > fit) wfRows.splice(0, wfRows.length - fit);         // scrolled off the bottom
+  const viewKey = [Math.round(f0), Math.round(span), W].join(), colKey = [lo, hi, palGen].join(), key = [viewKey, WH, per].join();
+  const all = key !== wfKey || colKey !== wfColKey;
+  if (!all && !rows.length) return;
+  if (colKey !== wfColKey) wfLuts.clear();
+  wfKey = key; wfColKey = colKey;
+  const fresh = all ? wfRows : wfRows.slice(-Math.min(rows.length, wfRows.length)), n = fresh.length, h = all ? WH : Math.min(WH, n * per);
+  if (!wfImg || wfImg.width !== W || wfImg.height !== WH) wfImg = wctx.createImageData(W, WH);
+  const px = new Uint32Array(wfImg.data.buffer);
+  if (all) px.fill(0xff000000);
+  for (let j = 0; j < n; j++) {
+    const r = fresh[n - 1 - j], y0 = j * per;            // newest row at the top
+    if (y0 >= WH) break;
+    if (r.vk !== viewKey) { r.cols = wfRowCols(r, W, f0, span); r.vk = viewKey; }
+    const t = wfLut(r, lo, hi), c = r.cols, o = y0 * W;
+    for (let x = 0; x < W; x++) px[o + x] = t[c[x]];
+    for (let q = 1; q < per && y0 + q < WH; q++) px.copyWithin(o + q * W, o, o + W);
   }
-  wfView = { f0, span, W };
-  const fit = Math.max(1, Math.floor(WH / per));
-  if (wfQueue.length > fit) wfQueue.splice(0, wfQueue.length - fit);   // more than a screenful behind: the oldest would scroll off anyway
-  const rows = wfQueue.splice(0, wfQueue.length);
-  const k = rows.length * per;
-  wctx.drawImage(wfC, 0, 0, W, WH - k, 0, k, W, WH - k);
-  const img = wctx.createImageData(W, 1);
-  rows.forEach((r, j) => {
-    const col = scopeCols(r.data, r.center, r.fs, W, f0, span);
-    for (let x = 0; x < W; x++) {
-      const c = palette[Math.max(0, Math.min(255, Math.round((col[x] - lo) / (hi - lo) * 255)))];
-      img.data[x * 4] = c[0]; img.data[x * 4 + 1] = c[1]; img.data[x * 4 + 2] = c[2]; img.data[x * 4 + 3] = 255;
-    }
-    const y0 = (rows.length - 1 - j) * per;          // newest row at the top
-    for (let q = 0; q < per; q++) wctx.putImageData(img, 0, y0 + q);
-  });
+  if (!all && h < WH) wctx.drawImage(wfC, 0, 0, W, WH - h, 0, h, W, WH - h);
+  wctx.putImageData(wfImg, 0, 0, 0, 0, W, h);
 }
 setInterval(() => { if (performance.now() - wfDrainT > 120) wfDrain(true); }, 120);
 // Phones suspend the page when you switch apps or the screen sleeps. The draw loop's pending frame can be dropped and
@@ -1467,7 +1527,7 @@ setInterval(() => {
 }, 2000);
 if ($("wfSmooth")) {
   $("wfSmooth").checked = WF_SMOOTH;
-  $("wfSmooth").onchange = () => { WF_SMOOTH = $("wfSmooth").checked; wfOut.length = 0; wfPrev = null; try { localStorage.setItem("andysdr.wfsmooth", WF_SMOOTH ? "1" : "0"); } catch (e) { /* private */ } };
+  $("wfSmooth").onchange = () => { WF_SMOOTH = $("wfSmooth").checked; wfOut.length = 0; wfPrev = null; wfRows = []; try { localStorage.setItem("andysdr.wfsmooth", WF_SMOOTH ? "1" : "0"); } catch (e) { /* private */ } };
 }   // keep the waterfall drawing whenever the rAF draw loop has stalled - not just when minimised (document.hidden) but also when the window is simply unfocused/occluded, which the embedded webview throttles rAF for. The >120ms guard means this only fires when the main loop has actually stalled, so there is no double-draw/tearing while the window is active (rAF keeps wfDrainT fresh).
 function scopeIdle() {                               // nothing to draw yet for the receiver in view: say so instead of a stale trace
   if (spec) return;
@@ -1485,19 +1545,19 @@ setTimeout(scopeIdle, 2500);                          // the page opened on a re
 function drawScope(ts) {
   drawQueued = false;
   if (!spec) return;
-  const { center, fs, data } = spec;
+  const { center, fs } = spec, data = spec.draw.d;
   const freq = vfoPend(spec.freq);
   const W = specC.width, H = specC.height, dpr = window.devicePixelRatio || 1;
-  const n = data.length;
-  if ($("scopeAuto").checked) {
-    const sorted = Array.from(data).sort((a, b) => a - b);
-    const floor = -130 + sorted[Math.floor(n / 2)] / 255 * 120;
+  const n = data.length, V = viewOf(spec), f0 = V.f0, span = V.span;
+  const col = scopeCols(data, center, fs, W, f0, span, spec.draw);
+  if ($("scopeAuto").checked && W) {                     // from the noise as it is drawn: a fine row's floor depends on the zoom
+    const floor = Float32Array.from(col).sort()[W >> 1];
     autoLo = autoLo === null ? floor - 12 : autoLo * 0.95 + (floor - 12) * 0.05;
-    $("scopeLo").value = Math.round(autoLo); $("scopeHi").value = Math.round(autoLo + 70);
+    if (Math.abs(autoLo - +$("scopeLo").value) > 1 || +$("scopeHi").value !== +$("scopeLo").value + 70) {     // whole steps only, so the picture does not shimmer
+      $("scopeLo").value = Math.round(autoLo); $("scopeHi").value = +$("scopeLo").value + 70;
+    }
   }
   const lo = +$("scopeLo").value, hi = Math.max(lo + 10, +$("scopeHi").value);
-  const V = viewOf(spec), f0 = V.f0, span = V.span;
-  const col = scopeCols(data, center, fs, W, f0, span);
   const css = getComputedStyle(document.body);
   sctx.fillStyle = "#07090b"; sctx.fillRect(0, 0, W, H);
   // axis labels: 14 px bold, bright, on a dark backing, drawn after the trace so it never covers them. They were 11 px
@@ -1516,7 +1576,7 @@ function drawScope(ts) {
     if (x > 40 * dpr) axisLabels.push([fmtMHz(f, nice < 1e5 ? 4 : 2), x + 3 * dpr, H - 5 * dpr, 22]);   // twice the old 11 px (Andy, 12 Dec)
   }
   if (PEAK && peakD && peakD.length === n) {           // the strongest level seen since you tuned here, behind the live trace
-    const pk = scopeCols(peakD, center, fs, W, f0, span);
+    const pk = scopeCols(peakD, center, fs, W, f0, span, spec.draw);
     sctx.beginPath();
     for (let x = 0; x < W; x++) { const yy = H - (pk[x] - lo) / (hi - lo) * H; x ? sctx.lineTo(x, yy) : sctx.moveTo(x, yy); }
     sctx.strokeStyle = "rgba(190,160,255,0.9)"; sctx.lineWidth = 1.2 * dpr; sctx.stroke();
@@ -6671,7 +6731,7 @@ const HELP = {
   bppick: ["Plan › Band › Section", "Drill down through the UK band plan: pick a Plan (amateur, aviation, marine, PMR…), then a Band in it, then a Section (sub-band or key frequency). Tune goes there in the right mode and step; Search section loads it into the Live Activity search; 'Add key frequencies to bank' stores every key frequency in that band (e.g. marine Ch 16/70/AIS, airband 121.5/123.1) into the memory bank you choose. Clicking a coloured strip on the spectrum or a band name in the list also selects it here. Tap the coloured plan buttons underneath to show or hide each plan on the spectrum."],
   lbandlog: ["L-band activity log", "Every carrier the L-band scan has seen, newest first: its frequency, the kind of signal (ship data, aircraft data, AERO-H or a voice/call channel), the strongest level seen, how long it has been active and when it was last heard. Lock follows one carrier as it drifts and keeps its entry updated; a voice/call channel is shown as active but never decoded. The log is kept on this computer; Clear log empties it."],
   lay2: ["Screen layout", "Wide puts every control - frequency display, signal meter, knobs, keys and quick buttons - in one panel down the left that stays put, and gives the rest of the screen to the spectrum and a tall waterfall; the knobs and keys are bigger. Classic is the earlier arrangement with the radio across the top. On a narrow window or a phone the Classic arrangement is used automatically. Each computer remembers its own choice."],
-  wfpal: ["Waterfall colour", "The colours the waterfall is painted in, weakest to strongest signal. 'Match the style' follows the colour style you picked; or choose Blue, Ice, Emerald, Purple, Magma, Rainbow or Grey. Each computer remembers its own choice. The waterfall keeps recording while the window is moved, covered or minimised and fills in what you missed when you come back."],
+  wfpal: ["Waterfall colour", "'SDR++ (classic)' is the same colours as SDR++: dark blue noise, then light blue, white, yellow and red as signals get stronger. The colours the waterfall is painted in, weakest to strongest signal. 'Match the style' follows the colour style you picked; or choose Blue, Ice, Emerald, Purple, Magma, Rainbow or Grey. Each computer remembers its own choice. The waterfall keeps recording while the window is moved, covered or minimised and fills in what you missed when you come back."],
   bandplan: ["Band plan size", "Shows the UK band plan as coloured strips across the top of the spectrum and in the band map above it. Off hides it; Small shows main allocations only; Medium adds sub-bands (e.g. 2 m FM simplex) and markers for key frequencies (Ch 16, 121.5, APRS…); Large makes the strips bigger and names the key frequencies. Each computer remembers its own choice."],
   vfo: ["VFO bar", "The VFO is the frequency you are tuned to. This bar shows it, which UK band and sub-band it is in, and – if the band normally uses a different mode or step – a 'Use' button that sets them for you. The red line and red VFO flag on the spectrum mark the same frequency. They move as soon as you do; the radio catches up a moment later. To tune one number at a time, scroll over it on the display, or click its top half (up) or bottom half (down). Click MHz to type a frequency."],
   bandmap: ["Band map", "The whole radio spectrum the receiver can tune (e.g. RSP2 Pro: 1 kHz to 2 GHz) on one strip, split into named zones (FM broadcast, Airband, 70 cm …) so you can read where you are – each zone is stretched to the same kind of width, so it is not one even scale. Coloured by who uses it (see the legend in the UK BAND PLAN tab). The red needle is your VFO and the white box is the part the spectrum display is showing. Hover to see a band's name; click a band to jump there in the right mode and step."],

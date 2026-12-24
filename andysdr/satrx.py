@@ -17,7 +17,7 @@ import numpy as np
 from . import devices, framesnr, freqcheck, gaincal, passlog
 from .config import data_dir
 from .decoders import DecoderManager
-from .dsp import Receiver, Spectrum
+from .dsp import DisplaySpectrum, Receiver, Spectrum, display_bytes
 
 log = logging.getLogger("andysdr.satrx")
 from .quietlog import swallowed  # noqa: E402
@@ -65,6 +65,7 @@ class SatRx:
         self.dev = None
         self.rx = None
         self.spec = Spectrum(2048)
+        self.dspec = DisplaySpectrum()
         self.gcal = None          # a gain calibration sweep in progress
         self.thread = None
         self.gen = 0
@@ -731,7 +732,12 @@ class SatRx:
                     self._blk += 1
                     if self._blk % SPEC_EVERY == 0:
                         q = np.clip((spec_db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
-                        self.radio._emit("satspec", {"center": dev.center, "fs": fs, "freq": self.freq, "data": q.tobytes()})
+                        out = {"center": dev.center, "fs": fs, "freq": self.freq, "data": q.tobytes()}
+                        if "meteor" in getattr(self.radio, "fine_views", ()):
+                            fine = self.dspec.process(iq)
+                            if fine is not None:
+                                out["fine"] = display_bytes(fine, SPEC_MIN_DB, SPEC_MAX_DB)
+                        self.radio._emit("satspec", out)
                 if spec_db is not None and self.gcal is not None:
                     self._gcal_tick(spec_db, now)
                 m = self.pass_meter

@@ -24,7 +24,7 @@ from .autodetect import SignalClassifier, UNSETTLED
 from .config import DEFAULTS as SETTINGS_DEFAULTS, data_dir, exact_step, on_grid
 from .decoders import DecoderManager, find_exe
 from .pager import PagerStore
-from .dsp import (AUDIO_RATE, BLOCK_SECONDS, MODES, Receiver, Spectrum, find_peaks_db,
+from .dsp import (AUDIO_RATE, BLOCK_SECONDS, MODES, DisplaySpectrum, display_bytes, Receiver, Spectrum, find_peaks_db,
                   pick_sample_rate)
 from .memory import MemoryBank
 from .scheduler import Scheduler
@@ -180,6 +180,8 @@ class Radio:
         self.dev_list = []
         self.rx = None
         self.spec = Spectrum(4096)
+        self.fine_views = frozenset()     # receivers some screen wants the fine waterfall of (set by the server)
+        self.dspec = DisplaySpectrum()
         self.decoders = DecoderManager(settings, self._emit)
         self.decoders.junk_hook = self._decoder_junk
         from .ft8hop import Hopper
@@ -3360,8 +3362,13 @@ class Radio:
             self._bias_tick(spec_db, time.time())
             self._gaincal_tick(spec_db, time.time())
             q = np.clip((spec_db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
-            self._emit("spectrum", {"center": self.dev.center, "fs": fs, "freq": self.freq,
-                                    "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+            out = {"center": self.dev.center, "fs": fs, "freq": self.freq,
+                   "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB}
+            if "lband" in self.fine_views:
+                fine = self.dspec.process(iq, getattr(self.spec, "dc_fill", True))
+                if fine is not None:
+                    out["fine"] = display_bytes(fine, SPEC_MIN_DB, SPEC_MAX_DB)
+            self._emit("spectrum", out)
 
             zs = getattr(self, "zombies", None)
             if zs is not None and zs.session is not None and zs.session.get("via") == "rsp2":

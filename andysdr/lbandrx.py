@@ -26,7 +26,7 @@ import numpy as np
 
 from . import aero as aero_mod
 from . import devices
-from .dsp import Spectrum
+from .dsp import DisplaySpectrum, Spectrum, display_bytes
 
 log = logging.getLogger("andysdr.lbandrx")
 
@@ -85,6 +85,7 @@ class LbandRx:
         self._home_t = 0.0
         self._spec_t = 0.0
         self.spec = Spectrum(2048)
+        self.dspec = DisplaySpectrum()
 
     # ---------------------------------------------------------------- settings
     def cfg(self):
@@ -393,8 +394,13 @@ class LbandRx:
         ok = np.isfinite(db)
         if ok.any():
             self.level = round(float(np.max(db[ok])), 1)
-        self.radio._emit("spectrum4", {"center": int(self.center), "fs": FS, "freq": int(self.cfg()["freq"] + self.trim),
-                                       "data": self._wf_bytes(db).tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+        out = {"center": int(self.center), "fs": FS, "freq": int(self.cfg()["freq"] + self.trim),
+               "data": self._wf_bytes(db).tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB}
+        if "stdc" in getattr(self.radio, "fine_views", ()):
+            fine = self.dspec.process(iq)
+            if fine is not None:
+                out["fine"] = display_bytes(fine, min(self._wlo, SPEC_MIN_DB), SPEC_MAX_DB)
+        self.radio._emit("spectrum4", out)
 
     def _wf_bytes(self, db):
         """dB -> 0..255, the colour scale following the noise floor (as Receiver 3 does)."""

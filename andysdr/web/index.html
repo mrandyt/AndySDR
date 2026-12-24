@@ -218,9 +218,9 @@
     <label class="mini"><input type="checkbox" id="scopeAuto" checked> Auto</label>
     <label class="mini" id="rx4HoldLbl" hidden title="While STD-C is locked, clicks and scrolls on the spectrum cannot move the tuning. If the lock is lost away from the STD-C channel for 3 minutes, it goes back to it. Untick to move the tuning by hand."><input type="checkbox" id="rx4Hold" checked> 🔒 Hold</label>
     <button class="btn mini" id="rx4CentreBtn" hidden title="Moves the tuning onto the carrier AndySDR measured on this receiver, to within a few Hz. Grey until a carrier has been found. The STD-C lock carries on.">⌖ Centre</button>
-    <label class="mini">Range <input type="range" id="scopeLo" min="-140" max="-40" value="-115"></label>
+    <label class="mini">Range <input type="range" id="scopeLo" min="-165" max="-40" value="-115"></label>
     <label class="mini">Top <input type="range" id="scopeHi" min="-80" max="0" value="-25"></label>
-    <label class="mini" title="Smooth: the waterfall glides at your screen's frame rate (about 60 a second), blending between the rows the radio sends. Untick for the old stepping waterfall, which uses a little less computer power."><input type="checkbox" id="wfSmooth" checked> Smooth</label>
+    <label class="mini" title="Smooth: the waterfall glides at your screen's frame rate (about 60 a second), blending between the rows the radio sends. Unticked, every row is drawn exactly as it was received, one line each, as SDR++ does: short bursts stay sharp."><input type="checkbox" id="wfSmooth"> Smooth</label>
     <label class="mini keep" title="Peak: a violet line at the strongest level seen since you tuned here, so short bursts stay on screen."><input type="checkbox" id="peakOn"> Peak</label><button class="btn mini keep" id="peakClr" hidden title="Start the peak line again">Clear</button>
     <label class="mini keep" title="Signal meter: a live graph of how far the tuned signal sits above the noise (SNR). Park on a steady signal and watch it while you move or swap an aerial — higher is better."><input type="checkbox" id="sigMeterOn"> Meter</label>
     
@@ -242,7 +242,7 @@
   <div id="scopeSide" class="scope-side" data-help="scopeside" title="Zoom, and the top / bottom of the level scale (like SDR++)">
     <label><span>Zoom</span><input type="range" id="sideZoom" min="0" max="100" value="0" title="Zoom in on the tuned frequency (top = most)"></label>
     <label><span>Max</span><input type="range" id="sideMax" min="-80" max="0" value="-25" title="Top of the scale: lower it to make signals brighter and the trace taller"></label>
-    <label><span>Min</span><input type="range" id="sideMin" min="-140" max="-40" value="-115" title="Bottom of the scale: raise it to hide the background noise"></label>
+    <label><span>Min</span><input type="range" id="sideMin" min="-165" max="-40" value="-115" title="Bottom of the scale: raise it to hide the background noise"></label>
     <button class="btn mini" id="sideAuto" title="Set Max and Min automatically from the noise floor">AUTO</button>
   </div>
   <div id="splitter2" class="splitter splitter-end" data-help="wfsize" title="Drag up or down to make the waterfall taller or shorter (double-click to reset both boxes)"><i></i></div>
@@ -1394,7 +1394,7 @@
           <h3>Spectrum & waterfall</h3>
           <p class="small muted">What is drawn on the spectrum and how big the two displays are. You can also drag the bar between them.</p>
           <div class="set-form"><label class="set-pick" data-help="wfpal">Waterfall colour <select id="wfPal">
-      <option value="auto">Match the style</option><option value="blue">Blue</option><option value="ice">Ice (cyan)</option>
+      <option value="sdrpp">SDR++ (classic)</option><option value="auto">Match the style</option><option value="blue">Blue</option><option value="ice">Ice (cyan)</option>
       <option value="emerald">Emerald (green)</option><option value="purple">Purple</option><option value="magma">Magma (red-pink)</option>
       <option value="rainbow">Rainbow (classic)</option><option value="grey">Grey</option></select></label>
           <label class="set-pick" data-help="bandplan">Band plan <select id="bpSize">

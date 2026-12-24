@@ -25,7 +25,7 @@ import time
 import urllib.parse
 
 from . import acarsinfo, autostart, capturemeta
-from .receivers import tagged, STREAMS
+from .receivers import fine_frame, tagged, STREAMS
 from .alerts import Alerts, KINDS as ALERT_KINDS, clean_watch_list
 from . import ntfy
 from . import bmapi
@@ -110,6 +110,7 @@ class Client:
         self.authed = False
         self.alive = True
         self.audio = True
+        self.fine = 0              # most bins this screen wants in a fine waterfall row (0 = an older screen, normal rows)
         self.view = None           # remaster: the receiver id this screen is watching (None = old screen, old frames)
 
     # Waterfall and spectrum frames are dropped once this many frames are waiting for a screen. They used to be dropped
@@ -337,17 +338,30 @@ class Server:
         except RuntimeError:
             self.loop = None
 
+    def _fine_views(self, r):
+        """Tell the radio which receivers have a screen on the fine waterfall, so nobody works it out for nothing."""
+        r.fine_views = frozenset((c.view or "lband") for c in self.clients if c.fine)
+
     def _broadcast(self, kind, payload):
+        if isinstance(payload, dict) and payload.get("fine") and kind in STREAMS:
+            rid, rows = STREAMS[kind][0], {}
+            sent = [c for c in self.clients if getattr(c, "fine", 0) and (c.view or "lband") == rid]
+            for c in sent:
+                if c.fine not in rows:             # screens that asked for the same detail share one frame
+                    rows[c.fine] = _ws_frame(fine_frame(rid, payload, c.fine), 2)
+                c.push(rows[c.fine])
+        else:
+            sent = []
         t = tagged(kind, payload)
         if t is not None:                          # new screens: only the receiver they are viewing, one format
             rid, what, raw = t
             frame = None
             for c in self.clients:
-                if c.view == rid and (what == "spec" or c.audio):
+                if c.view == rid and c not in sent and (what == "spec" or c.audio):
                     frame = frame or _ws_frame(raw, 2)
                     c.push(frame, droppable=(what == "spec"))
         if kind in STREAMS:                        # old screens keep their old frames
-            old = [c for c in self.clients if c.view is None]
+            old = [c for c in self.clients if c.view is None and c not in sent]
             if old:
                 self._broadcast_old(kind, payload, old)
             return
@@ -688,6 +702,7 @@ class Server:
         finally:
             c.alive = False
             self.clients.discard(c)
+            self._fine_views(self.radio)
             sender.cancel()
             try:
                 writer.close()
@@ -1648,9 +1663,14 @@ class Server:
             elif cmd == "rx3_cfg":
                 kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode", "scan_src", "passes", "pass_gain", "pass_max_el", "share", "share_port") if k in m}
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
+            elif cmd == "wf_fine":                 # this screen can draw the fine waterfall: how many bins it wants
+                c.fine = max(0, min(65536, int(m.get("bins") or 0)))
+                c.fine = 1 << (c.fine.bit_length() - 1) if c.fine >= 1024 else 0
+                self._fine_views(r)
             elif cmd == "rx_view":
                 rid = m.get("id")
                 c.view = rid if rid in r.receivers.ids() else None
+                self._fine_views(r)
                 self._hook_rx3_audio(r)
                 if c.view == "discone" and getattr(r, "rx3", None) is not None:
                     # a screen watching the discone wants its sound. After a restart the discone came back silent:

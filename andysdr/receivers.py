@@ -17,6 +17,8 @@ already exists, so nothing that works today changes.
 import logging
 import struct
 
+from .dsp import pool_max
+
 log = logging.getLogger("andysdr.receivers")
 
 # Fixed default roles (Andy's setup).  Each can be changed in Settings.
@@ -319,6 +321,14 @@ STREAMS = {"spectrum": ("lband", "spec"), "satspec": ("meteor", "spec"), "spectr
 
 def rx_index(rid):
     return ORDER.index(rid)
+
+
+def fine_frame(rid, payload, bins):
+    """Type 8: a normal row and the fine row of the receiver a screen is viewing, in one frame.
+    <B B d d d I> (8, receiver index, centre, sample rate, tuned Hz, bytes in the normal row) + normal row + fine row"""
+    d = payload["data"]
+    return (struct.pack("<BBdddI", 8, rx_index(rid), payload["center"], payload["fs"], payload["freq"], len(d))
+            + d + pool_max(payload["fine"], bins))
 
 
 def tagged(kind, payload):

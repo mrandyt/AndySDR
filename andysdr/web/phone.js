@@ -336,7 +336,9 @@
     const on = isPhone();
     const land = isLandscape();
     if (on) build();
+    const was = body.classList.contains("phone");
     body.classList.toggle("phone", on && built);
+    if (was !== (on && built) && window.wfAskFine) window.wfAskFine();      // a phone draws fewer waterfall columns: ask for less data
     body.classList.toggle("phone-land", on && built && land);
     body.classList.toggle("phone-off", !on && getPref() === "off" && Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 700);
     if (!(on && built)) document.querySelectorAll("details.ph-quick, details.ph-tools").forEach((d) => { d.open = true; });   // the full layout never hides them

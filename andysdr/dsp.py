@@ -1,5 +1,6 @@
 """Signal processing: channel selection, filtering, demodulation, squelch, spectrum."""
 import numpy as np
+from scipy import fft as sfft
 from scipy import signal
 
 IF_RATE = 240000      # first decimation stage output
@@ -170,6 +171,53 @@ class Spectrum:
         else:
             self.avg = alpha * db + (1 - alpha) * self.avg
         return self.avg
+
+
+class DisplaySpectrum:
+    """The fine spectrum the main waterfall is painted from, made the way SDR++ makes its own: one long FFT (up to
+    65536 points, Nuttall window) for each row, with no averaging over time (Andy, 24 Dec: SDR++ "seems more
+    sensitive"). The averaged 4096-point Spectrum above spreads the noise over 16 times fewer bins, so a weak narrow
+    carrier sat about 12 dB nearer the noise. Spectrum still feeds the scanner, squelch and gain tests, whose limits
+    are set for it; this one is only for looking at."""
+
+    def __init__(self, size=65536):
+        self.size = size
+        self._win = None
+
+    def process(self, x, dc_fill=True):
+        nz = min(len(x), self.size)
+        if nz < 256:
+            return None
+        if self._win is None or len(self._win) != nz:
+            self._win = signal.windows.nuttall(nz).astype(np.float32)
+            self._ref = 20 * np.log10(float(np.sum(self._win)))
+            self._n = 1 << int(np.ceil(np.log2(nz)))       # a block shorter than the FFT is padded with zeros
+        n = self._n
+        X = np.fft.fftshift(sfft.fft(np.asarray(x[:nz], np.complex64) * self._win, n))
+        db = 10 * np.log10(X.real ** 2 + X.imag ** 2 + 1e-20) - self._ref
+        if not np.all(np.isfinite(db)):
+            return None
+        if dc_fill and n >= 4096:                          # the mixer's own spike: cover it with the noise beside it
+            c, k = n // 2, n // 2048
+            db[c - k:c + k + 1] = db[c + 2 * k:c + 4 * k + 1]
+        return db
+
+
+DISP_MIN_DB, DISP_MAX_DB = -170.0, 0.0      # what the bytes 0..255 of a fine frame mean on the screen's dB scale
+
+
+def display_bytes(db, lo, hi):
+    """Fine dB -> bytes, on the same screen scale as the normal frame, where lo..hi is shown as -130..-10."""
+    shown = -130.0 + (db - lo) * (120.0 / (hi - lo))
+    return np.clip((shown - DISP_MIN_DB) * (255.0 / (DISP_MAX_DB - DISP_MIN_DB)), 0, 255).astype(np.uint8).tobytes()
+
+
+def pool_max(data, bins):
+    """Fewer bins for a screen on the network, keeping the strongest of each group so no signal is lost."""
+    a = np.frombuffer(data, np.uint8)
+    if bins >= len(a) or len(a) % bins:
+        return data
+    return a.reshape(bins, -1).max(axis=1).tobytes()
 
 
 class _Chain:

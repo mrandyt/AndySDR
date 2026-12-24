@@ -19,7 +19,7 @@ from scipy import signal as sps
 
 from . import devices, rtlshare, showers
 from .config import VERSION, exact_step, on_grid
-from .dsp import Receiver, Spectrum
+from .dsp import DisplaySpectrum, Receiver, Spectrum, display_bytes
 from .radiosonde import RadiosondeDecoder
 
 log = logging.getLogger("andysdr.rx3")
@@ -758,6 +758,7 @@ class Rx3:
         bw = 18000
         zi = np.zeros(160, np.complex64)
         self.wspec = Spectrum(2048)
+        self.dspec = DisplaySpectrum()
         self._wf_t = 0.0
         n0 = 0
         last_push = last_mode = 0.0
@@ -970,7 +971,7 @@ class Rx3:
                             log.exception("zombie probe")
                     q = self._wf_bytes(db)
                     self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
-                                                   "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+                                                   "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB, **self._fine(part)})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
         try:
             self._auto_feed(out)                         # Auto ID on the discone too (12 Dec - it only ran on the RSP2)
@@ -1053,6 +1054,13 @@ class Rx3:
         lo = min(self._wlo, SPEC_MIN_DB)
         return np.clip((np.nan_to_num(db, nan=lo) - lo) / (SPEC_MAX_DB - lo) * 255, 0, 255).astype(np.uint8)
 
+    def _fine(self, x):
+        """The fine waterfall row, only when a screen is watching this receiver. Call after _wf_bytes (same scale)."""
+        if "discone" not in getattr(self.radio, "fine_views", ()):
+            return {}
+        db = self.dspec.process(x)
+        return {} if db is None else {"fine": display_bytes(db, min(self._wlo, SPEC_MIN_DB), SPEC_MAX_DB)}
+
     def _emit_wf(self, x, center, freq):
         if getattr(self, "wspec", None) is None or time.time() - self._wf_t < 0.045:      # up to ~20 rows a second
             return
@@ -1062,7 +1070,7 @@ class Rx3:
             return
         q = self._wf_bytes(db)
         self.radio._emit("spectrum3", {"center": int(center), "fs": int(self.fs), "freq": int(freq),
-                                       "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB})
+                                       "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB, **self._fine(x)})
 
     def _set_fs(self, fs):
         if self.fs != fs:
