@@ -146,6 +146,8 @@ KIND_TYPES = {"DMR": {"dmr"}, "P25 / DMR": {"dmr", "p25"}, "Digital 4FSK": {"dmr
               "Pager": {"pager"}, "FM voice": {"analogue"}, "AM voice": {"analogue"}, "SSB voice": {"analogue"}}
 WANT_ID_S = 5.0             # a stop that Auto ID cannot name in this long is not what you asked for
 WANT_CONFIRM_S = 15.0       # "DMR or P25": the decoder gets this long to say which
+WANT_NEAR_HZ = 9000
+HOLD_DROP_DB = 8.0          # a held channel this far below its own strongest level has gone quiet, whatever the squelch says
 WANT_SKIP_S = 60.0          # a signal of another type is left alone this long, then looked at again
 
 
@@ -1398,6 +1400,10 @@ class Rx3:
         f = int(freq)
         skip = dict(getattr(self, "scan_skip", {}))
         skip[f] = now + WANT_SKIP_S
+        if not getattr(self, "scan_mem", False):         # a 5 or 6.25 kHz step meets the same signal again next door
+            for c in getattr(self, "scan_centres", None) or []:
+                if abs(c - f) <= WANT_NEAR_HZ:
+                    skip[int(c)] = now + WANT_SKIP_S
         self.scan_skip = skip
         self.scan_hits = [h for h in getattr(self, "scan_hits", []) if int(h["freq"]) != f]
         what = what or (getattr(self, "signal", None) or {}).get("label") or "not identified"
@@ -1767,7 +1773,13 @@ class Rx3:
             self.manual_on(False)
             return
         d = getattr(self, "decoders", None)
-        busy = float(out.get("level_db", -200)) > self.cfg()["scan_sq"]
+        # with the search squelch OPEN every level counted as a signal, so the search never left a channel it had held
+        # (seen live, 24 Dec): the drop from the held signal's own strongest level now ends it too
+        lv = float(out.get("level_db", -200))
+        if getattr(self, "_hold_pk_t", None) != self._auto_hold:
+            self._hold_pk_t, self._hold_pk = self._auto_hold, lv
+        self._hold_pk = max(self._hold_pk, lv)
+        busy = lv > self.cfg()["scan_sq"] and lv > self._hold_pk - HOLD_DROP_DB
         try:
             if d is not None and d.active == "dsd" and d.dsd_recent_sync(2):
                 busy = True

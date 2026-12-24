@@ -92,6 +92,17 @@ r = make(["dmr"]); r.signal = sig("P25 / DMR", "dsd"); r._scan_block(r.dev)
 r._want_line("Sync: +P25p1 (CRC ERR)"); r._auto_hold -= R.WANT_CONFIRM_S + 1; r._scan_hold_check({"level_db": -20})
 check("never confirmed: leaves after 15 s", not r.manual)
 
+# 3b. seen live on 167.925: search squelch OPEN, signal -30, noise -44
+r = make(["dmr"], ); r.s["rx3_scan_sq"] = -120.0; r.signal = sig("DMR", "dsd", "dmr"); r._scan_block(r.dev)
+r._scan_hold_check({"level_db": -30}); r._scan_hold_check({"level_db": -44}); stayed = r.manual
+r._hold_act -= R.SCAN_RESUME_S + 1; r._scan_hold_check({"level_db": -44})
+check("squelch open: still moves on once the signal has gone", stayed and not r.manual)
+r = make(["dmr"]); r.s["rx3_scan_sq"] = -120.0; r.signal = sig("DMR", "dsd", "dmr"); r._scan_block(r.dev)
+r._scan_hold_check({"level_db": -30}); r._hold_act -= 60; r._scan_hold_check({"level_db": -33})
+check("... and stays while it is there", r.manual)
+r = make(["dmr"]); r.scan_centres = list(range(453080000, 453125000, 5000)); r.signal = sig("FM voice"); r._scan_block(r.dev)
+check("the next 5 kHz steps of a signal passed over are passed over too", 453105000 in r.scan_skip and 453095000 in r.scan_skip and 453115000 not in r.scan_skip)
+
 # 4. settings
 r = make([]); r.scan_skip = {1: 9e9}; r.restart = lambda: fails.append("restarted")
 r.configure(scan_want=["pager", "dmr", "rubbish"])
