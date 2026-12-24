@@ -139,6 +139,25 @@ def plan_memory_windows(freqs, fs=FS):
     return out
 
 
+# "Stop only for" (Andy, 24 Dec: "any way of scanning for a particular signal"): what each Auto ID answer could be.
+SCAN_WANTS = ("dmr", "nxdn", "p25", "pager", "analogue")
+SCAN_WANT_NAMES = {"dmr": "DMR", "nxdn": "NXDN", "p25": "P25", "pager": "pagers", "analogue": "analogue voice"}
+KIND_TYPES = {"DMR": {"dmr"}, "P25 / DMR": {"dmr", "p25"}, "Digital 4FSK": {"dmr", "p25"}, "NXDN / dPMR": {"nxdn"},
+              "Pager": {"pager"}, "FM voice": {"analogue"}, "AM voice": {"analogue"}, "SSB voice": {"analogue"}}
+WANT_ID_S = 5.0             # a stop that Auto ID cannot name in this long is not what you asked for
+WANT_CONFIRM_S = 15.0       # "DMR or P25": the decoder gets this long to say which
+WANT_SKIP_S = 60.0          # a signal of another type is left alone this long, then looked at again
+
+
+def want_verdict(want, sig, parked_s):
+    """Is a stop the kind of signal you asked for?  'yes', 'no', or 'wait' while Auto ID is still working it out."""
+    if not want:
+        return "yes"
+    if sig and sig.get("stable"):
+        return "yes" if KIND_TYPES.get(sig.get("kind"), set()) & set(want) else "no"
+    return "no" if parked_s > WANT_ID_S else "wait"
+
+
 def scan_window_hits(x, fs, centre, chans, bw=10000.0, margin=SCAN_MARGIN, floor_from="channels"):
     """Look at every channel in one dongle window at once (one FFT) instead of tuning each in turn.
     Returns (hits, floor_db): hits = [(freq, dB above the window's median channel)] for channels at least
@@ -227,6 +246,7 @@ class Rx3:
                 "scan_lo": float(s.get("rx3_scan_lo", 144.0e6)), "scan_hi": float(s.get("rx3_scan_hi", 146.0e6)),
                 "scan_step": float(s.get("rx3_scan_step", 12500.0)), "scan_sq": float(s.get("rx3_scan_sq", -45.0)),
                 "scan_mode": str(s.get("rx3_scan_mode", "NFM")),
+                "scan_want": [w for w in SCAN_WANTS if w in (s.get("rx3_scan_want") or [])],     # stop only for these; empty = any signal
                 "scan_src": "memory" if s.get("rx3_scan_src") == "memory" else "range",   # a frequency range, or the memory banks (20 Dec)
                 "passes": bool(s.get("rx3_passes", False)), "pass_gain": float(s.get("rx3_pass_gain", 40.0)),
                 "pass_max_el": float(s.get("rx3_pass_max_el", 45)),
@@ -240,6 +260,14 @@ class Rx3:
                 self.mrx.squelch_db = self.s["rx3_scan_sq"]
             self._push()
             return
+        if "scan_want" in kw:
+            ticked = kw.pop("scan_want") or []
+            self.s["rx3_scan_want"] = [w for w in SCAN_WANTS if w in ticked]
+            self.scan_skip = {}                          # what was passed over before may be wanted now
+            if not kw:                                   # takes effect at the next stop, no dongle restart
+                self.s.save()
+                self._push()
+                return
         if "enabled" in kw:
             self.s["rx3_enabled"] = bool(kw["enabled"])
         if "device" in kw:
@@ -330,7 +358,12 @@ class Rx3:
             if getattr(r, "pager", None) is not None:
                 d.on_pager = lambda line: r.pager.add_line(line, self.m_freq, "Discone")
             if getattr(r, "lastheard", None) is not None:
-                d.on_dsd_line = lambda line: r.lastheard.feed(line, rx="discone", freq=self.m_freq)
+                def heard(line):
+                    self._want_line(line)
+                    r.lastheard.feed(line, rx="discone", freq=self.m_freq)
+                d.on_dsd_line = heard
+            else:
+                d.on_dsd_line = self._want_line
             self.decoders = d
         return self.decoders
 
@@ -1303,6 +1336,26 @@ class Rx3:
                 self._auto_feed(out, freq=self.scan_freq, label_only=True)   # ID the stop
             except Exception:                            # noqa: BLE001
                 log.exception("rx3 auto-identify (search)")
+            want = self._want()
+            since = getattr(self, "scan_since", now)
+            v = "yes" if getattr(self, "_want_ok", None) == since else want_verdict(want, getattr(self, "signal", None), now - since)
+            if v == "yes":
+                self._want_ok = since                    # accepted once: an odd second later on does not cut it off
+            if v == "no":
+                self._want_reject(self.scan_freq, now)
+                self.scan_parked = False
+                self._scan_next()
+                self._push()
+                return
+            if v == "wait":                              # silent while it checks; a signal that has gone is let go sooner
+                self.detail = f"checking {self.scan_freq/1e6:.4f} MHz for {self._want_text(want)}"
+                if open_:
+                    self.scan_hold = now
+                elif now - self.scan_hold > 2.5:
+                    self.scan_hits = [h for h in self.scan_hits if h["t"] != self.scan_since]
+                    self.scan_parked = False
+                    self._scan_next()
+                return
             if self._scan_autohold():                    # digital: hold here and decode it (Andy, 13 Dec)
                 return
             self.detail = f"STOP {self.scan_freq/1e6:.4f} MHz ({out['level_db']:.0f} dB)"
@@ -1329,6 +1382,53 @@ class Rx3:
         if now - getattr(self, "_spush", 0) > 2:
             self._spush = now
             self._push()
+
+    # ---------------------------------------------------------------- "Stop only for"
+    def _want(self):
+        """The signal types the search stops for (none = any). Needs Auto ID, which does not run on wide FM."""
+        w = self.cfg().get("scan_want")
+        return w if w and self.s.get("auto_identify", True) and self._scan_mode() != "WFM" else []
+
+    @staticmethod
+    def _want_text(want):
+        return " / ".join(SCAN_WANT_NAMES[w] for w in want)
+
+    def _want_reject(self, freq, now, what=None):
+        """Not the type asked for: off the list of finds, and passed over for a minute."""
+        f = int(freq)
+        skip = dict(getattr(self, "scan_skip", {}))
+        skip[f] = now + WANT_SKIP_S
+        self.scan_skip = skip
+        self.scan_hits = [h for h in getattr(self, "scan_hits", []) if int(h["freq"]) != f]
+        what = what or (getattr(self, "signal", None) or {}).get("label") or "not identified"
+        self._log(f"Receiver 3 search: {f / 1e6:.4f} MHz passed over ({what})")
+
+    def _want_line(self, line):
+        """A clean line from the voice decoder names the system it is really locked to."""
+        from .lastheard import RE_SYNC
+        m = RE_SYNC.search(line)
+        if m and "err" not in line.lower():
+            self._want_seen = (getattr(self, "_want_seen", []) + [(time.time(), m.group(1).lower())])[-12:]
+
+    def _want_hold_ok(self, now):
+        """While the search holds to decode: is it still the type asked for, now the decoder has had a look?"""
+        want = self._want()
+        d = getattr(self, "decoders", None)
+        if not want or d is None or d.active != "dsd":
+            return True
+        t0 = getattr(self, "_auto_hold", 0.0)
+        seen = [k for t, k in list(getattr(self, "_want_seen", [])) if t >= t0]
+        if len(seen) >= 4:
+            top = max(set(seen), key=seen.count)
+            if top not in want:
+                self._want_reject(self.m_freq, now, top.upper())
+                return False
+            return True
+        unsure = KIND_TYPES.get(getattr(self, "_hold_kind", ""), set()) - set(want)
+        if unsure and now - t0 > WANT_CONFIRM_S:
+            self._want_reject(self.m_freq, now, "could not confirm it")
+            return False
+        return True
 
     def _scan_window(self, x, now):
         req, self._scan_req = getattr(self, "_scan_req", None), None   # SKIP between stops: nothing to skip
@@ -1362,6 +1462,8 @@ class Rx3:
             return
         c = self.cfg()
         self.detail = f"memory scan: {len(self.scan_centres)} channels" if getattr(self, "scan_mem", False) else f"scanning {c['scan_lo']/1e6:.3f}-{c['scan_hi']/1e6:.3f} MHz"
+        if self._want():
+            self.detail += f" for {self._want_text(self._want())}"
         self._scan_next()
         if now - getattr(self, "_spush", 0) > 2:
             self._spush = now
@@ -1640,6 +1742,7 @@ class Rx3:
             self._retune = True
             self._auto_hold = time.time()
             self._hold_act = time.time()
+            self._hold_kind = sig.get("kind") or ""
             self.scan_parked = False
             if self.decoder_start(dec, sig.get("sub") or "auto", auto=True) is False:
                 return False
@@ -1658,6 +1761,11 @@ class Rx3:
         if not getattr(self, "_auto_hold", 0.0) or self.cfg()["job"] != "scan":
             return
         now = time.time()
+        if not self._want_hold_ok(now):                  # the decoder says it is another system
+            self._auto_hold = 0.0
+            self._resume_from = float(self.m_freq)
+            self.manual_on(False)
+            return
         d = getattr(self, "decoders", None)
         busy = float(out.get("level_db", -200)) > self.cfg()["scan_sq"]
         try:

@@ -2056,7 +2056,7 @@ function drawBandMap() {
     ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fillRect(a, 0, Math.max(3 * dpr, b - a), barTop + barH);
     ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = dpr; ctx.strokeRect(a, 0.5, Math.max(3 * dpr, b - a), barTop + barH);
   }
-  const f = S.freq || 0;
+  const f = vfoFreq() || 0;                             // of the receiver you view (it showed the RSP2's while you looked at the discone)
   if (f) {   // the VFO needle
     const x = mapX(f, W);
     ctx.fillStyle = "#ff4040"; ctx.fillRect(x - dpr, 0, 2 * dpr, barTop + barH);
@@ -3277,7 +3277,7 @@ function snrFromSpectrum() {
   if (!spec || !spec.data || !spec.data.length) return null;
   const d = spec.data, n = d.length;
   const f0 = spec.center - spec.fs / 2, binHz = spec.fs / n;
-  const vf = S.freq || spec.freq || spec.center;
+  const vf = spec.freq || S.freq || spec.center;        // the receiver you view: S.freq is the RSP2's, so this was blank on the discone (24 Dec)
   const c = Math.round((vf - f0) / binHz);
   if (c < 0 || c >= n) return null;
   const w = Math.max(2, Math.round(6000 / binHz));      // look ±6 kHz around the VFO for the signal peak
@@ -6680,6 +6680,7 @@ const HELP = {
   k_typefreq: ["Type a frequency", "Click the big frequency on the display, type the frequency in MHz (for example 153.025 or 8.04) and press Enter or GO. On a keyboard you can also just start typing digits and press Enter."],
   k_arrows: ["▲ ▼", "Step up/down by the STEP size. While scanning or searching they set the direction / skip to the next channel. The keyboard arrow keys (and 0-9, S, M, P, L, N) do the same only while the mouse pointer is over the radio or the spectrum - anywhere else they scroll the page as normal."],
   tm: ["Time machine", "AndySDR keeps every call it heard in the last 24 hours (up to about 300 MB), newest first. Analogue calls are cut at the pauses; digital voice (DMR, P25, NXDN, Fusion, D-Star, and your FreeDMR hotspot) is saved by DSD-FME one call per file, with the talkgroup and caller. Press ▶ to hear a call again, 💾 to keep it for good in Recordings. Older calls are deleted by themselves."],
+  scanwant: ["Stop only for", "Tick the kinds of signal you want and the discone's search and memory SCAN pass over everything else. At each signal it listens silently for 2 to 5 seconds while Auto ID works out what it is, so a busy band is searched more slowly. DMR and P25 can look alike at first, so the voice decoder then confirms which it is. A signal of another kind is left alone for a minute. A weak signal that cannot be recognised is passed over too. Nothing ticked = stop on anything. Auto ID must be on, and it does not work in WFM."],
   search: ["Search and band survey", "Pick a range (or a UK quick range), a step and a mode. Stop on signal halts on each station so you can listen. Band survey sweeps the range again and again without stopping – leave it running for an hour or overnight – and when you press Stop it shows a report of every frequency that was active: how often (as a share of all sweeps), how strong, first and last heard and its busiest hour, with the band-plan name. The report is also saved as a spreadsheet (data folder > surveys). 📋 Survey report shows it so far without stopping. Band survey timer: Run for stops it by itself after that long (with its report); Start at a set time plans it – e.g. 02:00 for 1 hour, once or every day, for baselines – and it is kept even if AndySDR restarts. A satellite pass that needs the receiver pauses it. Tap a frequency to tune to it, Store to put it in the memory bank shown on the radio."],
   hist: ["Message history", "Everything AndySDR decodes – digital voice callers, pager messages, aircraft text, MeshCore messages, sensors, radiosondes, FT8, DTMF / selcall, MPT1327 calls, FM station names, meteor pings, NAVTEX and Inmarsat-C safety messages – kept for 90 days in one searchable list. Type a callsign, capcode, aircraft registration, talkgroup or any words (all of them must match), pick a type and a period, then Search. ⬇ Spreadsheet saves the results (up to 5000) as a CSV file."],
   layout: ["Layout", "Control room puts the radio on the left, a big spectrum in the middle and seven panels around it (memory, decoder log, pictures, scheduler, recordings with instant replay, live activity, pager messages) so you can see everything at once. Each panel has a drop-down to choose what it shows – every tab is available – and a ⤢ button to make it full size. Classic is the original tabbed page; Auto uses Control room on big screens only."],
@@ -7064,7 +7065,18 @@ function runGlow() {
 }
 
 // ---- third receiver: the discone dongle (ADS-B, VDL2, search, meteor showers)
+/* "Stop only for" (24 Dec): the discone's search and memory scan skip every other type of signal */
+function renderWant(d) {
+  const w = d.scan_want || [], off = $("autoId") && !$("autoId").checked;
+  document.querySelectorAll("[data-want]").forEach((c) => { c.checked = w.includes(c.dataset.want); });
+  $("wantInfo").textContent = !w.length ? "nothing ticked = any signal (discone search and SCAN)"
+    : off ? "⚠ tick Auto ID above the spectrum: it is what recognises the signal"
+    : (d.scan_mode === "WFM" && d.scan_src !== "memory") ? "⚠ does not work in WFM mode" : "discone search and SCAN; each stop takes 2–5 s to check";
+}
+document.querySelectorAll("[data-want]").forEach((c) => c.addEventListener("change", () =>
+  send({ cmd: "rx3_cfg", main: true, scan_want: [...document.querySelectorAll("[data-want]:checked")].map((x) => x.dataset.want) })));
 function renderRx3(d) {
+  if ($("wantInfo")) renderWant(d);
   const sel = $("rx3Dev"); if (!sel) return;
   const opts = (d.devices || []).map(x => [x.key, x.label]);
   if (d.device && !opts.some(o => o[0] === d.device)) opts.unshift([d.device, d.device + " (not found)"]);

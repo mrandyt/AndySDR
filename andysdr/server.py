@@ -1661,7 +1661,7 @@ class Server:
                     await asyncio.get_running_loop().run_in_executor(None, r.satrx.stop_preview)
                 r.scheduler._emit()
             elif cmd == "rx3_cfg":
-                kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode", "scan_src", "passes", "pass_gain", "pass_max_el", "share", "share_port") if k in m}
+                kw = {k: m[k] for k in ("enabled", "device", "gain", "sondes", "showers", "job", "scan_lo", "scan_hi", "scan_step", "scan_sq", "scan_mode", "scan_src", "scan_want", "passes", "pass_gain", "pass_max_el", "share", "share_port") if k in m}
                 await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(**kw))
             elif cmd == "wf_fine":                 # this screen can draw the fine waterfall: how many bins it wants
                 c.fine = max(0, min(65536, int(m.get("bins") or 0)))
