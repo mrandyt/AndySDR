@@ -2233,3 +2233,12 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .lcd-freq .seg { touch-action: manipulation; }
 .lcd-freq .seg.dig-up { background: linear-gradient(to bottom, rgba(130,170,255,.38), rgba(130,170,255,.05) 50%, transparent 50%); border-radius: 6px; }
 .lcd-freq .seg.dig-down { background: linear-gradient(to top, rgba(130,170,255,.38), rgba(130,170,255,.05) 50%, transparent 50%); border-radius: 6px; }
+
+/* Light colour styles: the signal name, the lock lamps' words and "LOCKED ..." were the pale greens, reds and violets picked for the
+   dark styles, which cannot be read on white (Andy, 27 Dec: "cant see the text"). */
+[data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"] { --ok: #14693a; }
+:is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .sig-chip.dig { color: #0d5a2f; border-color: #1b8a4b; background: #e3f4ea; }
+:is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .sig-chip.pic { color: #55309f; border-color: #7a52c9; background: #efe8fb; }
+:is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .rxs-lock { color: #b3201f; }
+:is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .rxs-lock.ok { color: #14693a; }
+.rxs-chip > .rxs-lock { flex: 0 0 auto; overflow: visible; opacity: 1; }

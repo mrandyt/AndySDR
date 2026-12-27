@@ -5825,9 +5825,9 @@ function renderSignal() {
     if (!r) { el.hidden = true; continue; }
     el.hidden = false;
     const dec = r.decoder && DEC === r.decoder ? " → decoding" : (r.decoder && DEC && DEC !== r.decoder ? " (your decoder kept)" : "");
-    el.textContent = (r.stable === false ? "? " : "◉ ") + r.label + dec;
+    el.textContent = (r.stable === false ? "? " : "◉ ") + String(r.label).replace(/\s*\([^)]*\)/g, "") + dec;   // the technical part in brackets is in the tip: with it the chip was cut off (27 Dec)
     el.className = "sig-chip " + (r.kind === "SSTV" || r.kind === "WEFAX" ? "pic" : SIG_DIGITAL.test(r.kind) ? "dig" : "ana");
-    el.title = `Identified automatically · SNR ${r.snr ?? "?"} dB · bandwidth ${r.bw ?? "?"} kHz` + (r.baud ? ` · ${r.baud} Bd` : "");
+    el.title = `${r.label} · identified automatically · SNR ${r.snr ?? "?"} dB · bandwidth ${r.bw ?? "?"} kHz` + (r.baud ? ` · ${r.baud} Bd` : "");
   }
   if (SIG && r.stable !== false && !DEC) lcdText($("lcdDecode"), "ID: " + r.label);
 }
