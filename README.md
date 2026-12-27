@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.3.47** – **readable labels in the light colour styles** (27 Dec): the name of an identified signal and the LOCKED / NOT LOCKED words were pale green or red on white; they are dark now, and the signal name is short enough to fit (point at it for the technical details).
+**Latest: 2.3.48** – **MeshCore and Meshtastic on the discone** (27 Dec): MESHCORE tab > *Listen with: Discone* > Start. It watches 869.618 MHz (MeshCore) and 869.525 MHz (Meshtastic) at the same time, all night if you like, while the RSP2 carries on. Every packet, and every LoRa burst too weak to read, goes into the Packet log and a daily file in the `lora` data folder.
+
+**2.3.47** – **readable labels in the light colour styles** (27 Dec): the name of an identified signal and the LOCKED / NOT LOCKED words were pale green or red on white; they are dark now, and the signal name is short enough to fit (point at it for the technical details).
 
 **2.3.46** – **a ⌖ Centre button beside Fit, on every band** (27 Dec): click close to a signal, press it, and the tuning moves onto the middle of the nearest one – the carrier line in AM, SSB and CW, the middle of the signal in FM and digital, the station in broadcast FM. Works on the RSP2 and the discone. Also: **quiet signals reach the L-band decoder undamaged** – at 6 MS/s the RSP2 is about 8 dB quieter, and a half-step rounding error on such a quiet stream cost STD-C about 4 dB.
 

@@ -66,7 +66,7 @@ class FastDown:
     and samples were lost.  The first filter only has to stop what would fold onto the wanted slice, which few taps do at
     the high rate; the second one cuts the slice out at a rate where it is cheap."""
 
-    def __init__(self, fs, out):
+    def __init__(self, fs, out, cut=0.46):
         fs, out = int(fs), int(out)
         self.fs, self.out = fs, out
         ds = [d for d in range(1, max(1, fs // (4 * out)) + 1) if fs % d == 0]
@@ -78,7 +78,7 @@ class FastDown:
             self.stages.append(_Fir(1, pre, signal.firwin(n | 1, mid / 2.0, window=("kaiser", beta), fs=fs)))
         g = int(np.gcd(mid, out))
         up, down = out // g, mid // g
-        self.stages.append(_Fir(up, down, signal.firwin(24 * max(up, down) + 1, 0.46 * out, window=("kaiser", 7.0), fs=mid * up)))
+        self.stages.append(_Fir(up, down, signal.firwin(24 * max(up, down) + 1, cut * out, window=("kaiser", 7.0), fs=mid * up)))
         self.step = pre * down                     # whole output samples come from input in multiples of this
         self.rest = np.zeros(0, np.complex64)
 

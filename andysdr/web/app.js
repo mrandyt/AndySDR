@@ -247,7 +247,7 @@ function send(o) {
 }
 const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
 // which receiver a decoder belongs on, whatever you are viewing; every other decoder starts on the receiver you are viewing
-const DEC_RX = { adsb: "discone", vdl2: "discone", hfdl: "lband", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "lband", ism: "lband", tetra: "discone", tetrapol: "discone" };
+const DEC_RX = { adsb: "discone", vdl2: "discone", hfdl: "lband", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "discone", ism: "lband", tetra: "discone", tetrapol: "discone" };
 // with the RSP2 kept for HF (Andy, 12-13 Dec) every VHF / UHF decoder runs on the discone, whichever receiver you are viewing;
 // the HF ones (WEFAX, FT8, WSPR, RTTY, MORSE, SSTV) stay on the RSP2 and its loop
 const DEC_DISCONE_WHEN_HF = ["dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "adsb", "vdl2"];
@@ -6588,7 +6588,7 @@ function renderMeshSdr() {
   $("msdrStart").hidden = MSDR.running; $("msdrStop").hidden = !MSDR.running;
   const mins = st.started ? Math.max(0, (MSDR.now - st.started) / 60) : 0;
   $("msdrStat").textContent = MSDR.running
-    ? `Listening · ${st.frames} packets${st.bad_crc ? ", " + st.bad_crc + " damaged" : ""} · ${MSDR.nodes.length} nodes · ${mins < 1 ? "<1" : Math.round(mins)} min` + (st.frames === 0 && mins > 2 ? " · nothing heard yet – check the antenna, frequency and SF" : "")
+    ? `Listening on the ${MSDR.discone ? "discone" : "RSP2"} · ${st.frames} MeshCore${MSDR.discone ? ` + ${st.meshtastic || 0} Meshtastic` : ""} packets${st.weak ? ` · ${st.weak} too weak to read` : ""}${st.bad_crc ? ", " + st.bad_crc + " damaged" : ""} · ${MSDR.nodes.length} nodes · ${mins < 1 ? "<1" : Math.round(mins)} min` + (st.frames === 0 && !st.meshtastic && !st.weak && mins > 2 ? " · nothing heard yet – check the antenna, frequency and SF" : "")
     : `Stopped · ${MSDR.nodes.length} nodes known`;
   $("msdrChans").innerHTML = MSDR.channels.map((x) => {
     const u = (MSDR.user_channels || []).find((s) => s === x.name);
@@ -6607,10 +6607,10 @@ function renderMeshSdr() {
     `<tr><td colspan="8" class="muted">${MSDR.running ? "Listening … nodes appear when they send an advert (repeaters and rooms do this every few hours, so it can take a while)." : "Press ▶ Start listening."}</td></tr>`;
   $("msdrMsgs").querySelector("tbody").innerHTML = MSDR.messages.slice().reverse().map((m) => `<tr><td>${msdrTime(m.t)}</td><td>${esc(m.channel)}</td><td>${esc(m.sender || "?")}</td><td>${esc(m.text)}</td><td class="num">${m.hops}</td><td class="num">${m.snr}</td></tr>`).join("") ||
     `<tr><td colspan="6" class="muted">No readable channel messages yet. Public-channel and any #hashtag channels you add are decrypted.</td></tr>`;
-  $("msdrPkts").querySelector("tbody").innerHTML = MSDR.packets.slice().reverse().map((p) => `<tr><td>${msdrTime(p.t)}</td><td>${esc(p.type)}</td><td>${esc(p.route)}</td><td class="small">${p.via.length ? esc(p.via.join(" → ")) : "–"}</td><td class="num">${p.len}</td><td class="num">${p.snr}</td><td>${esc(p.text)}</td></tr>`).join("") ||
+  $("msdrPkts").querySelector("tbody").innerHTML = MSDR.packets.slice().reverse().map((p) => `<tr><td>${msdrTime(p.t)}</td><td>${esc(p.type)}</td><td>${esc(p.route)}</td><td class="small">${p.via.length ? esc(p.via.join(" → ")) : "–"}</td><td class="num">${p.len || "–"}</td><td class="num">${p.snr ?? "–"}</td><td>${esc(p.text)}</td></tr>`).join("") ||
     `<tr><td colspan="7" class="muted">Nothing heard yet.</td></tr>`;
 }
-$("msdrStart").onclick = () => send({ cmd: "meshsdr_start", freq: Math.round(parseFloat($("msdrFreq").value) * 1e6), bw: Math.round(parseFloat($("msdrBw").value) * 1e3), sf: +$("msdrSf").value });
+$("msdrStart").onclick = () => send({ cmd: "meshsdr_start", rx: $("msdrRx").value, freq: Math.round(parseFloat($("msdrFreq").value) * 1e6), bw: Math.round(parseFloat($("msdrBw").value) * 1e3), sf: +$("msdrSf").value });
 $("msdrStop").onclick = () => send({ cmd: "meshsdr_stop" });
 $("msdrUk").onclick = () => { $("msdrFreq").value = "869.618"; $("msdrBw").value = "62.5"; $("msdrSf").value = "8"; toast("UK/EU narrow settings filled in – press Start listening"); };
 $("msdrClear").onclick = () => { if (confirm("Forget all nodes, messages and the packet log?")) send({ cmd: "meshsdr_clear" }); };

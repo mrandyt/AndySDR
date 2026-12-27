@@ -11,6 +11,7 @@ Receiver chain (`LoraDemod`): input is complex baseband already resampled to exa
 import math
 
 import numpy as np
+from scipy import fft as sfft
 
 # --------------------------------------------------------------------------- constants
 def _whitening():
@@ -243,21 +244,28 @@ class LoraDemod:
         return self._spec(w, ref)
 
     # ---- detection
-    def _scan(self, x):
+    def windows(self, x):
+        """(bin, strength) of the strongest up-chirp in every window of x, a quarter of a symbol apart. Many at a time: one
+        by one in Python took as long as the radio itself with two networks to watch (27 Dec)."""
+        N, step = self.N, self.N // 4
+        nwin = max(0, (len(x) - N) // step)
+        bins, peaks = np.zeros(nwin, np.int64), np.zeros(nwin)
+        if nwin:
+            v = np.lib.stride_tricks.sliding_window_view(x, N)[::step][:nwin]
+            for i in range(0, nwin, 256):
+                sp = np.abs(sfft.fft(v[i:i + 256] * self.down, axis=1))
+                k = sp.argmax(axis=1)
+                bins[i:i + 256] = k
+                peaks[i:i + 256] = sp[np.arange(len(k)), k] / (np.sqrt(np.mean(sp ** 2, axis=1)) + 1e-12)
+        return bins, peaks
+
+    def _scan(self, x, wins=None):
         """Return (grid_phase, run_start_window, n_windows, b_up) candidates for preamble runs, strongest first."""
         N = self.N
-        step = N // 4
-        nwin = (len(x) - N) // step
+        bins, peaks = self.windows(x) if wins is None else wins
+        nwin = len(peaks)
         if nwin < self.min_pre * 4:
             return []
-        peaks = np.zeros(nwin)
-        bins = np.zeros(nwin)
-        for w in range(nwin):
-            seg = x[w * step:w * step + N]
-            sp = np.abs(np.fft.fft(seg * self.down))
-            k = int(np.argmax(sp))
-            bins[w] = k
-            peaks[w] = sp[k] / (np.sqrt(np.mean(sp ** 2)) + 1e-12)
         thr = 4.6
         out = []
         w = 0
@@ -509,15 +517,16 @@ class LoraDemod:
         return bytes(payload), (calc == rx or calc == rx_raw)
 
     # ---- public
-    def process(self, x, carrier_hz=0.0):
+    def process(self, x, carrier_hz=0.0, wins=None, skip=None):
         """Find and decode all frames in a complex baseband buffer (1 sample/chip).  Returns a list of Frame."""
         self.carrier_hz = carrier_hz
         x = np.asarray(x, dtype=np.complex64)
         frames = []
         done = -1
-        for (w, n_win, strength) in self._scan(x):
+        self.last_runs = self._scan(x, wins)                  # preambles found, readable or not (MeshSdr counts the weak ones)
+        for (w, n_win, strength) in self.last_runs:
             t = w * (self.N // 4)
-            if t < done:
+            if t < done or (skip is not None and skip(t)):      # skip: read on an earlier look at the same history
                 continue
             fr = self.decode_at(x, t, n_win)
             if fr:

@@ -9,6 +9,7 @@ sample per LoRa chip, runs the LoRa demodulator (lora.py), parses the MeshCore p
 
 Nothing is transmitted.  Direct messages are end-to-end encrypted and are only counted.
 """
+import csv
 import hashlib
 import json
 import logging
@@ -16,21 +17,85 @@ import os
 import queue
 import threading
 import time
-from fractions import Fraction
 
 import numpy as np
-from scipy import signal
 
 from . import meshpacket as mp
 from .config import data_dir
-from .lora import LoraDemod
+from .dsp import Mixer
+from .iqbridge import FastDown
+from .lora import LoraDemod, n_symbols
 
 log = logging.getLogger("andysdr.meshsdr")
 
 PRESET = {"freq": 869618000, "bw": 62500, "sf": 8, "cr": 8}
 CHUNK_S = 1.0                      # decode every second of new data
+MESHTASTIC = {"freq": 869525000, "bw": 250000, "sf": 11}      # Meshtastic's standard channel in the UK and EU ("LongFast")
 MAX_LOG = 300
 MAX_MSG = 500
+
+
+class _Chain:
+    """One LoRa channel: mixes it down, resamples to one sample a chip and hands over each packet once."""
+
+    def __init__(self, freq, bw, sf, on_frame, on_weak, name):
+        self.freq, self.bw, self.name = int(freq), int(bw), name
+        self.on_frame, self.on_weak = on_frame, on_weak
+        self.dm = LoraDemod(sf, bw)
+        self.keep = (n_symbols(255, sf, 4, True, self.dm.ldro) + 30) * self.dm.N     # longest packet + preamble, in chips
+        self.mixer = Mixer()
+        self.fs = None
+
+    def _reset(self, fs):
+        self.fs = fs
+        self.down = FastDown(fs, self.bw, cut=0.5)    # LoRa fills its channel to the edges
+        self.new, self.new_n = [], 0                  # chips waiting for the next look
+        self.buf = np.zeros(0, dtype=np.complex64)    # history, one sample a chip
+        self.bins, self.peaks = np.zeros(0, np.int64), np.zeros(0)      # the preamble search of that history, kept
+        self.base = 0                                 # absolute number of the first chip in it
+        self.read = []                                # (from, to) of the packets already read, in absolute chips
+        self.seen, self.weak = [], []                 # (abs start, payload hash), abs start of unreadable preambles
+
+    def feed(self, x, fs, offset):
+        if fs != self.fs:
+            self._reset(fs)
+        y = self.down.process(self.mixer.process(x, offset, fs))
+        self.new.append(y)
+        self.new_n += len(y)
+        if self.new_n < CHUNK_S * self.bw:
+            return
+        dm, N = self.dm, self.dm.N
+        step = N // 4
+        buf = self.buf = np.concatenate([self.buf] + self.new)
+        self.new, self.new_n = [], 0
+        k0 = len(self.bins)                                       # only the new part has to be searched
+        nb, npk = dm.windows(buf[k0 * step:])
+        self.bins, self.peaks = np.concatenate([self.bins, nb]), np.concatenate([self.peaks, npk])
+        now = time.time()
+        for fr in dm.process(buf, carrier_hz=float(self.freq), wins=(self.bins, self.peaks),
+                             skip=lambda t: any(a <= self.base + t < b for a, b in self.read)):
+            self.read.append((self.base + fr.start - 3 * N, self.base + fr.end))
+            key, h = self.base + fr.start, hashlib.md5(fr.payload).hexdigest()
+            if any(abs(key - k) < 3 * N and h == hh for k, hh in self.seen):
+                continue
+            self.seen.append((key, h))
+            self.on_frame(fr, now)
+        for w, _n, strength in dm.last_runs:                      # preambles whose packet should be complete by now
+            t = w * (N // 4)
+            key = self.base + t
+            if len(buf) - t < self.keep or any(abs(key - k) < 40 * N for k, _h in self.seen) or any(abs(key - k) < 40 * N for k in self.weak):
+                continue
+            self.weak.append(key)
+            self.on_weak(self, now, strength)
+        # forget history older than one maximum-length packet and the last chunk
+        drop = max(0, len(buf) - int(self.keep + 1.3 * CHUNK_S * self.bw)) // step
+        if drop:
+            self.buf = buf[drop * step:].copy()
+            self.bins, self.peaks = self.bins[drop:], self.peaks[drop:]
+            self.base += drop * step
+        self.seen = [(k, h) for k, h in self.seen[-80:] if k > self.base - 45 * N]
+        self.read = [(a, b) for a, b in self.read[-80:] if b > self.base]
+        self.weak = [k for k in self.weak[-80:] if k > self.base - 45 * N]
 
 
 class MeshSdr:
@@ -38,6 +103,7 @@ class MeshSdr:
         self.s = settings
         self.emit = emit
         self.running = False
+        self.watch = False               # on the discone: Meshtastic's channel next door is watched as well
         self.lock = threading.RLock()
         self.q = queue.Queue(maxsize=400)
         self.thread = None
@@ -48,8 +114,6 @@ class MeshSdr:
         self.channels = {}               # name -> 16-byte secret
         self._dirty = False
         self._last_emit = 0.0
-        self._phase = 0.0
-        self._seen = []                  # (abs_start, payload hash) of recently decoded frames
         self._nodes_path = os.path.join(data_dir(), "meshsdr_nodes.json")
         self._msg_path = os.path.join(data_dir(), "meshsdr_messages.jsonl")
         self._load()
@@ -108,7 +172,7 @@ class MeshSdr:
     # ---------------------------------------------------------------- storage
     def _new_stats(self):
         return {"started": 0.0, "frames": 0, "bad_crc": 0, "not_mesh": 0, "by_type": {}, "last_frame": 0.0,
-                "best_snr": None, "samples": 0}
+                "best_snr": None, "samples": 0, "meshtastic": 0, "weak": 0, "dropped": 0}
 
     def _load(self):
         try:
@@ -149,8 +213,6 @@ class MeshSdr:
             return
         self.running = True
         self.stats["started"] = time.time()
-        self._phase = 0.0
-        self._seen = []
         self.q = queue.Queue(maxsize=400)
         self.thread = threading.Thread(target=self._worker, name="meshsdr", daemon=True)
         self.thread.start()
@@ -175,28 +237,17 @@ class MeshSdr:
         """Called by the engine for every block of raw IQ (centre-relative offset of the MeshCore channel in Hz)."""
         if not self.running:
             return
-        n = len(iq)
-        w = -2 * np.pi * offset / fs
-        osc = np.exp(1j * (self._phase + w * np.arange(n))).astype(np.complex64)
-        self._phase = (self._phase + w * n) % (2 * np.pi)
         try:
-            self.q.put_nowait((iq * osc, fs))
+            self.q.put_nowait((np.array(iq, np.complex64), float(fs), float(offset)))
         except queue.Full:
-            pass                                        # decoder is behind: drop rather than stall the radio
+            self.stats["dropped"] = self.stats.get("dropped", 0) + len(iq)      # behind: drop rather than stall the radio
 
     # ---------------------------------------------------------------- DSP worker
     def _worker(self):
-        from .lora import n_symbols
         cfg = self.cfg()
-        bw, sf = cfg["bw"], cfg["sf"]
-        dm = LoraDemod(sf, bw)
-        N = dm.N
-        keep = (n_symbols(255, sf, 4, True, dm.ldro) + 30) * N      # longest packet + preamble, in chips
-        acc, acc_n = [], 0                                        # raw (mixed) blocks waiting for decimation
-        mid = np.zeros(0, dtype=np.complex64)                     # ~4 samples per chip history
-        base = 0                                                  # absolute chip index of the first resampled chip
-        fs_in = None
-        d1 = up = down = 1
+        chains = [_Chain(cfg["freq"], cfg["bw"], cfg["sf"], self._on_frame, self._on_weak, "MeshCore" if cfg["freq"] == PRESET["freq"] else "LoRa")]
+        if self.watch and abs(MESHTASTIC["freq"] - cfg["freq"]) < 200000:       # both networks fit in the discone's stream
+            chains.append(_Chain(MESHTASTIC["freq"], MESHTASTIC["bw"], MESHTASTIC["sf"], self._on_meshtastic, self._on_weak, "Meshtastic"))
         while self.running:
             try:
                 item = self.q.get(timeout=1.0)
@@ -204,47 +255,37 @@ class MeshSdr:
                 continue
             if item is None:
                 break
-            x, fs = item
-            if fs_in != fs:                                       # (re)configure the sample-rate conversion
-                fs_in, acc, acc_n = fs, [], 0
-                mid, base = np.zeros(0, dtype=np.complex64), 0
-                d1 = max(1, int(fs // (bw * 4)))
-                frac = Fraction(int(bw * d1), int(fs)).limit_denominator(4000)
-                up, down = frac.numerator, frac.denominator
-            acc.append(x)
-            acc_n += len(x)
+            x, fs, offset = item
             self.stats["samples"] += len(x)
-            if acc_n < CHUNK_S * fs:
-                continue
-            raw = np.concatenate(acc)
-            m = len(raw) // d1
-            lo = raw[:m * d1].reshape(m, d1).mean(axis=1)         # boxcar decimation to ~4x the LoRa bandwidth
-            left = raw[m * d1:]
-            acc, acc_n = ([left], len(left)) if len(left) else ([], 0)
-            mid = np.concatenate([mid, lo.astype(np.complex64)])
-            buf = signal.resample_poly(mid, up, down).astype(np.complex64)   # whole history at once: no joins
-            try:
-                frames = dm.process(buf, carrier_hz=float(cfg["freq"]))
-            except Exception:                                     # noqa: BLE001 - a bad buffer must not kill the worker
-                log.exception("lora decode")
-                frames = []
-            now = time.time()
-            for fr in frames:
-                key = base + fr.start
-                h = hashlib.md5(fr.payload).hexdigest()
-                if any(abs(key - k) < 3 * N and h == hh for k, hh in self._seen):
-                    continue
-                self._seen.append((key, h))
-                self._on_frame(fr, now)
-            # forget history older than one maximum-length packet (a whole number of resampler periods)
-            keep_mid = int(keep * down / up)
-            drop = max(0, len(mid) - keep_mid) // down * down
-            if drop:
-                mid = mid[drop:]
-                base += drop // down * up
-            self._seen = [(k, h) for k, h in self._seen[-80:] if k > base - 3 * N]
+            for c in chains:
+                try:
+                    c.feed(x, fs, offset + c.freq - cfg["freq"])
+                except Exception:                                 # noqa: BLE001 - a bad buffer must not kill the worker
+                    log.exception("lora decode (%s)", c.name)
             self._tick()
         self._tick(force=True)
+
+    def _on_weak(self, chain, now, strength):
+        """A LoRa preamble with no readable packet behind it: too weak, or another network's settings."""
+        self.stats["weak"] = self.stats.get("weak", 0) + 1
+        self._entry({"t": now, "type": "?", "route": "", "hops": None, "via": [], "len": 0, "snr": None, "cfo": None, "net": chain.name,
+                     "text": f"heard a LoRa burst on the {chain.name} channel, too weak or damaged to read"})
+
+    def _on_meshtastic(self, fr, now):
+        """Meshtastic sends its header in the clear (who, to whom, packet number); the contents are encrypted and left alone."""
+        st = self.stats
+        st["last_frame"] = now
+        p = fr.payload
+        if fr.crc_ok is False or len(p) < 16:
+            st["bad_crc"] += 1
+            txt = f"heard a Meshtastic packet but it was damaged ({len(p)} bytes)"
+        else:
+            st["meshtastic"] = st.get("meshtastic", 0) + 1
+            to, src = int.from_bytes(p[0:4], "little"), int.from_bytes(p[4:8], "little")
+            hops = max(0, (p[12] >> 5) - (p[12] & 7))
+            txt = f"Meshtastic node !{src:08x} to {'everyone' if to == 0xFFFFFFFF else f'!{to:08x}'}, {hops} hop{'' if hops == 1 else 's'} away (contents encrypted)"
+        self._entry({"t": now, "type": "Meshtastic", "route": "", "hops": None, "via": [], "len": len(p), "snr": round(fr.snr_db, 1),
+                     "cfo": round(fr.cfo_hz), "net": "Meshtastic", "text": txt})
 
     # ---------------------------------------------------------------- packets
     def _on_frame(self, fr, now):
@@ -303,11 +344,28 @@ class MeshSdr:
             for h in d["path"]:                                   # name the repeaters this packet travelled through
                 names = [n["name"] for k, n in self.nodes.items() if k.startswith(h) and n.get("type") == "repeater" and n.get("name")]
                 via.append(names[0] if len(names) == 1 else h)
-        e = {"t": now, "type": d["type_name"] if d else "?", "route": d["route_name"] if d else "", "hops": d["hops"] if d else None,
-             "via": via, "len": len(fr.payload), "snr": round(fr.snr_db, 1), "cfo": round(fr.cfo_hz), "text": text}
+        self._entry({"t": now, "type": d["type_name"] if d else "?", "route": d["route_name"] if d else "", "hops": d["hops"] if d else None,
+             "via": via, "len": len(fr.payload), "snr": round(fr.snr_db, 1), "cfo": round(fr.cfo_hz), "net": "MeshCore", "text": text})
+
+    def _entry(self, e):
+        """One line in the packet log on the screen, and in the day's file so that a night's listening can be read later."""
         with self.lock:
             self.packets.append(e)
             self.packets = self.packets[-MAX_LOG:]
+        try:
+            d = os.path.join(data_dir(), "lora")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, time.strftime("lora_%Y-%m-%d.csv", time.localtime(e["t"])))
+            new = not os.path.exists(path)
+            with open(path, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["Time", "Network", "Type", "Bytes", "SNR dB", "Off frequency Hz", "Via", "What"])
+                what = str(e["text"])
+                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"])), e["net"], e["type"], e["len"], e["snr"], e["cfo"],
+                            " > ".join(e["via"]), "'" + what if what[:1] in "=+-@" else what])
+        except OSError:
+            pass
         self._mark()
 
     # ---------------------------------------------------------------- publishing
@@ -329,7 +387,7 @@ class MeshSdr:
             nodes = sorted(self.nodes.values(), key=lambda n: -n.get("last", 0))
             st = dict(self.stats)
             st["by_type"] = dict(st["by_type"])
-            return {"running": self.running, "cfg": cfg, "nodes": nodes[:2000], "messages": self.messages[-200:],
+            return {"running": self.running, "discone": self.running and self.watch, "cfg": cfg, "nodes": nodes[:2000], "messages": self.messages[-200:],
                     "packets": self.packets[-120:], "stats": st,
                     "channels": [{"name": k, "hash": "%02x" % mp.chan_hash(v)} for k, v in self.channels.items()],
                     "user_channels": list(self.s.get("meshsdr_channels") or []), "now": time.time()}

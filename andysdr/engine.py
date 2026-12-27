@@ -2356,6 +2356,10 @@ class Radio:
             if self.dev and self.dev.sample_rate < 250000:
                 self.s["sample_rate"] = 2400000
                 self._open_device(self.dev.key)
+            r3 = getattr(self, "rx3", None)
+            if r3 is not None and r3.decoder_active() == "meshsdr":
+                r3.decoder_stop()                        # one listener: it moves here from the discone
+            self.meshsdr.watch = False
             self._tune(cfg["freq"], "DIG", force=True)
             if not self.decoders.start("meshsdr"):
                 return

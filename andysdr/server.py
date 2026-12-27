@@ -1528,8 +1528,15 @@ class Server:
             elif cmd == "meshsdr_start":
                 if any(k in m for k in ("freq", "bw", "sf")):
                     r.meshsdr.set_cfg(freq=m.get("freq"), bw=m.get("bw"), sf=m.get("sf"))
-                r.start_meshsdr()
+                if m.get("rx") == "discone":
+                    if r.decoders.active == "meshsdr":
+                        raise ValueError("MeshCore is running on the RSP2 - press Stop first")
+                    r.rx3.decoder_start("meshsdr")
+                else:
+                    r.start_meshsdr()
             elif cmd == "meshsdr_stop":
+                if r.rx3.decoder_active() == "meshsdr":
+                    r.rx3.decoder_stop()
                 r.stop_meshsdr()
             elif cmd == "meshsdr_clear":
                 r.meshsdr.clear()

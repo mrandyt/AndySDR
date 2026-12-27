@@ -55,8 +55,10 @@ HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto ne
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 # TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
-DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv")
-DEC_MODE = {"dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
+DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv", "meshsdr")
+LORA_OFFSET = 268000                 # MeshCore 869.618 this far above the centre: Meshtastic on 869.525 fits in the same stream, and the DC
+                                     # spike (869.350) is outside both
+DEC_MODE = {"meshsdr": "DIG", "dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
 JOBS = ("adsb", "showers", "vdl2", "ais", "scan")   # what Receiver 3 does when you are not driving it by hand
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
@@ -353,6 +355,7 @@ class Rx3:
             for a in ("proplog", "stationlog", "datalink", "rigctl", "on_ft8_heard"):
                 if main is not None and hasattr(main, a):
                     setattr(d, a, getattr(main, a))
+            d.meshsdr = getattr(r, "meshsdr", None)
             d.freq_fn = lambda: self.m_freq
             d.job_fn = lambda: None
             d.dial_fn = lambda: self.m_freq
@@ -397,6 +400,11 @@ class Rx3:
         main = getattr(self.radio, "decoders", None)
         if dec_id == "dsd" and main is not None and main.active == "dsd":
             raise ValueError("The digital voice decoder is already running on the L-band receiver - stop it there first")
+        if dec_id == "meshsdr":
+            if main is not None and main.active == "meshsdr":
+                raise ValueError("MeshCore is already running on the RSP2 - stop it there first")
+            self.radio.meshsdr.watch = True
+            self.m_freq = int(self.radio.meshsdr.cfg()["freq"])
         d = getattr(self, "decoders", None)
         if d is not None and d.active == dec_id and (dec_id != "dsd" or (getattr(d, "sub", None) or "auto") == (sub or "auto")):
             # pressing the decoder that is already running restarted it - DMR on 167.925 restarted 4 times in 15 s
@@ -412,6 +420,8 @@ class Rx3:
         self.manual = True                               # a decoder needs the receiver parked on one frequency
         self._retune = True
         self._dec().start(dec_id, sub)
+        if dec_id == "meshsdr":
+            self._retune = True                          # again, now that the decoder is on: it wants the dongle centred its own way
         if not auto and getattr(self, "auto", None) is not None:
             self.auto["owned"] = False                   # your choice: Auto ID will not swap or stop it
         self._log(f"Receiver 3: {dec_id} decoder started on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
@@ -951,18 +961,24 @@ class Rx3:
         if getattr(self, "rds", None) is not None and int(self.m_freq) != getattr(self, "_rds_f", None):
             self.rds.reset()                             # a new station: forget the old name and text
         self._rds_f = int(self.m_freq)
+        lora = d is not None and getattr(d, "active", None) == "meshsdr"
+        if lora and abs(int(self.m_freq) - self.radio.meshsdr.cfg()["freq"]) > 100000:
+            d.stop()                                     # tuned away from the MeshCore channel
+            lora = False
         # A channel still inside the stream the dongle is already giving (and clear of its DC spike) is tuned in
         # software: nothing to retune, no samples thrown away. Every step used to retune the dongle and drop the next
         # 0.3 s, so stepping or turning the wheel froze the waterfall and the sound until you stopped (12 Dec).
         off = int(self.m_freq) - int(getattr(self, "center", 0) or 0)
         same = (getattr(self, "_man_dev", None) is dev and getattr(dev, "center", None) == getattr(self, "center", None)
                 and self.mrx is not None and getattr(self, "_man_mrx", None) is self.mrx)
-        moved = not (same and MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX)
+        moved = not (same and (MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX if not lora else 200000 <= off <= 340000))
         last = getattr(self, "_man_last_f", None)
         self._man_last_f = int(self.m_freq)
         step = 0 if last is None else int(self.m_freq) - last
         if moved:
-            if step and abs(step) <= MAN_STEP_MAX:
+            if lora:
+                new_off = LORA_OFFSET
+            elif step and abs(step) <= MAN_STEP_MAX:
                 # Scrolling/stepping along: keep the channel travelling across the WHOLE picture. Recentring with the
                 # channel always 250 kHz below the centre let the marker use only the left half (20 Dec: "it only uses
                 # about half"). Going up it now hops over the DC spike to just above it, and at the far end flips to
@@ -1009,6 +1025,9 @@ class Rx3:
             return
         self.level = round(float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-12)), 1)
         now = time.time()
+        ld = getattr(self, "decoders", None)
+        if ld is not None and getattr(ld, "active", None) == "meshsdr":
+            ld.feed_iq(x, FS, self.m_freq - self.center)  # LoRa is decoded from the raw stream
         if True:
             # one waterfall row per 50 ms of samples, however big the block the dongle hands over (~20 a second). It
             # used to be two rows per block at most every 70 ms - the async reader's bigger blocks made that ~10 a
