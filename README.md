@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.3.44** – **the discone's search moves on by itself again** (found testing 2.3.43 live, 24 Dec). With the search squelch fully open, a search that held on a digital channel stayed there for good after the signal ended; now an 8 dB drop from the signal's own strongest level ends it, after the usual 5 seconds. And a signal passed over by "Stop only for" is not met again on the next 5 or 6.25 kHz step.
+**Latest: 2.3.45** – **STD-C, AERO and the sensor decoder keep up at 4.8 and 6 MS/s on the RSP2** (27 Dec). Cutting the narrow slice out of the wide stream took so long that samples were lost, and a decoder needs an unbroken stream. The filter is now about six times faster at 6 MS/s, the RSP2 may wait up to half a second instead of about 0.1 s, and any lost samples are written in the log and shown on screen.
+
+**2.3.44** – **the discone's search moves on by itself again** (found testing 2.3.43 live, 24 Dec). With the search squelch fully open, a search that held on a digital channel stayed there for good after the signal ended; now an 8 dB drop from the signal's own strongest level ends it, after the usual 5 seconds. And a signal passed over by "Stop only for" is not met again on the next 5 or 6.25 kHz step.
 
 **2.3.43** – **"Stop only for"** (Andy, 24 Dec: "any way of scanning for a particular signal"). LIVE ACTIVITY / SEARCH has tick boxes for DMR, NXDN, P25, pagers and analogue voice: the discone's search and memory SCAN pass over every other signal. Each stop is checked silently by Auto ID (2–5 s); where DMR and P25 look alike the voice decoder confirms which it is; other signals are left alone for a minute. Also: the SNR graph (Meter) was blank on the discone and the band map's red needle showed the RSP2's frequency; both now follow the receiver you view. Test `tests/test_scan_want.py`.
 

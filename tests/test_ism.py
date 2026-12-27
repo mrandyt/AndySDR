@@ -89,7 +89,8 @@ check("noise is scaled to about the target (8-bit steps)", 6 < sd < 25)
 big = np.frombuffer(br.convert(block(0.02) + 0.5, fs), np.uint8)
 check("a strong signal is not rescaled away: the noise floor stays put", abs((np.frombuffer(br.convert(block(0.02), fs), np.uint8).astype(float) - 127.5).std() - sd) < 5)
 old = IqBridge(out_rate=250000)
-a = np.frombuffer(old.convert(block(1.0), fs), np.uint8).astype(float) - 127.5
+# a steady tone: the highest I or Q value of random noise depends on luck, not on the scaling
+a = np.frombuffer(old.convert(np.exp(2j * np.pi * 0.001 * np.arange(240000)).astype(np.complex64), fs), np.uint8).astype(float) - 127.5
 b = np.frombuffer(old.convert(block(0.002), fs), np.uint8).astype(float) - 127.5
 check("the SatDump setting is unchanged: loud blocks are scaled to their peak, quiet ones not blown up", 120 < a.max() <= 128 and b.std() < 3)
 check("output length matches the new rate", len(br.convert(block(0.02, 240000), fs)) == 2 * 25000)

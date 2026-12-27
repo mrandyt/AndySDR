@@ -20,7 +20,78 @@ import numpy as np
 from scipy import signal
 
 log = logging.getLogger("andysdr.iqbridge")
+from .dsp import Mixer  # noqa: E402
 from .quietlog import swallowed  # noqa: E402
+
+
+class _Fir:
+    """Resample by up/down with a FIR filter, history carried from block to block (block length: a multiple of `down`)."""
+
+    def __init__(self, up, down, taps):
+        self.U, self.D = int(up), int(down)
+        self.h = (np.asarray(taps) * self.U).astype(np.float32)
+        need = int(np.ceil((len(self.h) - 1) / self.U))
+        self.H = int(np.ceil(need / self.D)) * self.D
+        self.hist = np.zeros(self.H, np.complex64)
+        self.M = None
+        if self.U == 1:
+            # y[i] = sum of h[j] * buf[i*D - j].  With the input laid out in rows of D samples that is one matrix product
+            # (several times faster than upfirdn) and a short sum over the K rows each output sample reaches back to.
+            self.K = self.H // self.D
+            h = np.zeros(self.K * self.D + 1)
+            h[:len(self.h)] = self.h
+            self.h0 = np.complex64(h[0])
+            self.M = np.array([[h[(self.K - k) * self.D - d] for k in range(self.K)] for d in range(self.D)], np.complex64)
+
+    def process(self, x):
+        buf = np.concatenate((self.hist, x))
+        if self.M is not None:
+            D, K, n = self.D, self.K, len(x) // self.D
+            z = buf[:(n + K - 1) * D].reshape(-1, D) @ self.M
+            y = self.h0 * buf[K * D:(K + n) * D:D]
+            for k in range(K):
+                y += z[k:k + n, k]
+            self.hist = buf[len(buf) - self.H:]
+            return y
+        a = self.H * self.U // self.D
+        y = signal.upfirdn(self.h, buf, self.U, self.D)[a:a + len(x) * self.U // self.D]
+        self.hist = buf[len(buf) - self.H:]
+        return y
+
+
+class FastDown:
+    """fs -> out in two short filters instead of one very long one (27 Dec: STD-C on the RSP2 at 6 MS/s).
+
+    The single filter used before took most of the time a block lasts at 4.8 and 6 MS/s, so the receiver's queue overflowed
+    and samples were lost.  The first filter only has to stop what would fold onto the wanted slice, which few taps do at
+    the high rate; the second one cuts the slice out at a rate where it is cheap."""
+
+    def __init__(self, fs, out):
+        fs, out = int(fs), int(out)
+        self.fs, self.out = fs, out
+        ds = [d for d in range(1, max(1, fs // (4 * out)) + 1) if fs % d == 0]
+        pre = max([d for d in ds if (fs // d) % out == 0] or ds)       # a whole-number second step is the cheap kind
+        mid = fs // pre
+        self.stages = []
+        if pre > 1:
+            n, beta = signal.kaiserord(80.0, (mid - out) / (fs / 2.0))
+            self.stages.append(_Fir(1, pre, signal.firwin(n | 1, mid / 2.0, window=("kaiser", beta), fs=fs)))
+        g = int(np.gcd(mid, out))
+        up, down = out // g, mid // g
+        self.stages.append(_Fir(up, down, signal.firwin(24 * max(up, down) + 1, 0.46 * out, window=("kaiser", 7.0), fs=mid * up)))
+        self.step = pre * down                     # whole output samples come from input in multiples of this
+        self.rest = np.zeros(0, np.complex64)
+
+    def process(self, x):
+        if len(self.rest):
+            x = np.concatenate((self.rest, x))
+        n = len(x) - len(x) % self.step
+        self.rest = x[n:].copy()
+        x = x[:n]
+        if n:
+            for s in self.stages:
+                x = s.process(x)
+        return x
 
 
 class IqBridge:
@@ -35,7 +106,7 @@ class IqBridge:
         self.client = None
         self.q = queue.Queue(maxsize=40)
         self.alive = False
-        self.phase = 0.0
+        self.mixer = Mixer()
         self.sent = 0
         self.dropped = 0
         self._resamp = None
@@ -141,18 +212,17 @@ class IqBridge:
     # ---------------------------------------------------------------- samples
     def convert(self, iq, fs, offset=0.0):
         """Complex samples at fs Hz (the wanted signal `offset` Hz from DC) -> unsigned 8-bit I/Q bytes at the client's rate."""
-        n = len(iq)
         if offset:
-            w = -2 * np.pi * offset / fs
-            ph = self.phase + w * np.arange(n)
-            iq = iq * np.exp(1j * ph).astype(np.complex64)
-            self.phase = float((self.phase + w * n) % (2 * np.pi))
+            iq = self.mixer.process(iq, offset, fs)
         out = self.out_rate or fs
         if abs(out - fs) > 1:
-            if self._resamp != (fs, out):
-                self._resamp = (fs, out)
-            g = int(np.gcd(int(fs), int(out)))
-            iq = signal.resample_poly(iq, int(out) // g, int(fs) // g).astype(np.complex64)
+            if out > fs:
+                g = int(np.gcd(int(fs), int(out)))
+                iq = signal.resample_poly(iq, int(out) // g, int(fs) // g).astype(np.complex64)
+            else:
+                if self._resamp is None or (self._resamp.fs, self._resamp.out) != (int(fs), int(out)):
+                    self._resamp = FastDown(fs, out)
+                iq = self._resamp.process(np.asarray(iq, np.complex64))
         if self.tap is not None and len(iq):
             try:
                 self.tap(iq)

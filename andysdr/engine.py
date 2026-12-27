@@ -506,6 +506,7 @@ class Radio:
                 self.s["device"] = dev.key
             if getattr(dev, "kind", "") != "sim":
                 self.warmup.opened(dev.key)
+            log.info("main receiver: %s @ %.2f MS/s", dev.label, sr / 1e6)
             self._emit("event", {"level": "info", "text": f"Receiver: {dev.label} @ {sr / 1e6:.2f} MS/s"})
         except Exception as e:
             log.exception("open device")
@@ -643,10 +644,30 @@ class Radio:
         dev = self.dev
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))
+            self._loss_tick(dev, now)
         on = getattr(self.decoders, "active", None) == "adsb"
         self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
         self._warmup_tick(now)
         self._lock_keeper(now)
+
+    def _loss_tick(self, dev, now):
+        """Samples the RSP lost since the last look go into the log, and on screen at most every 5 minutes.  A decoder needs an
+        unbroken stream, and until 27 Dec a loss left no trace: STD-C just would not lock at 4.8 and 6 MS/s."""
+        full, gap = int(getattr(dev, "lost_full", 0)), int(getattr(dev, "lost_gap", 0))
+        was = getattr(self, "_loss_seen", None)
+        self._loss_seen = (id(dev), full, gap)
+        if was is None or was[0] != id(dev):
+            was = (id(dev), 0, 0)
+        d_full, d_gap = full - was[1], gap - was[2]
+        if d_full <= 0 and d_gap <= 0:
+            return
+        fs = float(dev.sample_rate or 1)
+        log.warning("%s at %.2f MS/s lost samples in the last 10 s: %.0f ms because the PC was too slow, %.0f ms on the way from "
+                    "the receiver (USB)", dev.label, fs / 1e6, 1000 * d_full / fs, 1000 * d_gap / fs)
+        if (d_full + d_gap) / fs > 0.02 and now - getattr(self, "_loss_told", 0) > 300:
+            self._loss_told = now
+            self._emit("event", {"level": "warn", "text": f"The main receiver is losing samples at {fs / 1e6:g} MS/s, which spoils "
+                                                          "decoding - choose a lower Sample rate (Settings > Receivers) if it goes on"})
 
     def _look_for_main(self, miss):
         """Is the saved main receiver back?  The scan runs here, off the radio thread (while it ran on that thread, sound

@@ -391,7 +391,12 @@ class SdrplayDevice(BaseDevice):
         self.serial, self.hw, self.name = serial, hw, name
         self.devT = None
         self.params = None
-        self.q = queue.Queue(maxsize=400)
+        self.q = queue.Queue()              # limited by QUEUE_S, not by a count: see _stream
+        self._lost_lock = threading.Lock()
+        self._queued = 0                    # samples waiting in q
+        self._next_num = None               # the sample number the driver should send next
+        self.lost_full = 0                  # samples thrown away because AndySDR was too slow to take them
+        self.lost_gap = 0                   # samples the driver's own numbering says never arrived (USB)
         self.pending = np.zeros(0, np.complex64)
         self.antenna = ""
         self.flags = {"bias_t": False, "fm_notch": False, "dab_notch": False}
@@ -404,6 +409,8 @@ class SdrplayDevice(BaseDevice):
 
     # ----- streaming callbacks (run on the API's thread)
     MAX_CB_SAMPLES = 4_000_000
+    QUEUE_S = 0.5          # how far behind AndySDR may fall before samples are lost.  Was 400 packets whatever the rate, so
+                           # the faster the radio ran the less time it covered - and what was lost was never counted
     _alive = False
 
     def _stream(self, xi, xq, params, num, reset, ctx):
@@ -416,11 +423,23 @@ class SdrplayDevice(BaseDevice):
             if not self._alive:
                 return
             try:
-                i = np.ctypeslib.as_array(xi, shape=(num,)).astype(np.float32)
-                q = np.ctypeslib.as_array(xq, shape=(num,)).astype(np.float32)
-                self.q.put_nowait(((i + 1j * q) * (1.0 / 32768.0)).astype(np.complex64))
-            except queue.Full:
-                pass
+                if params:
+                    first = int(params.contents.firstSampleNum)
+                    if self._next_num is not None and not reset:
+                        gap = (first - self._next_num) & 0xFFFFFFFF
+                        if 0 < gap < self.sample_rate * 10:       # anything bigger is a restarted count, not a loss
+                            self.lost_gap += gap
+                    self._next_num = (first + num) & 0xFFFFFFFF
+                if self._queued + num > self.QUEUE_S * self.sample_rate:
+                    self.lost_full += num
+                    return
+                x = np.empty(num, np.complex64)
+                x.real = np.ctypeslib.as_array(xi, shape=(num,))
+                x.imag = np.ctypeslib.as_array(xq, shape=(num,))
+                x *= np.float32(1.0 / 32768.0)
+                with self._lost_lock:
+                    self._queued += num
+                self.q.put_nowait(x)
             except Exception:
                 swallowed(log, "sdrplay:410")
 
@@ -508,6 +527,7 @@ class SdrplayDevice(BaseDevice):
             del self._old_cbs[:-40]
         self._cbs = CallbackFnsT(StreamCb(self._stream), StreamCb(lambda *a: None), EventCb(self._event))
         self.pending = np.zeros(0, np.complex64)
+        self._next_num = None
         err = None
         for attempt in range(3):             # a radio that was killed mid-stream can need a moment to reset
             try:
@@ -559,6 +579,8 @@ class SdrplayDevice(BaseDevice):
                 b = self.q.get(timeout=1.0)
             except queue.Empty:
                 break
+            with self._lost_lock:
+                self._queued -= len(b)
             out.append(b)
             have += len(b)
         if not out:
