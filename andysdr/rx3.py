@@ -463,6 +463,25 @@ class Rx3:
                 d.stop()
         self._push()
 
+    def centre_signal(self):
+        """The Centre button on the discone: move the tuning onto the nearest signal (see centre.py)."""
+        from . import centre
+        say = lambda lvl, text: self.radio._emit("event", {"level": lvl, "text": "Discone – " + text})
+        if not self.manual or not self.run:
+            say("warn", "Centre: tune it to a frequency by hand first")
+            return
+        if (self.decoder_active() or "") in centre.FIXED:
+            say("warn", "Centre: the decoder that is running needs this exact frequency – stop it first")
+            return
+
+        def moved(off, db, freq):
+            if not self.manual or int(self.m_freq) != freq:
+                return
+            if off is not None and abs(off) >= 5:
+                self.manual_tune(freq=int(round(freq + off)), mode=self.m_mode)
+            say(*centre.words(off, db, freq))
+        self._centre_job = centre.Job(self.m_freq, self.m_mode, self.mrx.bandwidth(), self.center - self.m_freq, moved)
+
     def manual_tune(self, freq=None, mode=None):
         self._auto_hold = 0.0                            # tuned (or HOLD pressed) by hand: stay here
         mode = (mode or "").upper()
@@ -1013,6 +1032,9 @@ class Rx3:
             self._auto_feed(out)                         # Auto ID on the discone too (12 Dec - it only ran on the RSP2)
         except Exception:                                # noqa: BLE001
             log.exception("rx3 auto-identify")
+        cj = getattr(self, "_centre_job", None)
+        if cj is not None and cj.feed(out["iq240"], self.m_freq, (self.mspec.avg, self.center, FS)):
+            self._centre_job = None
         self.m_level = round(float(out["level_db"]), 1)
         # the signal meter on the screen. It used to move only every 3 s, and once more each time the squelch was touched,
         # so moving the squelch looked as if it changed the signal (24 Dec)

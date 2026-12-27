@@ -24,6 +24,7 @@ from .autodetect import SignalClassifier, UNSETTLED
 from .config import DEFAULTS as SETTINGS_DEFAULTS, data_dir, exact_step, on_grid
 from .decoders import DecoderManager, find_exe
 from .pager import PagerStore
+from . import centre
 from .dsp import (AUDIO_RATE, BLOCK_SECONDS, MODES, DisplaySpectrum, display_bytes, Receiver, Spectrum, find_peaks_db,
                   pick_sample_rate)
 from .memory import MemoryBank
@@ -1577,6 +1578,31 @@ class Radio:
             self._push_state(True)
             self._emit("event", {"level": "info", "text": f"AERO: moved {off:+.0f} Hz onto the carrier ({(self.freq) / 1e6:.6f} MHz)"})
         self.call(do)
+
+    def centre_signal(self):
+        """The Centre button: move the tuning onto the nearest signal, on any band (see centre.py)."""
+        def moved(off, db, freq):
+            def do():
+                lvl, text = centre.words(off, db, freq)
+                if off is not None and abs(off) >= 5:
+                    if self.freq != freq:
+                        return                                     # tuned by hand meanwhile: leave it there
+                    self._stop_scan()
+                    self.channel = None
+                    self._tune(int(round(freq + off)))
+                    self._push_state(True)
+                self._emit("event", {"level": lvl, "text": text})
+            self.call(do)
+
+        def start():
+            if self.decoders.active == "aero":
+                self.aero_centre()                                 # it already measures its own carrier all the time
+                return
+            if self.decoders.active in centre.FIXED:
+                self._emit("event", {"level": "warn", "text": "Centre: the decoder that is running needs this exact frequency – stop it first"})
+                return
+            self._centre_job = centre.Job(self.freq, self.mode, self.rx.bandwidth(), -self.offset(), moved)
+        self.call(start)
 
     # ------------------------------------------------------------------ public controls
     def set_frequency(self, f, mode=None):
@@ -3401,6 +3427,9 @@ class Radio:
             out = self.rx.process(iq, self.offset())
             self.level_db = out["level_db"]
             self.sq_open = out["squelch_open"]
+            cj = getattr(self, "_centre_job", None)
+            if cj is not None and cj.feed(out["iq240"], self.freq, (spec_db, self.dev.center, fs)):
+                self._centre_job = None
             self._autogain_tick(time.time())
 
             produce = True

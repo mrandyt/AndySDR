@@ -1336,6 +1336,11 @@ function syncZoomUi() {
 $("zoomIn").onclick = () => setZoom(zoom * 1.6);
 $("zoomOut").onclick = () => setZoom(zoom / 1.6);
 $("zoomFit").onclick = () => { zoom = 1; follow = true; viewC = null; syncZoomUi(); queueDraw(); };
+$("centreBtn").onclick = () => {                      // the tuning goes onto the nearest signal, on the receiver you are looking at
+  if (freqLocked) { toast("Frequency locked — tap 🔓 LOCK to unlock", "info"); return; }
+  const id = window.RXID || "lband";
+  send({ main: true, cmd: "centre", rx: id === "discone" ? "discone" : "main" });
+};
 $("zoomFollow").onchange = (e) => { follow = e.target.checked; if (!follow && spec) viewC = viewOf(spec).c; queueDraw(); };
 
 const WF_NORMAL = { a: -130, b: 120 / 255 }, WF_FINE = { a: -170, b: 170 / 255 };     // byte v of a row = a + b*v dB
@@ -6687,7 +6692,7 @@ const HELP = {
   k_mon: ["MON (monitor)", "Opens the squelch on the receiver you are viewing so you hear the background hiss – handy for checking the aerial, the gain or a weak signal. Press again to go back to your own squelch setting. The key lights green while it is on."],
   scopeside: ["Zoom / Max / Min sliders", "The three sliders on the right of the spectrum and waterfall, like SDR++. Zoom magnifies around the tuned frequency (top = most). Max is the top of the level scale: slide it down to make signals brighter and the trace taller. Min is the bottom: slide it up to hide the background noise. AUTO sets Max and Min from the noise floor by itself; your own settings are remembered after a restart. Double-click a signal on the spectrum or waterfall to tune to its exact centre."],
   hsfind: ["Hotspot dongle finder", "Windows gives the BlueDV / MMDVM hotspot dongle a new COM number when it goes in another USB socket. Find the dongle checks every COM port and shows which one the dongle answers on (with its firmware name), or which port another program such as BlueDV already has open. Use saves that port for AndySDR's own FreeDMR hotspot; set the same port in BlueDV's Setup."],
-  zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. Shift+scroll still steps the tuning frequency."],
+  zoom: ["Zoom", "Magnify the spectrum. On a touch screen stretch two fingers apart to zoom in and pinch to zoom out; on a laptop touchpad do the same pinch gesture; with a mouse hold Ctrl and scroll. When zoomed in, scroll the wheel (or two-finger swipe on the touchpad) up/down to slide the view left/right, or drag it. Click a signal to tune it. Follow keeps the view centred on the frequency you are tuned to; Fit shows everything. ⌖ Centre moves the tuning onto the middle of the nearest signal: click close to one, then press it (it listens for about a second). Shift+scroll still steps the tuning frequency."],
   health: ["Station health", "AndySDR watches its own receivers and tells you (on screen, the tablet app and ntfy) when something goes wrong: a receiver's background noise during a satellite pass jumps 10 dB or more above its usual at the same gain (a loose or wet aerial plug, a damaged lead, a new noise source – a loose SMA once raised it 25-40 dB), the main receiver overloads more than 100 times in 10 minutes, or ADS-B runs for half an hour in the day without hearing one aircraft. Switch it under Settings > Alerts."],
   sigtones: ["Tones under and in FM", "On NFM the display shows the CTCSS tone (CT 94.8) or the DCS code (DCS 023N) a station sends under its voice. Every inverted DCS code is the same signal as another normal one (023I is 047N), so the normal one is shown, as radio programming software lists them. DTMF key tones (0-9 * # A-D) and five-tone selcall (ZVEI-1, CCIR) are read from the audio by themselves, shown as a message and kept in HISTORY. No decoder needs choosing."],
   rds: ["RDS – FM station names", "On WFM (FM broadcast) the display shows the station name, its programme type and the scrolling radio text that the station sends on its 57 kHz RDS subcarrier, e.g. BBC R2 · Pop music · Now playing... Hover over it for the whole text and the PI code. Each new station heard is kept in HISTORY. The RSP2's FM notch (Device settings) weakens broadcast FM, so switch it off if a station shows no name."],
@@ -7123,6 +7128,7 @@ function renderRx4Centre() {                         // the ⌖ button beside th
   const b = $("rx4CentreBtn"); if (!b) return;
   const r4 = window.RX4S || {}, show = (window.RXID || "lband") === "stdc" && !!r4.enabled;
   b.hidden = !show;
+  const cb = $("centreBtn"); if (cb) cb.hidden = !["lband", "discone"].includes(window.RXID || "lband");   // the L-band receiver has its own; the others are not tuned by hand
   const hl = $("rx4HoldLbl"); if (hl) { hl.hidden = !show; if (document.activeElement !== $("rx4Hold")) $("rx4Hold").checked = r4.hold !== false; }
   b.disabled = !(r4.running && r4.off_hz != null);
   b.title = b.disabled ? "Grey until a carrier has been found - wait for the SNR to show." : (r4.off_hz != null ? `The carrier is ${r4.off_hz > 0 ? "+" : ""}${r4.off_hz} Hz from the cursor. Press to move the tuning onto it (the lock carries on).` : "");

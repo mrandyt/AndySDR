@@ -234,13 +234,15 @@ class IqBridge:
             rms = float(np.sqrt(np.mean(np.abs(iq) ** 2))) + 1e-9
             # follow the noise floor slowly; a burst of signal may only nudge it up a little
             self._rms = rms if self._rms == 0.0 else self._rms + 0.05 * (min(rms, self._rms * 1.5) - self._rms)
-            scale = float(np.clip(self.agc_target / self._rms, 1.0, 4000.0))
+            scale = float(np.clip(self.agc_target / self._rms, 1.0, 100000.0))     # was 4000: the RSP2 at 6 MS/s is quieter than that allowed for
         else:
             peak = max(float(np.max(np.abs(iq))), 1e-6) if len(iq) else 1.0
             scale = 127.0 / max(peak, 0.5)                # raw ADC-ish scale; avoid blowing up quiet blocks
         u = np.empty(len(iq) * 2, np.uint8)
-        u[0::2] = np.clip(iq.real * scale + 127.5, 0, 255)
-        u[1::2] = np.clip(iq.imag * scale + 127.5, 0, 255)
+        # + 128, not + 127.5: storing as whole numbers cuts the fraction off, so 127.5 left every sample half a step low.  That
+        # is a false carrier right on the wanted one, and on a quiet stream it cost STD-C about 4 dB (27 Dec)
+        u[0::2] = np.clip(iq.real * scale + 128.0, 0, 255)
+        u[1::2] = np.clip(iq.imag * scale + 128.0, 0, 255)
         return u.tobytes()
 
     def feed(self, iq, fs, offset=0.0):

@@ -1053,6 +1053,8 @@ class Server:
                     msg = await loop.run_in_executor(None, lambda: companion.start(self.s, force=True))
                 if msg:
                     self._reply(c, "event", {"level": "info", "text": msg})
+            elif cmd == "centre":
+                r.rx3.centre_signal() if m.get("rx") == "discone" else r.centre_signal()
             elif cmd == "aero_centre":
                 r.aero_centre()
             elif cmd == "device":
