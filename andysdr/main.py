@@ -28,11 +28,22 @@ _fault_file = None
 
 
 
+def _no_gpu_window():
+    """Draw the window with the processor, not the graphics chip.  On Intel graphics the constantly redrawn scope leaked
+    Windows' graphics memory (pool tag Vi54, dxgmms2.sys): 6 MB a minute, 3.5 GB overnight, all given back when AndySDR
+    closed (28 Dec 2026).  WebView2 reads this variable as it starts; anything already set there is kept."""
+    key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+    have = os.environ.get(key, "")
+    if "--disable-gpu" not in have.split():
+        os.environ[key] = (have + " --disable-gpu").strip()
+
+
 def _start_webview(webview):
     """Start the window with a PERMANENT browser profile.  pywebview's default is private mode, which throws away
     everything the screen remembers (waterfall size, signal meter, filters...) each time AndySDR closes - Andy's
     waterfall size kept resetting (10 Dec 2026)."""
     from .config import data_dir
+    _no_gpu_window()
     try:
         webview.start(private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
     except TypeError:                                    # very old pywebview without these options
