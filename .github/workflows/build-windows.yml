@@ -295,7 +295,8 @@ jobs:
           Set-Content "$d\decoders\my own file.txt" "keep"
           $p = Start-Process Output\AndySDR-Setup.exe -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$d", "/TASKS="
           $p.WaitForExit()
-          $left = $old | Where-Object { Test-Path "$d\$_" }
+          # (the pretend files are 5 bytes: a real library of the same name comes from this very version - icudt79.dll on 28 Dec)
+          $left = $old | Where-Object { (Test-Path "$d\$_") -and (Get-Item "$d\$_").Length -lt 100 }
           if ($left) { Write-Output "::error::the update left old files behind: $left"; exit 1 }
           if (-not (Test-Path "$d\decoders\my own file.txt")) { Write-Output "::error::the update removed a file that was not ours"; exit 1 }
           $root = (Resolve-Path dist\AndySDR).Path
