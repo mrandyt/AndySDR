@@ -286,6 +286,7 @@
     <button class="tab" data-tab="pag">PAGER MESSAGES <span class="tab-badge" id="pagBadge" hidden>0</span></button>
     <button class="tab" data-tab="adsb">ADS-B <span class="tab-badge" id="adsbBadge" hidden>0</span></button>
     <button class="tab" data-tab="ais">AIS SHIPS <span class="tab-badge" id="aisBadge" hidden>0</span></button>
+    <button class="tab" data-tab="aprs">APRS <span class="tab-badge" id="aprsBadge" hidden>0</span></button>
     <button class="tab" data-tab="acars">AIRCRAFT TEXT <span class="tab-badge" id="acarsBadge" hidden>0</span></button>
     <button class="tab" data-tab="hfdl">HFDL <span class="tab-badge" id="hfdlBadge" hidden>0</span></button>
     <button class="tab" data-tab="sonde">SONDES <span class="tab-badge" id="sondeBadge" hidden>0</span></button>
@@ -708,6 +709,48 @@
       </div>
     </div>
     <div class="muted small" id="aisNote"></div>
+  </div>
+
+  <!-- APRS: stations heard by the RT-950 Pro over Bluetooth, or by any receiver with multimon-ng (28 Dec) -->
+  <div class="tabpage" id="tab-aprs">
+    <div class="row wrapline" data-help="rt950">
+      <span class="rxled" style="cursor:default"><span class="led" id="apLed"></span></span><b>RT-950 Pro</b>
+      <label class="mini"><input type="checkbox" id="apOn"> Use it as the APRS receiver (Bluetooth)</label>
+      <select id="apDev" class="inp" title="Which radio. Leave it on Any unless you have two."><option value="">Any RT-950 Pro nearby</option></select>
+      <button class="btn sm" id="apScan" title="Looks for Bluetooth radios near the PC that AndySDR runs on">🔍 Find</button>
+      <span class="adsb-stat" id="apStat"></span>
+    </div>
+    <div class="row wrapline" data-help="aprs">
+      <button class="btn primary" id="apDis" title="Tunes the discone to 144.800 MHz, the APRS channel in Europe, and starts the packet decoder. It stops what the discone was doing.">▶ Listen on the discone (144.800)</button>
+      <label>My callsign <input class="inp" id="apCall" maxlength="10" style="width:7em;text-transform:uppercase" title="Your own radios are shown in gold, and messages to you are picked out"></label>
+      <span class="adsb-stat" id="apCount"></span>
+      <span class="grow"></span>
+      <a class="btn" id="apCsv" href="#" download="aprs-stations.csv">Export CSV</a>
+      <button class="btn danger" id="apClear">Clear</button>
+    </div>
+    <div class="row wrapline adsb-opts">
+      <label>Show <select id="apShow"><option value="">All</option><option value="mine">Mine</option><option value="moving">Moving</option><option value="wx">Weather</option><option value="relay">Repeaters and gateways</option><option value="object">Objects</option></select></label>
+      <label>Hide older than <select id="apAge"><option value="3600">1 hour</option><option value="21600">6 hours</option><option value="99999" selected>1 day</option></select></label>
+      <label><input type="checkbox" id="apTrails" checked> Trails</label>
+      <label><input type="checkbox" id="apNames" checked> Names</label>
+      <input class="inp" id="apFind" type="search" placeholder="Find callsign or text" style="width:14em">
+    </div>
+    <div class="adsb-wrap">
+      <div class="adsb-map">
+        <canvas id="apMap"></canvas>
+        <div class="adsb-maptools"><button class="btn sm" id="apFit" title="Zoom to show all stations">⌖ Fit</button>
+          <button class="btn sm" id="apIn" title="Zoom in">＋ Zoom in</button><button class="btn sm" id="apOut" title="Zoom out">－ Zoom out</button></div>
+        <div class="adsb-maphint muted small">drag = pan · wheel = zoom · click a station for details</div>
+        <div class="adsb-detail" id="apDetail" hidden></div>
+      </div>
+      <div class="tablewrap adsbtab">
+        <table class="grid" id="apTable"><thead><tr></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+    <div class="ap-lists">
+      <div><b>Messages</b><div class="console ap-list" id="apMsgs"></div></div>
+      <div><b>Newest packets</b><div class="console ap-list" id="apPkts"></div></div>
+    </div>
   </div>
 
   <!-- SPACE DATA: telemetry of AO-73 (FUNcube-1) -->
@@ -1748,6 +1791,7 @@
 <script src="rx2.js"></script>
 <script src="rx3radio.js"></script>
 <script src="lbandscan.js"></script>
+<script src="aprs.js"></script>
 <script src="settings.js"></script>
 <script src="phone.js"></script>
 </body>

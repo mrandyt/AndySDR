@@ -933,6 +933,7 @@ class IssRx3(PassRx3):
         self._pics = set()
         self.decoders.space = getattr(radio, "space", None)
         self.decoders.packets = getattr(radio, "packets", None)
+        self.decoders.aprs = getattr(radio, "aprs", None)
 
     def cfg(self):
         s, rx3 = self.s, getattr(self.radio, "rx3", None)

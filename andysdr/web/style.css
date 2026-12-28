@@ -2266,3 +2266,16 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .sp-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); margin-top: 4px; }
 .sp-key svg { vertical-align: middle; }
 .sp-msg { background: var(--panel2); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* APRS tab (28 Dec): messages and packets side by side under the map */
+.ap-lists { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; margin-top: 10px; }
+.ap-list { height: 210px; margin-top: 4px; overflow-y: auto; white-space: normal; font-size: 12.5px; line-height: 1.5; }
+.ap-list div { padding: 1px 0; overflow-wrap: anywhere; }
+.ap-list .t { opacity: .65; margin-right: 6px; }
+.ap-list .me { color: #ffcc33; }
+.ap-list b { font-weight: 600; }
+#apTable td.nw { white-space: nowrap; }
+#apTable td.sym { font-size: 15px; text-align: center; }
+#apTable tr.mine td b { color: #d99a00; }
+#apTable td.say { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .ap-lists { grid-template-columns: 1fr; } }

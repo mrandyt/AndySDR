@@ -132,6 +132,15 @@ function send(o) {
       toast("Above 30 MHz – using the discone (the RSP2 is HF only)", "info");
     }
   }
+  // L-band is running on the RSP2: airband, VHF and UHF go to the discone, so L-band carries on (Andy, 28 Dec: an aircraft
+  // text button took the RSP2 to 131.725 MHz and L-band was gone for 40 minutes - "I thought it would do that for me?")
+  if (o && !o.main && id === "lband" && lbandBusy()) {
+    const vhf = (f) => +f > 30e6 && +f < 1.4e9, c = o.cmd === "recall" && typeof MEM !== "undefined" && MEM ? ((MEM.banks[o.bank] || {}).channels || {})[o.ch] : null;
+    if ((o.cmd === "tune" && vhf(o.freq)) || (o.cmd === "search" && +o.start >= 24e6 && vhf(o.stop)) || (o.cmd === "decoder" && o.id !== "adsb" && DEC_DISCONE_WHEN_HF.includes(o.id)) || (c && vhf(c.freq))) {
+      setRxView("discone"); id = "discone";
+      toast("Using the discone, so L-band carries on on the RSP2", "info");
+    }
+  }
   // each band to the receiver with the antenna for it (14 Dec: the discone tuned to 1537.1 MHz showed only noise and it
   // looked as if L-band was lost - "I thought it would switch over automatically")
   if (o && !o.main && o.cmd === "tune" && id !== "lband" && id !== "stdc" && +o.freq > 0) {
@@ -250,6 +259,7 @@ const RX_ACTIONS = { tune: "tune", gain: "gain", squelch: "squelch" };
 const DEC_RX = { adsb: "discone", vdl2: "discone", hfdl: "lband", aero: "lband", goes: "lband", metop: "lband", lrpt: "lband", meshsdr: "discone", ism: "lband", tetra: "discone", tetrapol: "discone" };
 // with the RSP2 kept for HF (Andy, 12-13 Dec) every VHF / UHF decoder runs on the discone, whichever receiver you are viewing;
 // the HF ones (WEFAX, FT8, WSPR, RTTY, MORSE, SSTV) stay on the RSP2 and its loop
+const lbandBusy = () => S.decoder === "aero" && !S.hf_only && (window.RXS || []).some((r) => r.id === "discone" && r.running);
 const DEC_DISCONE_WHEN_HF = ["dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "adsb", "vdl2"];
 function viewDecoder(id) {                            // the decoder running on a receiver ("" = none)
   id = id || window.RXID || "lband";
@@ -480,6 +490,8 @@ function onJSON(m) {
     case "mesh_ble": meshBleFound(d); break;
     case "adsb": onAdsb(d); break;
     case "ais": onAis(d); break;
+    case "aprs": if (window.onAprs) onAprs(d); break;
+    case "rt950": if (window.onRt950) onRt950(d); break;
     case "zombie": onZombie(d); break;
     case "space": spaceOn(d); break;
     case "space_live": SPACE.live = d; spaceStat(); break;
@@ -552,6 +564,8 @@ function onHello(h) {
   if (h.hfdl_log) { HFDL.rows = h.hfdl_log; hfdlList(); }
   if (h.rtty_log) { RTTY.rows = h.rtty_log; rttyList(); }
   if (h.ais) onAis(h.ais);
+  if (h.rt950 && window.onRt950) onRt950(h.rt950);
+  if (h.aprs && window.onAprs) onAprs(h.aprs);
   if (h.zombie) onZombie(h.zombie);
   $("chkZipLink").href = `/api/diagnostics.zip?token=${encodeURIComponent(token)}`;
   $("chkZipLink").hidden = !!isLocal; $("chkZipLocal").hidden = !isLocal;
@@ -2317,6 +2331,7 @@ function tabEffects(name) {
   if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
   if (name === "zomb") { send({ cmd: "zombie_status" }); zombRender(); }
   if (name === "space") { send({ cmd: "space_status" }); spaceRender(); pkRender(); }
+  if (name === "aprs" && window.aprsShown) setTimeout(aprsShown, 0);
   if (name === "ais") setTimeout(() => { $("aisBadge").hidden = true; aisStat(); aisRenderTable(); aisDraw(); }, 0);
   if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
   if (name === "navtex") { NVX.unseen = 0; $("nvxBadge").hidden = true; nvxFetch(); nvxRender(); }
@@ -2410,7 +2425,7 @@ const TAB_GROUPS = [
   ["LISTEN", "Memory channels, live search, band plan and repeaters", ["mem", "act", "bp", "rep"]],
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
-  ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
+  ["DATA & MESSAGES", "Pagers, aircraft, ships, APRS, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "aprs", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
   ["SATELLITES", "Satellite passes on the second receiver (Nooelec), readings from AO-73 and CANVAS in orbit, and the zombie satellites", ["space", "rx2", "zomb"]],
   ["PICTURES & AUDIO", "Weather pictures, sound recordings and unknown signals you saved", ["img", "rec", "unk"]],
 ];
@@ -3242,7 +3257,11 @@ $("acarsInfoClose").onclick = () => ($("acarsModal").hidden = true);
 $("acarsModal").addEventListener("click", (e) => { if (e.target === $("acarsModal")) $("acarsModal").hidden = true; });
 $("sondeTable").addEventListener("click", (e) => { const f = e.target.closest("td.f[data-f]"); if (f) send({ cmd: "tune", freq: +f.dataset.f }); });
 $("acarsFreqs").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "AM" }); setTimeout(() => send({ cmd: "decoder", id: "acars" }), 150); } });
-$("acarsStart").onclick = () => send({ cmd: "decoder", id: "acars" });
+$("acarsStart").onclick = () => {                      // ACARS is only on 129-137 MHz: from anywhere else, go to the main European channel first
+  const f = vfoFreq(), there = f >= 129e6 && f <= 137e6;
+  if (!there) send({ cmd: "tune", freq: 131725000, mode: "AM" });
+  setTimeout(() => send({ cmd: "decoder", id: "acars" }), there ? 0 : 150);
+};
 $("vdl2Freqs").addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (b) { send({ cmd: "tune", freq: +b.dataset.f, mode: "DIG25" }); setTimeout(() => send({ cmd: "decoder", id: "vdl2" }), 150); } });
 $("vdl2Start").onclick = () => send({ cmd: "decoder", id: "vdl2" });
 $("aeroFreqs").innerHTML = AERO_CH.map((c) => c[1] === "scan" ? `<button class="btn sm" data-m="scan" title="${c[2]}">🔍 Scan L-band</button>` : chBtn(c[0], c[3] || "", `data-f="${c[0]}" data-m="${c[1]}"`, `Reported on Alphasat (25°E): ${c[2]}. Channels move – check the waterfall for a narrow carrier.`)).join("");
@@ -6846,6 +6865,8 @@ const HELP = {
   mpt: ["MPT1327 trunking", "MPT1327 is the UK trunked radio system still used by some taxi firms, utilities and councils (around 176.5-184.5 and 201.5-207.5 MHz, also 162.5 and 420-440 MHz). Its control channel is a continuous burbling data signal; tune it in NFM and the display shows MPT1327 control. Calls being set up appear as a message (e.g. 12/2001 calling 12/1234, channel 345) and in HISTORY. Addresses are PREFIX/IDENT. Following calls onto their traffic channel needs the system's channel plan and is not done yet."],
   scope: ["Spectrum & waterfall", "Live picture of the radio band around you. The top graph shows signal strength across the received bandwidth; the waterfall below shows history – transmissions appear as bright streaks. Click anywhere to tune there; pinch or Ctrl+scroll to zoom (see Zoom). Drag an edge of the red shading to make the filter wider or narrower (zoom in first if it is too thin to grab; not on WFM). Peak draws a violet line at the strongest level seen, so short bursts stay visible; Clear starts it again. The red line and shading show the channel you are listening to. 'Range' and 'Top' set the display contrast."],
   banks: ["Memory banks", "10 banks × 100 channels = 1000 memories. Click a bank to view it, right-click to include/exclude it from scanning. In the table: click a frequency or ▶ to listen, click the name to rename, change mode/decoder in the drop-downs, tick L/O to lock out, PRI to make it the priority channel, ✕ to delete."],
+  aprs: ["APRS", "Radio amateurs send short packets with their position, weather, messages and events on 144.800 MHz (all of Europe). The map shows who has been heard in the last day; your own callsign is in gold. Two ways to receive them: a Radtel RT-950 Pro handheld over Bluetooth, which leaves every dongle free, or Listen on the discone. A station marked direct was heard without a repeater in between. AndySDR only listens: it never sends. Every packet also goes into a daily file in the aprs folder of the data folder."],
+  rt950: ["RT-950 Pro handheld", "The Radtel RT-950 Pro has a packet modem inside. AndySDR connects to it over Bluetooth and reads every APRS packet the radio hears. On the radio: tune one side to 144.800 MHz, switch Bluetooth on, and in the APRS menu switch APRS and KISS TNC on. It needs firmware 0.28 or newer, and must be within about 10 metres of the PC that AndySDR runs on. Only one device can be connected at a time, so close the phone app first. AndySDR does not change anything in the radio and does not transmit through it."],
   ais: ["AIS ships", "AIS is the radio beacon every large ship and many boats carry (VHF 161.975 and 162.025 MHz). Choose the receiver (RSP2 if the discone is plugged into it, or the discone's own dongle) and press Start AIS: it tunes to both AIS channels, and each ship that is heard appears on the map and in the table with its name, type, speed, course and position. A ship reports where it is every few seconds to a few minutes, so give it a minute or two. Range is about line of sight - near the coast or a river, 20-40 miles for ships, less indoors. Stop ends it (the discone dongle goes back to what it was doing before; the RSP2 stays where it is). Ships only appear if you can hear them: no ships means no AIS signal reached the aerial, not a fault."],
   aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
   aismap: ["AIS map", "Your own position (set in the ADS-B tab) is marked. Ships are coloured by type and point the way they are heading. Drag to move the map, wheel or the + / − buttons to zoom, Fit zooms to all ships. Click a ship to see its details underneath. The map picture needs internet; without it you still get the ships on a plain grid."],

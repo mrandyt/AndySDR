@@ -376,6 +376,7 @@ class Rx3:
                 d.on_dsd_line = heard
             else:
                 d.on_dsd_line = self._want_line
+            d.aprs = getattr(r, "aprs", None)            # packets heard by the discone show in the APRS tab
             self.decoders = d
         return self.decoders
 

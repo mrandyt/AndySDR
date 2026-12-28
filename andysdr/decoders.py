@@ -389,6 +389,8 @@ class DecoderManager:
         self.fc_frames = 0         # frames (AO-73) or packets (CANVAS) since it started
         self.satpkt = None         # ax25sat.PacketDecoder (CANVAS) while it runs
         self.packets = None        # set by the radio: ax25sat.PacketLog, where its packets are kept
+        self.aprs = None           # set by the radio: aprs.AprsTable, the stations and their map
+        self._aprs_lines = None
         self.hfdl_status = {}
         self.hfdl_log = []         # newest non-ACARS HFDL messages (squitters, logons, position reports)
         self.rtty_log = []         # newest RTTY lines (DWD weather text): kept so a reloaded page or another screen shows them too
@@ -745,7 +747,8 @@ class DecoderManager:
                 args.append("-")
                 self.proc = _popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT)
-                out_cb = self._pager_line if dec_id == "pager" else self.log
+                out_cb = self._pager_line if dec_id == "pager" else self._data_line
+                self._aprs_lines = None
                 _Reader(self.proc.stdout, out_cb,
                         lambda l: not l.startswith(("multimon-ng", "Enabled", "Available", "(C)"))).start()
                 self._start_feeder()
@@ -940,6 +943,21 @@ class DecoderManager:
             self.log("rtl_433 stopped by itself – see the lines above; press Start again after fixing the cause", "warn")
             if self.ism:
                 self.ism.set_status(False, 0, "rtl_433 stopped by itself")
+
+    APRS_RX = {"": "RSP2", "rx2": "Dipole", "rx3": "Discone"}
+
+    def _data_line(self, line):
+        """Packet radio, tones and alerts: into the log, and APRS packets into the APRS tab as well."""
+        self.log(line)
+        if self.aprs is None:
+            return
+        try:
+            if self._aprs_lines is None:
+                from .aprs import MultimonLines
+                self._aprs_lines = MultimonLines(lambda f: self.aprs.add(f, self.APRS_RX.get(getattr(self, "tag", "") or "", "RSP2")))
+            self._aprs_lines.line(str(line))
+        except Exception:                                # noqa: BLE001 - an odd packet must not stop the decoder
+            swallowed(log, "decoders:aprs")
 
     def _pager_line(self, line):
         self.log(line)

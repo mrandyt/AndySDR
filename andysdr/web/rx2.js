@@ -103,7 +103,7 @@ function rxStripRender() {
     ${rx4Chip()}
     ${rx5Chip()}`;
   const ant = rx2$("rxsAnt");
-  if (ant) { ant.onclick = (e) => e.stopPropagation(); ant.onchange = () => send({ cmd: "device_setting", key: "antenna", value: ant.value }); }
+  if (ant) { ant.onclick = (e) => e.stopPropagation(); ant.onchange = () => send({ cmd: "device_setting", key: "antenna_now", value: ant.value }); }
   const g3 = el.querySelector("[data-go3]");
   if (g3) g3.onclick = () => { const c = document.getElementById("rx3Card"); if (c) c.open = true; window.showSettings("receivers", "rx3Card"); };
   const g5 = el.querySelector("[data-go5]");

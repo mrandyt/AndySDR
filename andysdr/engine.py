@@ -206,6 +206,13 @@ class Radio:
         from .ax25sat import PacketLog
         self.packets = PacketLog(data_dir(), self._emit)  # packets of CANVAS
         self.decoders.packets = self.packets
+        from .aprs import AprsTable                      # APRS stations: from the RT-950 Pro over Bluetooth, or multimon-ng on any receiver
+        self.aprs = AprsTable(data_dir(), self._emit, pos_fn=lambda: (settings.get("adsb_lat"), settings.get("adsb_lon"))
+                              if settings.get("adsb_lat") is not None and settings.get("adsb_lon") is not None else None,
+                              call_fn=lambda: settings.get("aprs_call") or settings.get("bm_callsign") or "")
+        self.decoders.aprs = self.aprs
+        from .rt950 import Rt950Link
+        self.rt950 = Rt950Link(settings, self.aprs, self._emit)
         self.adsb = Adsb(settings, self._emit)
         from .ais import AisTable                       # ships heard by the discone's AIS job (2.2.8)
         self.ais = AisTable(pos_fn=lambda: (settings.get("adsb_lat"), settings.get("adsb_lon"))
@@ -347,6 +354,8 @@ class Radio:
         threading.Timer(12.0, lambda: self.rx4.restart()).start()
         threading.Timer(14.0, lambda: self.rx5.restart()).start()
         threading.Timer(20.0, lambda: self.resume_run()).start()
+        if self.rt950.cfg()["on"]:
+            threading.Timer(10.0, lambda: self.rt950.start()).start()
         self.biasmon = BiasMonitor()
         self._bias_emit = 0.0
         from .meshlink import MeshLink
@@ -440,6 +449,11 @@ class Radio:
             self.mesh.stop()
         except Exception:
             swallowed(log, "engine:238")
+        try:
+            self.rt950.shutdown()
+            self.aprs.save(True)
+        except Exception:
+            swallowed(log, "engine:rt950")
         self.running = False
         if self.thread:
             self.thread.join(timeout=3)
@@ -739,6 +753,7 @@ class Radio:
 
     LOCK_KEEP_RESTART_S = 150      # STD-C / AERO unlocked this long on one frequency: restart its decoder once
     LOCK_KEEP_GAP_S = 600          # ... and not again for this long (a weak channel is not hammered)
+    LOCK_AFTER_CENTRE_S = 45       # it locks within 25 s of an auto-centre, or it is stuck on the old place (28 Dec: 3 minutes of nothing)
 
     def _lock_keeper(self, now):
         """Keeps L-band decoding locked without ever moving you off the channel you chose. While locked it remembers the
@@ -758,10 +773,13 @@ class Radio:
                 last = self.s.get("aero_last_lock") or {}
                 if abs((last.get("freq") or 0) - f) > 500 or now - (last.get("t") or 0) > 60:
                     self.s["aero_last_lock"] = {"freq": f, "sub": getattr(self.decoders, "sub", "") or "auto", "t": now}
+                    self._learn_lock(f, now)
                 return
             m = a.measurement() if hasattr(a, "measurement") else None
             snr = (m[1] if m and len(m) > 1 else None) if m else None
-            if (now - lk["since"] > self.LOCK_KEEP_RESTART_S and now - lk["restarted"] > self.LOCK_KEEP_GAP_S
+            moved = getattr(self, "_recentre_t", 0) or 0
+            stuck = lk["since"] <= moved and lk["restarted"] < moved and now - moved > self.LOCK_AFTER_CENTRE_S
+            if ((stuck or (now - lk["since"] > self.LOCK_KEEP_RESTART_S and now - lk["restarted"] > self.LOCK_KEEP_GAP_S))
                     and snr is not None and snr >= 6):          # only when a carrier is really there to lock on to
                 lk["restarted"] = now
                 sub = getattr(self.decoders, "sub", "") or "auto"
@@ -770,6 +788,35 @@ class Radio:
                 self.call(lambda: self.decoders.start("aero", sub))
         except Exception:                                  # noqa: BLE001
             log.exception("lock keeper")
+
+    @staticmethod
+    def _chan5(f):
+        return str(int(round(f / 5000.0)) * 5000)            # L-band channels are 5 kHz apart
+
+    LBAND = (1.5e9, 1.7e9)
+
+    def _learn_lock(self, f, now):
+        """Where each L-band channel really is on this receiver (its crystal puts all of them off by the same small part), and
+        which aerial input it came in on."""
+        ant = str(getattr(self, "_ant_now", None) or self.s.get("antenna") or "")
+        if ant and ant != self.s.get("antenna_lband"):
+            self.s["antenna_lband"] = ant
+        d = {k: v for k, v in (self.s.get("aero_locks") or {}).items() if now - v.get("t", 0) < 14 * 86400}
+        d[self._chan5(f)] = {"freq": int(f), "t": now, "dev": getattr(self.dev, "key", "")}
+        self.s["aero_locks"] = dict(sorted(d.items(), key=lambda kv: -kv[1]["t"])[:30])
+
+    def _lock_start(self, f, now=None):
+        """The channel button says 1537.100, this RSP2 locks on 1537.1018: start there, and the decoder locks at once instead of being
+        moved while it is searching."""
+        now = now or time.time()
+        v = (self.s.get("aero_locks") or {}).get(self._chan5(f))
+        if v is None:
+            last = self.s.get("aero_last_lock") or {}
+            v = dict(last, dev=getattr(self.dev, "key", "")) if last.get("freq") else None
+        if not v or v.get("dev") != getattr(self.dev, "key", "") or now - v.get("t", 0) > 14 * 86400 or not 50 < abs(v["freq"] - f) <= AUTO_CENTRE_MAX:
+            return None
+        log.info("L-band: %.4f MHz locked on %.4f MHz last time: starting there", f / 1e6, v["freq"] / 1e6)
+        return int(v["freq"])
 
     def _warmup_tick(self, now):
         """Cold-start drift: while AERO / STD-C is locking, keep the VFO on the carrier by itself and learn the drift."""
@@ -863,9 +910,11 @@ class Radio:
         hf = str(self.s.get("antenna_hf") or "")
         # ADS-B on the RSP2: the input the 1090 MHz aerial is plugged into (the HF loop stays on its own port)
         ad = str(self.s.get("adsb_antenna") or "") if (f >= self.HF_LIMIT and getattr(getattr(self, "decoders", None), "active", None) == "adsb") else ""
-        if not (hf or ad) or not self.dev:
+        # L-band: the input it locked on last time (28 Dec: the box was changed on shortwave, and L-band came back on the HF loop)
+        lb = str(self.s.get("antenna_lband") or "") if self.LBAND[0] <= f <= self.LBAND[1] else ""
+        if not (hf or ad or lb) or not self.dev:
             return False
-        want = ad or (hf if f < self.HF_LIMIT else str(self.s.get("antenna") or ""))
+        want = ad or lb or (hf if f < self.HF_LIMIT else str(self.s.get("antenna") or ""))
         if not want or want == getattr(self, "_ant_now", None):
             return False
         try:
@@ -2042,8 +2091,16 @@ class Radio:
 
     def device_setting(self, key, value):
         def do():
+            if key == "antenna_now":                         # the box on the receiver's strip: the input for the band you are on
+                key_ = "antenna_hf" if self.s.get("antenna_hf") and self.freq < self.HF_LIMIT else "antenna"
+                if self.LBAND[0] <= self.freq <= self.LBAND[1]:
+                    self.s["antenna_lband"] = value
+                self.device_setting(key_, value)
+                return
             if key == "antenna":
                 self.s["antenna"] = value
+                if self.s.get("antenna_lband") and self.LBAND[0] <= self.freq <= self.LBAND[1]:
+                    self.s["antenna_lband"] = value
                 self._ant_now = None
                 if not (self.s.get("antenna_hf") and self.freq < self.HF_LIMIT):
                     self.dev.set_antenna(value)
@@ -2242,7 +2299,7 @@ class Radio:
                 self.channel = None
                 lo, hi = aero.BAND_MHZ
                 f = self.freq if lo * 1e6 <= self.freq <= hi * 1e6 else int(aero.CHANNELS[0]["mhz"] * 1e6)
-                f = self._warmup_preapply(f)                  # cold start: shift onto the carrier using the learned drift
+                f = self._lock_start(f) or self._warmup_preapply(f)   # where it locked last time; else a cold start: shift by the learned drift
                 self._tune(f, "DIG25", force=True)            # IQ decoder: the receiver is re-centred, the VFO stays on the channel
                 self.decoders.start(dec_id, sub)
             else:

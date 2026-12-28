@@ -399,7 +399,7 @@ class Server:
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
             for c in targets:
-                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live", "space_live", "packets_live")))
+                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live", "space_live", "packets_live", "aprs", "rt950")))
 
     # ---------------------------------------------------------------- HTTP
     async def handle(self, reader, writer):
@@ -743,6 +743,7 @@ class Server:
             "lastheard": r.lastheard.snapshot(), "dmrdb": r.dmrdb.status(), "repeaters": r.repeaters.status(),
             "adsb": r.adsb.snapshot(),
             "zombie": r.zombies.status(),
+            "aprs": r.aprs.snapshot(), "rt950": r.rt950.status(),
             "ais": {"ships": r.ais.snapshot(), "stats": r.ais.stats(), "active": _ais_src(r) is not None, "src": _ais_src(r), "rx": "dongle" if r.s.get("rsp2_hf_only") else (r.s.get("ais_rx") or "rsp2")},
             "ft8": r.decoders.ft8_history[-300:],
             "stdc": list(getattr(r.decoders, "stdc_recent", [])),
@@ -1571,6 +1572,20 @@ class Server:
                 r.adsb_on_rsp2(bool(m.get("on")), str(m.get("antenna") or ""))
             elif cmd == "adsb_clear":
                 r.adsb.clear()
+            elif cmd == "aprs_status":
+                self._reply(c, "aprs", r.aprs.snapshot())
+                self._reply(c, "rt950", r.rt950.status())
+            elif cmd == "aprs_clear":
+                r.aprs.clear()
+            elif cmd == "aprs_call":
+                r.s["aprs_call"] = re.sub(r"[^A-Za-z0-9/-]", "", str(m.get("call") or "")).upper()[:10]
+                r.s.save()
+                self._reply(c, "aprs", r.aprs.snapshot())
+            elif cmd == "rt950_cfg":                     # stopping waits for Bluetooth to let go: not on the server's own thread
+                on, adr = m.get("on"), m.get("address")
+                await asyncio.get_running_loop().run_in_executor(None, lambda: r.rt950.configure(on=None if on is None else bool(on), address=adr))
+            elif cmd == "rt950_scan":
+                r.rt950.scan()
             elif cmd == "ais_clear":
                 r.ais.clear()
             elif cmd == "ais_start":
