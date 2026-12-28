@@ -259,7 +259,20 @@ function viewDecoder(id) {                            // the decoder running on 
 }
 const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 ADS-B", stdc: "L-band \u00b7 STD-C", adsb: "ADS-B \u00b7 1090 MHz" };
 function syncMainRxName() {              // 20 Dec: the HF test runs on the V4L (serial HFV4L) as Receiver 1, so the lights and list must not call it the RSP2
-  RX_NAMES.lband = /HFV4L/i.test((typeof DEV !== "undefined" && DEV && DEV.label) || "") ? "V4L \u00b7 HF loop" : "RSP2 \u00b7 HF loop";
+  // 28 Dec: with the L-band patch on the RSP2 the list still said "RSP2 · HF loop", so "L-band · STD-C" (the old dongle) looked like the one to pick
+  const lb = typeof S !== "undefined" && S && S.freq >= 1.4e9;
+  RX_NAMES.lband = (/HFV4L/i.test((typeof DEV !== "undefined" && DEV && DEV.label) || "") ? "V4L" : "RSP2") + (lb ? " \u00b7 L-band" : " \u00b7 HF loop");
+}
+/* Receivers 4 (L-band dongle) and 5 (ADS-B dongle) are only in the server's list while they are switched on. The screen
+   remembers the one you last looked at, so after the L-band dongle was switched off (its patch moved to the RSP2) every
+   start opened on it: "idle - no spectrum to show yet", with the RSP2 receiving behind it (Andy, 28 Dec). */
+const RX_OPTIONAL = { stdc: "The L-band dongle", adsb: "The ADS-B dongle" }, RX_GONE_MS = 4000;
+const rxListed = (id) => !RX_OPTIONAL[id] || (window.RXS || []).some((r) => r.id === id);
+function rxViewCheck() {
+  const id = window.RXID || "lband";
+  if (rxListed(id) || performance.now() - (setRxView.at || -1e9) < RX_GONE_MS) return;     // just picked: it may still be starting
+  setRxView("lband");
+  toast(`${RX_OPTIONAL[id]} is switched off \u2013 showing the ${RX_NAMES.lband.split(" ")[0]}`, "info");
 }
 try { window.RXID = localStorage.getItem("andysdr.rxview") || "lband"; } catch (e) { window.RXID = "lband"; }
 if (!RX_NAMES[window.RXID]) window.RXID = "lband";
@@ -342,7 +355,7 @@ function vfoNote(o) {                                          // called for eve
 function vfoFreq() { const l = disconeLive(); if (l && l.f) return vfoPend(l.f); const r = rxView(); return vfoPend((window.RXID || "lband") !== "lband" && r ? (r.freq || 0) : (S.freq || 0)); }
 function vfoMode() { const l = disconeLive(); if (l && l.m) return String(l.m).toUpperCase(); const r = rxView(); return (window.RXID || "lband") !== "lband" && r ? (r.mode || "").toUpperCase() : (S.mode || ""); }
 function setRxView(id) {
-  window.RXID = id;
+  window.RXID = id; setRxView.at = performance.now();
   try { decApplyFilter(); } catch (e) { /* the log filter is not ready yet */ }
   try { localStorage.setItem("andysdr.rxview", id); } catch (e) { /* private mode */ }
   smooth = null; wfReset();   // start the trace and waterfall fresh for the new receiver
@@ -390,6 +403,7 @@ function renderRxLights() {
   syncMainRxName();
   const sel = $("tRxSel");
   if (sel) sel.querySelectorAll("option").forEach((o) => { const t = rxLabel(o.value); if (t && o.textContent !== t) o.textContent = t; });
+  const lg = document.querySelector('#decSrc option[value="lband"]'); if (lg && lg.textContent !== RX_NAMES.lband) lg.textContent = RX_NAMES.lband;   // the log's Show box uses the same name
   const box = $("tRxLeds"); if (!box) return;
   box.innerHTML = (window.RXS || []).map((r) => {
     const cls = rxLightClass(r);
@@ -426,7 +440,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "receivers": if (Array.isArray(d)) { window.RXS = d; { const sel = $("tRxSel"), h5 = d.some((r) => r.id === "adsb") || window.RXID === "adsb"; if (sel && h5 !== !!sel.querySelector('option[value="adsb"]')) renderTopRx(); } renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; rxViewCheck(); { const sel = $("tRxSel"); if (sel && Object.keys(RX_OPTIONAL).some((o) => (rxListed(o) || window.RXID === o) !== !!sel.querySelector(`option[value="${o}"]`))) renderTopRx(); } renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); hfdlRender(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -2681,7 +2695,8 @@ const DECSRC = { lband: 0, stdc: 0, discone: 0, meteor: 0 };
 function decSrcOf(text, rxTag) {
   if (rxTag === "rx3") return "discone";
   if (rxTag === "rx2") return "meteor";
-  if (/^(Receiver 4:|STD-C)/.test(text || "")) return "stdc";     // the L-band dongle (STD-C safety bulletins and its SatDump lines)
+  if (/^Receiver 4:/.test(text || "")) return "stdc";              // the L-band dongle's own lines
+  if (/^STD-C/.test(text || "")) return window.RXS && !rxListed("stdc") ? "lband" : "stdc";   // STD-C bulletins: from that dongle, or from the RSP2 when it is off
   if (/^Receiver 3:/.test(text || "")) return "discone";           // the discone's own status lines ("Receiver 3: manual radio on ...")
   if (/^(Receiver 2:|Second receiver)/.test(text || "")) return "meteor";
   return "lband";                                                  // everything else is the main radio (RSP2)
@@ -4569,8 +4584,8 @@ function topRxName(d) {
 function renderTopRx() {
   const sel = $("tRxSel"); if (!sel) return;
   syncMainRxName();
-  const have5 = (window.RXS || []).some((r) => r.id === "adsb") || window.RXID === "adsb";   // Receiver 5 is listed once it is switched on
-  sel.innerHTML = Object.entries(RX_NAMES).filter(([v]) => v !== "adsb" || have5).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+  // Receivers 4 and 5 are listed once they are switched on
+  sel.innerHTML = Object.entries(RX_NAMES).filter(([v]) => rxListed(v) || window.RXID === v).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
   sel.value = window.RXID || "lband";
   renderRxLights();
 }
