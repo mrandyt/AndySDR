@@ -282,6 +282,34 @@ jobs:
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.v }}" installer.iss
 
+      # An update installs over the old copy: the old library must go, everything new and your own files must stay, and it must start
+      - name: Update test (install over an old copy)
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          if (-not (Test-Path Output\AndySDR-Setup.exe)) { Write-Output "::warning::no installer to test"; exit 0 }
+          $d = "C:\AndySDR-uptest"
+          New-Item -ItemType Directory -Force "$d\_internal\soapy\bin", "$d\decoders" | Out-Null
+          $old = "_internal\mkl_core.3.dll", "_internal\mkl_avx2.3.dll", "_internal\icudt79.dll", "_internal\tbb12.dll", "_internal\soapy\bin\libiomp5md.dll"
+          foreach ($f in $old) { Set-Content "$d\$f" "old" }
+          Set-Content "$d\decoders\my own file.txt" "keep"
+          $p = Start-Process Output\AndySDR-Setup.exe -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$d", "/TASKS="
+          $p.WaitForExit()
+          $left = $old | Where-Object { Test-Path "$d\$_" }
+          if ($left) { Write-Output "::error::the update left old files behind: $left"; exit 1 }
+          if (-not (Test-Path "$d\decoders\my own file.txt")) { Write-Output "::error::the update removed a file that was not ours"; exit 1 }
+          $root = (Resolve-Path dist\AndySDR).Path
+          $miss = (Get-ChildItem $root -Recurse -File).FullName | Where-Object { -not (Test-Path -LiteralPath ($d + $_.Substring($root.Length))) }
+          if ($miss) { Write-Output "::error::missing after the update: $($miss | Select-Object -First 5)"; exit 1 }
+          Start-Process "$d\AndySDR.exe" -ArgumentList "--server", "--port", "8098"
+          $ok = $false
+          foreach ($i in 1..40) { try { if ((Invoke-WebRequest http://127.0.0.1:8098/ -UseBasicParsing -TimeoutSec 3).Content -match "AndySDR") { $ok = $true; break } } catch { }; Start-Sleep 2 }
+          Get-Process AndySDR -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $ok) { Write-Output "::error::the updated copy does not start"; exit 1 }
+          $mb = [math]::Round((Get-ChildItem $d -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Write-Output "::notice::Update test passed: old library removed, starts, $mb MB installed"
+          exit 0
+
       - uses: actions/upload-artifact@v4
         with:
           name: AndySDR-windows

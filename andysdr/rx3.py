@@ -705,7 +705,15 @@ class Rx3:
         return [d for d in found if d.key not in taken and getattr(d, "index", None) not in tidx]
 
     # ---------------------------------------------------------------- running
+    def _on_iss(self):
+        """The receiver that has borrowed this dongle for an ISS picture pass, or None."""
+        r = getattr(getattr(self, "radio", None), "issrx", None)
+        return r if r is not None and r.busy() else None
+
     def restart(self):
+        if self._on_iss() is not None:                   # the dongle is on an ISS pass: the scheduler restarts this afterwards
+            self._push()
+            return
         self.stop()
         c = self.cfg()
         if not c["enabled"] or not c["device"]:
@@ -1705,6 +1713,12 @@ class Rx3:
             log.info(text)
 
     def status(self):
+        st, iss = self._status(), self._on_iss()
+        if iss is not None:
+            st.update(iss.on_screen())
+        return st
+
+    def _status(self):
         c = self.cfg()
         return dict(c, running=self.run, error=self.error, level=self.level, mode=self.mode,
                     doing=NAMES.get(self.mode, "") if self.run else "", detail=self.detail if self.run else "",

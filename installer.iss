@@ -26,6 +26,22 @@ RestartApplications=no
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: checkedonce
 Name: "firewall"; Description: "Allow other PCs on my network to use AndySDR (Windows Firewall rule, private networks)"; Flags: checkedonce
 
+; 28 Dec 2026: Intel's maths library (MKL) and what came with it left the program in 2.3.52, but Setup only adds and overwrites,
+; so an update kept about 640 MB of old files.  These are deleted before the new files are copied: program libraries only.
+[InstallDelete]
+Type: files; Name: "{app}\_internal\mkl_*.dll"
+Type: files; Name: "{app}\_internal\icu*.dll"
+Type: files; Name: "{app}\_internal\tbb*.dll"
+Type: files; Name: "{app}\_internal\tcm.dll"
+Type: files; Name: "{app}\_internal\hwloc*.dll"
+Type: files; Name: "{app}\_internal\libomp.dll"
+Type: files; Name: "{app}\_internal\libiomp5md.dll"
+Type: files; Name: "{app}\_internal\soapy\bin\tbb*.dll"
+Type: files; Name: "{app}\_internal\soapy\bin\tcm.dll"
+Type: files; Name: "{app}\_internal\soapy\bin\hwloc*.dll"
+Type: files; Name: "{app}\_internal\soapy\bin\libomp.dll"
+Type: files; Name: "{app}\_internal\soapy\bin\libiomp5md.dll"
+
 [Files]
 Source: "dist\AndySDR\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 ; Microsoft Visual C++ runtime (needed by SatDump) - installed silently if it is missing

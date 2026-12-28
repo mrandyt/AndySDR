@@ -4,7 +4,7 @@ Supported modes (picked automatically from the VIS header sent before every pict
   Martin M1 / M2, Scottie S1 / S2 / DX, Robot 36 / 72, PD 50 / 90 / 120 / 160 / 180 / 240.
 
 Where to listen in the UK:
-  * ISS (ARISS SSTV events)  145.800 MHz NFM  – usually PD 120 / PD 180
+  * ISS (ARISS SSTV events)  437.550 MHz NFM  – Robot 36 (since 2026; before that 145.800 MHz, PD 120 / PD 180)
   * 2 m SSTV                 144.500 MHz NFM
   * 20 m SSTV                14.230 MHz USB   (also 14.233)
   * 40 m SSTV                7.165 MHz LSB    * 80 m  3.735 MHz LSB

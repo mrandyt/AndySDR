@@ -363,6 +363,8 @@ class SatRx:
             self.pass_meter = passlog.PassMeter(self.pass_el)
             # the correction already set goes with it: the advice must be "change -46 to +44", not "set +90" (7 Dec)
             self.freq_check = freqcheck.Tracker(self._nominal_freq(job), self.tag, cur_ppm=self.cfg()["ppm"])
+            if job.get("action") == "sstv":
+                self.freq_check = None                   # an FM voice-width signal that is off most of the time: nothing to measure
             self._fc_t = 0.0
             self.passlog.open_key = job.get("id")
             self.decoders.pass_key = job.get("id")
@@ -637,10 +639,11 @@ class SatRx:
                 rec["iq_pct"] = round(100.0 * info["got_s"] / info["wall_s"], 1)
             self.pass_images = 0
             self.passlog.add(rec)
-            try:
-                self.radio._health_pass(self.tag, rec)
-            except Exception:                            # noqa: BLE001
-                log.exception("station health (rx2)")
+            if job.get("action") != "sstv":              # its "usual noise" is for the 137 MHz passes
+                try:
+                    self.radio._health_pass(self.tag, rec)
+                except Exception:                        # noqa: BLE001
+                    log.exception("station health (rx2)")
             self._push_live(force=True)
             log.info("second receiver pass report: %s peak %s deg, gain %s, SNR peak %s / typical %s dB (score %s, %d samples), %s",
                      rec["name"], rec.get("max_el"), rec.get("gain"), rec.get("snr_peak"), rec.get("snr_med"), rec.get("score"),
@@ -677,6 +680,23 @@ class SatRx:
             self.radio.scheduler._emit()
         except Exception:                            # noqa: BLE001
             swallowed(log, "satrx:565")
+
+    # ------------------------------------------------------------------ what is done with the samples
+    def _show(self, spec_db, iq, dev, fs):
+        """A waterfall row for the screen."""
+        if self._blk % SPEC_EVERY:
+            return
+        q = np.clip((spec_db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
+        out = {"center": dev.center, "fs": fs, "freq": self.freq, "data": q.tobytes()}
+        if "meteor" in getattr(self.radio, "fine_views", ()):
+            fine = self.dspec.process(iq)
+            if fine is not None:
+                out["fine"] = display_bytes(fine, SPEC_MIN_DB, SPEC_MAX_DB)
+        self.radio._emit("satspec", out)
+
+    def _feed(self, rx, iq, dev, fs):
+        x240 = rx.stage1.process(rx.mixer.process(iq, self.freq - dev.center, fs))
+        self.decoders.feed({"iq240": x240, "freq": self.freq})
 
     # ------------------------------------------------------------------ the sample loop
     def _run(self, gen):
@@ -730,20 +750,13 @@ class SatRx:
                 spec_db = self.spec.process(iq, alpha=0.6)
                 if spec_db is not None:
                     self._blk += 1
-                    if self._blk % SPEC_EVERY == 0:
-                        q = np.clip((spec_db - SPEC_MIN_DB) / (SPEC_MAX_DB - SPEC_MIN_DB) * 255, 0, 255).astype(np.uint8)
-                        out = {"center": dev.center, "fs": fs, "freq": self.freq, "data": q.tobytes()}
-                        if "meteor" in getattr(self.radio, "fine_views", ()):
-                            fine = self.dspec.process(iq)
-                            if fine is not None:
-                                out["fine"] = display_bytes(fine, SPEC_MIN_DB, SPEC_MAX_DB)
-                        self.radio._emit("satspec", out)
+                    self._show(spec_db, iq, dev, fs)
                 if spec_db is not None and self.gcal is not None:
                     self._gcal_tick(spec_db, now)
                 m = self.pass_meter
                 if spec_db is not None and (m is not None or preview) and now - self._live_snr_t >= (0.25 if preview else 1.0):
                     self._live_snr_t = now
-                    half = self.view_bw if preview else passlog.BAND_HALF_HZ.get("lrpt", 60e3)
+                    half = self.view_bw if preview else passlog.BAND_HALF_HZ.get(job.get("action") or "lrpt", 60e3)
                     snr = passlog.band_snr(spec_db, dev.center, fs, self.freq, half)
                     fc = self.freq_check
                     if fc is not None and not preview and now - getattr(self, "_fc_t", 0.0) >= self.FREQ_CHECK_EVERY_S:
@@ -770,8 +783,7 @@ class SatRx:
                             self.cur_el, self.cur_range = la[0], la[1]
                 rx = self.rx
                 if not preview and rx is not None:
-                    x240 = rx.stage1.process(rx.mixer.process(iq, self.freq - dev.center, fs))
-                    self.decoders.feed({"iq240": x240, "freq": self.freq})
+                    self._feed(rx, iq, dev, fs)
             except Exception:                        # noqa: BLE001
                 log.exception("second receiver block")
             self._push_live()
@@ -893,3 +905,122 @@ class PassRx3(SatRx):
 
     def _push_live(self, force=False):                   # the Receiver 2 screen shows the dipole, not this
         return None
+
+
+class IssRx3(PassRx3):
+    """The discone receiving pictures (SSTV) from the ISS (Andy, 28 Dec 2026: "SSTV & ISS takes priority over anything").
+
+    The ISS sends them on 437.550 MHz now, which only the discone can hear.  For a pass its dongle is taken from whatever
+    Receiver 3 is doing - listening by hand, a search, aircraft, MeshCore, helping with a Meteor pass - and given back
+    afterwards, on the same channel.  The discone's own screen shows the pass meanwhile: waterfall, sound and level."""
+    WIDTH_HZ = 16000            # an FM picture with 5 kHz deviation
+    DOPPLER_S = 0.25            # at 437 MHz the frequency moves up to 200 Hz a second: small steps, so no clicks in the picture
+
+    def __init__(self, radio):
+        super().__init__(radio)
+        self.passlog = passlog.PassLog(os.path.join(data_dir(), "passes_iss.jsonl"))
+        self.claimed = False    # the dongle is being handed over right now
+        self.doppler = None     # unix time -> the frequency to listen on
+        self._dop_t = self._push_t = self._lvl_t = 0.0
+        self._set_up = None
+        self._pics = set()
+
+    def cfg(self):
+        s, rx3 = self.s, getattr(self.radio, "rx3", None)
+        c = rx3.cfg() if rx3 is not None else {}
+        g = s.get("rx3_m_gain", 29.0)                    # the gain you listen with by hand
+        try:
+            g = float(c.get("gain", 30.0)) if g in (None, "", "auto") else float(g)
+        except (TypeError, ValueError):
+            g = 30.0
+        return {"enabled": bool(c.get("enabled")) and bool(c.get("device")), "device": c.get("device") or "", "gain": g,
+                "gain_mode": "fixed", "both": False, "bias": False, "ppm": int(s.get("rx3_pass_ppm", 0) or 0)}
+
+    def busy(self):
+        return self.job is not None or self.claimed
+
+    def begin_job(self, job):
+        self._pics = set()
+        return super().begin_job(job)
+
+    def _emit(self, kind, payload):
+        super()._emit(kind, payload)
+        if kind == "image" and self.passlog.open_key:    # a picture is saved again and again while it comes in: one picture
+            self._pics.add(str((payload or {}).get("file")))
+            self.pass_images = len(self._pics)
+
+    def _event(self, level, text):
+        for a, b in (("Second receiver (Nooelec)", "Discone"), ("Second receiver", "Discone"), ("the Nooelec's USB", "its USB"),
+                     ("Reset the dipole", "Reset the discone's dongle"), (" - the main radio will take the pass", " - trying again in a moment")):
+            text = text.replace(a, b)
+        super()._event(level, text)
+
+    def _show(self, spec_db, iq, dev, fs):
+        """On the discone's own waterfall, in its own scale."""
+        if self._blk % 2:                                # 10 rows a second
+            return
+        from . import rx3 as r3
+        rx3 = self.radio.rx3
+        if getattr(rx3, "dspec", None) is None:          # Receiver 3 has not run yet since AndySDR started
+            rx3.dspec = DisplaySpectrum()
+        q = rx3._wf_bytes(spec_db)
+        self.radio._emit("spectrum3", {"center": int(dev.center), "fs": int(fs), "freq": int(self.freq), "data": q.tobytes(),
+                                       "min": r3.SPEC_MIN_DB, "max": r3.SPEC_MAX_DB, **rx3._fine(iq)})
+
+    def _feed(self, rx, iq, dev, fs):
+        now = time.time()
+        if self._set_up is not rx:                       # a new pass: FM, wide enough for the picture
+            self._set_up = rx
+            rx.set_mode("NFM")
+            rx.set_bandwidth(self.WIDTH_HZ)
+        rx3 = self.radio.rx3
+        rx.squelch_db = getattr(rx3, "m_sq", -60.0)      # for the sound only: the picture decoder always hears everything
+        if self.doppler is not None and now - self._dop_t >= self.DOPPLER_S:
+            self._dop_t = now
+            self.freq = int(self.doppler(now))
+        out = rx.process(iq, self.freq - dev.center)
+        self.decoders.feed(dict(out, freq=self.freq))
+        if now - self._lvl_t >= 0.2:
+            self._lvl_t = now
+            self.radio._emit("rx3_level", {"level": round(float(out["level_db"]), 1)})
+        if getattr(rx3, "want_audio", False):
+            self.radio._emit("audio3", np.clip(out["audio"] * 32767, -32767, 32767).astype("<i2").tobytes())
+        if now - self._push_t >= 2.0:
+            self._push_t = now
+            rx3._push()
+
+    def on_screen(self):
+        """What the discone's status says while it is on a pass (Rx3.status puts this over its own)."""
+        job = self.job
+        if not job:
+            return {}
+        n = self.pass_images
+        el = "" if self.cur_el is None else f", now {self.cur_el:.0f}\u00b0 up"
+        text = f"{job.get('name')}{el}" + (f" \u00b7 {n} picture{'s' if n != 1 else ''}" if n else " \u00b7 waiting for a picture")
+        return {"running": True, "error": "", "mode": "sstv", "doing": "ISS pictures", "detail": text, "manual": True, "m_freq": int(self.freq),
+                "m_mode": "NFM", "decoder": "sstv", "decoder_sub": "", "m_gain": self.job_gain, "gain": self.job_gain, "on_pass": job.get("name")}
+
+    def end_job(self, why=None):
+        """The picture being received when the pass ends is saved and counted too."""
+        with self.lock:
+            job = self.job
+            if job is not None:
+                self.gen += 1                            # the sample loop stops before its decoder does
+            th = self.thread
+        if job is not None:
+            if th and th is not threading.current_thread():
+                th.join(timeout=4)
+            try:
+                self.decoders.stop()
+            except Exception:                            # noqa: BLE001
+                log.exception("ISS picture decoder stop")
+        n = self.pass_images
+        super().end_job(why)
+        self._set_up = None
+        if job is None or not n or job.get("sat") != "iss":
+            return
+        try:
+            self.radio.scheduler.sats.iss_event_seen()   # an event is on: every pass for the next days
+        except Exception:                                # noqa: BLE001
+            log.exception("ISS event")
+        self._event("info", f"ISS pictures: {n} came down on this pass - see Weather images. AndySDR takes every ISS pass for the next 3 days.")

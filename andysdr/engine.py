@@ -323,13 +323,14 @@ class Radio:
         self.job = None                   # scheduled capture in progress
         self.job_prev = None
         self.scheduler = Scheduler(self, settings)
-        from .satrx import PassRx3, SatRx
+        from .satrx import IssRx3, PassRx3, SatRx
         self.satrx = SatRx(self)             # an optional second receiver for 137 MHz Meteor passes
         from .rx3 import Rx3
         self.rx3 = Rx3(self)                 # an optional third dongle (discone) (discone): ADS-B, VDL2, search, meteor showers, manual listening
         from .zombiesats import ZombieSats              # old 'dead' satellites that still transmit (2.2.8)
         self.zombies = ZombieSats(settings, self.scheduler.sats, self._emit, lambda: self.rx3, lambda: self)
         self.passrx3 = PassRx3(self)         # the discone dongle helping the dipole with weaker Meteor passes
+        self.issrx = IssRx3(self)            # the discone dongle on an ISS picture pass (before everything else it does)
         from .lbandrx import LbandRx
         self.rx4 = LbandRx(self)             # an optional fourth dongle on the L-band patch: STD-C all the time, RSP2 free for HF
         from .adsbrx import AdsbRx
@@ -413,6 +414,10 @@ class Radio:
             self.passrx3.shutdown()
         except Exception:
             swallowed(log, "engine:passrx3")
+        try:
+            self.issrx.shutdown()
+        except Exception:
+            swallowed(log, "engine:issrx")
         try:
             self.rx3.shutdown()
         except Exception:
@@ -622,7 +627,8 @@ class Radio:
             self._miss_busy = True            # a scan of every USB radio takes seconds: never on the thread that plays the sound
             threading.Thread(target=self._look_for_main, args=(miss,), name="main-rx-look", daemon=True).start()
         r3 = getattr(self, "rx3", None)
-        if r3 is not None and r3.cfg()["enabled"] and not r3.run and now - getattr(self, "_rx3_t", now - 50) > 60:
+        iss = getattr(self, "issrx", None)                # the discone's dongle is on an ISS pass: nothing is wrong
+        if r3 is not None and r3.cfg()["enabled"] and not r3.run and not (iss is not None and iss.busy()) and now - getattr(self, "_rx3_t", now - 50) > 60:
             self._rx3_t = now                             # Receiver 3 stopped or its dongle went: try again each minute
             threading.Thread(target=r3.restart, name="rx3-retry", daemon=True).start()
             if r3.error and now - getattr(self, "_rx3_alert", 0) > 3600:

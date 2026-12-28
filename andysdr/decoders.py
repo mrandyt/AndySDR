@@ -86,7 +86,7 @@ DECODERS = {
     "wefax":  {"name": "WEFAX weather fax (built in)", "exe": None,
                "help": "HF fax charts e.g. Northwood 2618.5/4610/8040/11086.5 kHz USB."},
     "sstv":   {"name": "SSTV pictures (built in)", "exe": None,
-               "help": "Slow-scan TV: ISS 145.800 NFM, 2 m 144.500 NFM, 20 m 14.230 USB. Mode found from the VIS header."},
+               "help": "Slow-scan TV: ISS 437.550 NFM (older events 145.800), 2 m 144.500 NFM, 20 m 14.230 USB. Mode found from the VIS header."},
     "lrpt":   {"name": "Meteor-M LRPT satellite (SatDump)", "exe": "satdump",
                "help": "Records the pass, then SatDump makes the images. 137.9 MHz, DIG25 mode."},
     "ft8":    {"name": "FT8 / FT4 weak-signal digital (ft8_lib)", "exe": "decode_ft8",

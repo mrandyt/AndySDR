@@ -33,11 +33,12 @@ GEO_BLOCK = 3600
 # id -> definition.  `freqs` are the selectable downlinks (Hz); the first is the default.
 SATELLITES = {
     "iss": {"name": "ISS SSTV (ARISS)", "norad": 25544, "kind": "leo", "action": "sstv", "mode": "NFM",
-            "freqs": [145800000], "min_el": 10, "lead": 60, "tail": 30,
-            "note": "ISS SSTV runs only during ARISS event windows (announced a few weeks ahead). Tick it on and "
+            "freqs": [437550000, 145800000], "min_el": 10, "lead": 60, "tail": 30,
+            "note": "ISS SSTV runs only during ARISS event windows (since 2026 on 437.550 MHz, Robot 36). Tick it on and "
                     "AndySDR finds the events itself: between events it tries only the high passes (45° and up); "
                     "the moment a picture decodes it takes every pass for the next 3 days, and each new picture "
-                    "extends that. Set event dates below to override. Pictures appear in Weather images."},
+                    "extends that. Set event dates below to override. The discone receives it, and it comes before "
+                    "everything else the discone does. Pictures appear in Weather images."},
     "iss_aprs": {"name": "ISS packet radio (APRS)", "norad": 25544, "kind": "leo", "action": "data", "mode": "NFM",
                  "freqs": [145825000], "min_el": 10, "lead": 30, "tail": 20,
                  "note": "The ISS digipeater on 145.825 MHz: 1200 baud AX.25 packets from radio amateurs all over Europe, "
@@ -64,6 +65,10 @@ SATELLITES = {
                "freqs": [1694100000], "min_el": 3, "lead": 0, "tail": 0,
                "note": "1694.1 MHz. Same hardware as GOES-19; the satellite is at 137 W."},
 }
+
+# ARISS picture events known ahead (first day, last day; a day either side, as the times are announced late).  Every pass is
+# taken in them.  Other events are found by listening (iss_event_seen).
+ISS_EVENTS = (("2026-12-30", "2027-01-08"),)     # "Holidays 2026": 31 Dec - 7 Jan, 437.550 MHz, Robot 36, 36 s on / 2 min off
 
 _GOES_NOTE_GEO = "Not above your horizon from this location"
 
@@ -194,6 +199,25 @@ class SatPlanner:
                 self.tle = json.load(f)
         except (OSError, ValueError):
             pass
+        self._iss_to_437()
+
+    def _iss_to_437(self):
+        """Once (2.3.53, 28 Dec 2026): the ISS sends its pictures on 437.550 MHz now, and Andy wants them before anything else.
+        A setup that already had the ISS goes over to it: switched on, every day, following Doppler (10 kHz either way up there)."""
+        try:
+            if self.s.get("iss_sstv_437"):
+                return
+            c = dict(self.s.get("sat_auto") or {})
+            u = c.get("iss")
+            if isinstance(u, dict) and not u.get("hidden"):
+                u = {k: v for k, v in u.items() if k not in ("days", "freq")}
+                c["iss"] = dict(u, enabled=True, track=True)
+                self.s["sat_auto"] = c
+                log.info("ISS pictures: switched on - 437.550 MHz, every day, following Doppler")
+            self.s["iss_sstv_437"] = True
+            self.s.save()
+        except Exception:                                        # noqa: BLE001 - never stop AndySDR starting
+            log.exception("ISS settings")
 
     # ---- settings
     def cfg(self):
@@ -369,7 +393,9 @@ class SatPlanner:
     ISS_EVENT_DAYS = 3         # after a picture decodes, every pass for this long (events run about a week)
 
     def iss_event_on(self, now=None):
-        return float(self.s.get("iss_sstv_until") or 0) > (now or time.time())
+        now = now or time.time()
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        return float(self.s.get("iss_sstv_until") or 0) > now or any(a <= day <= b for a, b in ISS_EVENTS)
 
     def iss_event_seen(self, now=None):
         """A picture came from the ISS: an ARISS event is on - take every pass for the next few days."""
@@ -384,7 +410,7 @@ class SatPlanner:
         if sid != "iss" or p.get("geo"):
             return True
         c = self.cfg()[sid]
-        if c["from"] or c["to"] or self.iss_event_on(now):
+        if c["from"] or c["to"] or self.iss_event_on(now) or self.iss_event_on(p.get("aos") or now):
             return True
         return p["max_el"] >= self.ISS_PROBE_EL
 
@@ -415,7 +441,9 @@ class SatPlanner:
                     key = f"sat:{sid}:{int(p['aos'] // 60)}" if not p.get("geo") else f"sat:{sid}:{int(now // GEO_BLOCK)}"
                     if key in self.done:
                         continue
-                    if best is None or p["max_el"] > best[1]["max_el"]:
+                    # SSTV pictures come before every other satellite (Andy, 28 Dec), then the higher pass
+                    rank = (d["action"] == "sstv", p["max_el"])
+                    if best is None or rank > (SATELLITES[best[0]]["action"] == "sstv", best[1]["max_el"]):
                         best = (sid, p, key)
         if not best:
             return None
