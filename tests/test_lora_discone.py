@@ -151,6 +151,21 @@ try:
 except ValueError:
     check("not on both receivers at once", True)
 rad.decoders.active = keep
+# nudging the dial must not drag the listener off its channel (27 Dec: a night spent deaf 37.5 kHz away, saying "Listening")
+for nudge in (869580500, 869523500, 869700000):
+    before = (rad.meshsdr.stats["frames"], rad.meshsdr.stats["meshtastic"])
+    r3.m_freq = nudge
+    r3._retune = True
+    dev.pos = 0
+    while dev.pos < total:
+        while rad.meshsdr.q.qsize() > 50:
+            time.sleep(0.01)
+        r3._manual_block(dev)
+    while rad.meshsdr.q.qsize():
+        time.sleep(0.05)
+    time.sleep(1.0)
+    got = (rad.meshsdr.stats["frames"] - before[0], rad.meshsdr.stats["meshtastic"] - before[1])
+    check(f"still hears everything with the dial on {nudge / 1e6:.4f}", got == (3, 3) and dev.center == CENTRE, (got, dev.center))
 r3.m_freq = 868300000
 r3._retune = True
 r3._manual_block(dev)

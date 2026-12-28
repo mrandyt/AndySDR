@@ -248,6 +248,8 @@ class MeshSdr:
         chains = [_Chain(cfg["freq"], cfg["bw"], cfg["sf"], self._on_frame, self._on_weak, "MeshCore" if cfg["freq"] == PRESET["freq"] else "LoRa")]
         if self.watch and abs(MESHTASTIC["freq"] - cfg["freq"]) < 200000:       # both networks fit in the discone's stream
             chains.append(_Chain(MESHTASTIC["freq"], MESHTASTIC["bw"], MESHTASTIC["sf"], self._on_meshtastic, self._on_weak, "Meshtastic"))
+        log.info("LoRa listening started: %s", ", ".join(f"{c.name} {c.freq / 1e6:.3f} MHz" for c in chains))
+        heard_s, logged = 0.0, time.time()
         while self.running:
             try:
                 item = self.q.get(timeout=1.0)
@@ -257,6 +259,10 @@ class MeshSdr:
                 break
             x, fs, offset = item
             self.stats["samples"] += len(x)
+            heard_s += len(x) / fs
+            if time.time() - logged > 3600:
+                logged = time.time()
+                self._report(heard_s)
             for c in chains:
                 try:
                     c.feed(x, fs, offset + c.freq - cfg["freq"])
@@ -264,6 +270,13 @@ class MeshSdr:
                     log.exception("lora decode (%s)", c.name)
             self._tick()
         self._tick(force=True)
+        self._report(heard_s, "stopped")
+
+    def _report(self, heard_s, what="still listening"):
+        """An hourly line in the log, so a silent night can be told from a night of not listening."""
+        st = self.stats
+        log.info("LoRa %s: %.1f min of radio heard, %d MeshCore + %d Meshtastic packets, %d damaged, %d too weak, %d samples dropped",
+                 what, heard_s / 60, st["frames"], st.get("meshtastic", 0), st["bad_crc"], st.get("weak", 0), st.get("dropped", 0))
 
     def _on_weak(self, chain, now, strength):
         """A LoRa preamble with no readable packet behind it: too weak, or another network's settings."""
@@ -374,7 +387,7 @@ class MeshSdr:
 
     def _tick(self, force=False):
         now = time.time()
-        if (self._dirty and now - self._last_emit > 1.0) or force:
+        if (self._dirty and now - self._last_emit > 1.0) or now - self._last_emit > 20.0 or force:   # (20 s: keeps the clock on the screen going)
             self._dirty = False
             self._last_emit = now
             self.emit("meshsdr", self.snapshot())

@@ -964,11 +964,13 @@ class Rx3:
         lora = d is not None and getattr(d, "active", None) == "meshsdr"
         if lora and abs(int(self.m_freq) - self.radio.meshsdr.cfg()["freq"]) > 100000:
             d.stop()                                     # tuned away from the MeshCore channel
+            log.info("rx3: tuned to %.4f MHz, so MeshCore listening stopped", self.m_freq / 1e6)
             lora = False
         # A channel still inside the stream the dongle is already giving (and clear of its DC spike) is tuned in
         # software: nothing to retune, no samples thrown away. Every step used to retune the dongle and drop the next
         # 0.3 s, so stepping or turning the wheel froze the waterfall and the sound until you stopped (12 Dec).
-        off = int(self.m_freq) - int(getattr(self, "center", 0) or 0)
+        want = int(self.radio.meshsdr.cfg()["freq"]) if lora else int(self.m_freq)      # LoRa: the dongle stays put on a nudge
+        off = want - int(getattr(self, "center", 0) or 0)
         same = (getattr(self, "_man_dev", None) is dev and getattr(dev, "center", None) == getattr(self, "center", None)
                 and self.mrx is not None and getattr(self, "_man_mrx", None) is self.mrx)
         moved = not (same and (MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX if not lora else 200000 <= off <= 340000))
@@ -990,7 +992,7 @@ class Rx3:
                     new_off = -MAN_EDGE if up else MAN_EDGE
             else:
                 new_off = -MAN_OFFSET                    # a jump or a fresh start: the channel sits 250 kHz below the centre
-            self.center = int(self.m_freq - new_off)
+            self.center = int(want - new_off)
             dev.set_center(self.center)
             self._man_dev, self._man_mrx = dev, self.mrx
         if self.mrx and self.mrx.mode != self.m_mode:
@@ -1027,7 +1029,9 @@ class Rx3:
         now = time.time()
         ld = getattr(self, "decoders", None)
         if ld is not None and getattr(ld, "active", None) == "meshsdr":
-            ld.feed_iq(x, FS, self.m_freq - self.center)  # LoRa is decoded from the raw stream
+            # LoRa is decoded from the raw stream, always at its own channel: nudging the dial used to drag the listener
+            # off frequency with it, deaf but still saying "Listening" (27 Dec, a whole night)
+            ld.feed_iq(x, FS, self.radio.meshsdr.cfg()["freq"] - self.center)
         if True:
             # one waterfall row per 50 ms of samples, however big the block the dongle hands over (~20 a second). It
             # used to be two rows per block at most every 70 ms - the async reader's bigger blocks made that ~10 a

@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.3.49** – **memory leak fixed** (28 Dec): on a PC with Intel graphics the AndySDR window slowly used up the PC's memory, 6 to 8 MB a minute (3.5 GB overnight), and gave it back only when AndySDR was closed. Windows was holding it, so it did not show against AndySDR in Task Manager. The window is now drawn by the processor instead of the graphics chip: no growth in a 3-minute test on the same PC, for about 0.5% of the processor.
+**Latest: 2.3.50** – **MeshCore listening stays on its channel** (28 Dec): on the discone, nudging the dial used to drag the MeshCore/Meshtastic listener off frequency with it, so it heard nothing while still saying "Listening". It now stays on its own channel, its clock on the screen keeps going, and an hourly line in the log shows how much it really heard. Tuning more than 100 kHz away still stops it.
+
+**2.3.49** – **memory leak fixed** (28 Dec): on a PC with Intel graphics the AndySDR window slowly used up the PC's memory, 6 to 8 MB a minute (3.5 GB overnight), and gave it back only when AndySDR was closed. Windows was holding it, so it did not show against AndySDR in Task Manager. The window is now drawn by the processor instead of the graphics chip: no growth in a 3-minute test on the same PC, for about 0.5% of the processor.
 
 **2.3.48** – **MeshCore and Meshtastic on the discone** (27 Dec): MESHCORE tab > *Listen with: Discone* > Start. It watches 869.618 MHz (MeshCore) and 869.525 MHz (Meshtastic) at the same time, all night if you like, while the RSP2 carries on. Every packet, and every LoRa burst too weak to read, goes into the Packet log and a daily file in the `lora` data folder.
 
