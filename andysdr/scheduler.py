@@ -27,7 +27,7 @@ from .satpass import SATELLITES, SatPlanner
 log = logging.getLogger("andysdr.scheduler")
 
 ACTIONS = {
-    "wefax": "Weather fax (WEFAX)", "sstv": "SSTV pictures", "lrpt": "Meteor-M LRPT pass", "goes": "GOES HRIT (satellite)", "metop": "Metop AHRPT (satellite)",
+    "wefax": "Weather fax (WEFAX)", "sstv": "SSTV pictures", "lrpt": "Meteor-M LRPT pass", "goes": "GOES HRIT (satellite)", "metop": "Metop AHRPT (satellite)", "funcube": "AO-73 telemetry (satellite)",
     "record": "Record audio", "listen": "Just tune & listen", "pager": "Pagers", "data": "APRS / data",
     "dsd": "Digital voice",
 }
@@ -44,6 +44,11 @@ def prio_of(job, base=None):
 
 def is_sstv(sid, sat):
     return sat.get("action") == "sstv"
+
+
+def on_discone(sid, sat):
+    """A satellite the discone receives by itself (ISS pictures, AO-73 telemetry)."""
+    return sat.get("action") in satrx.DISCONE_ACTIONS
 
 CLASH_DAYS = 7
 
@@ -99,6 +104,7 @@ class Scheduler:
         self.running2 = None         # the same, for a pass the second (satellite-only) receiver is recording
         self.running3 = None         # the same, for an ISS picture pass on the discone
         self._iss_retry = 0.0
+        self._left_alone = None
         self.done = set()            # occurrences already run ("id@YYYY-MM-DDTHH:MM")
         self.done2 = set()           # passes the second receiver has already taken (it shares them with the main radio)
         self._unusable2 = set()      # passes the second receiver could not take because its dongle was missing (said once)
@@ -253,7 +259,7 @@ class Scheduler:
             if p.get("geo"):
                 continue                                 # a geostationary capture is continuous: never counted as a clash
             d = SATELLITES[p["sat"]]
-            if is_sstv(p["sat"], d) and self._iss_on_discone():
+            if on_discone(p["sat"], d) and self._iss_on_discone():
                 continue                                 # on the discone: it takes nothing from the main radio
             items.append({"id": f"sat:{p['sat']}:{int(p['aos'])}", "name": f"{d['name']} pass",
                           "st": dt.datetime.fromtimestamp(p["aos"] - d["lead"]), "en": dt.datetime.fromtimestamp(p["los"] + d["tail"]),
@@ -337,7 +343,7 @@ class Scheduler:
         # the dipole and the discone do. On 15 Dec it took a 59° Meteor pass on the ADS-B aerial and stopped ADS-B for it.
         # ISS pictures are the discone's when there is one (_tick_iss): the main radio's aerials do not hear 437 MHz
         disc = self._iss_on_discone()
-        due = None if self.s.get("rsp2_hf_only") else self.sats.due(now.timestamp(), **({"only": lambda sid, d: not is_sstv(sid, d)} if disc else {}))
+        due = None if self.s.get("rsp2_hf_only") else self.sats.due(now.timestamp(), **({"only": lambda sid, d: not on_discone(sid, d)} if disc else {}))
         if due:
             sid, p, key, job, until = due
             cands.append({"prio": prio_of(job, 0 if p.get("geo") else 2), "start": p["aos"], "key": key, "job": job,
@@ -520,12 +526,20 @@ class Scheduler:
             return False
 
     def _tick_iss(self, now):
-        """Take the discone for an ISS picture pass, whatever it is doing, and give it back afterwards."""
+        """Take the discone for a satellite pass and give it back afterwards.  ISS pictures: whatever it is doing.  AO-73: not while
+        you are tuning it or it is lent out, and it makes way for the ISS."""
         rx = getattr(self.radio, "issrx", None)
         if rx is None:
             return
         if self.running3:
             over = now >= self.running3["until"]
+            if not over and rx.busy() and self.running3.get("action") != "sstv" and self.sats.due(now.timestamp(), only=is_sstv):
+                self.sats.done.discard(self.running3["key"])       # it may carry on after the ISS, if it is still up
+                rx.end_job("the ISS comes first")
+                log.info("%s: stopped for an ISS picture pass", self.running3["name"])
+                self.running3 = None
+                self._start_discone(now)
+                return
             if over or not rx.busy():
                 key = self.running3["key"]
                 self._end_iss(None if over else "the discone's dongle stopped")
@@ -533,13 +547,27 @@ class Scheduler:
                     self.sats.done.discard(key)
                     self._iss_retry = time.time() + 20
             return
+        self._start_discone(now)
+
+    HANDS_ON_S = 20 * 60     # after you last tuned the discone by hand, AO-73 leaves it to you this long
+
+    def _start_discone(self, now):
+        rx = self.radio.issrx
         if not self._iss_on_discone() or time.time() < self._iss_retry:
             return
-        due = self.sats.due(now.timestamp(), only=is_sstv)
+        due = self.sats.due(now.timestamp(), only=on_discone)
         if not due:
             return
         sid, p, key, job, until = due
         rx3 = self.radio.rx3
+        sstv = job.get("action") == "sstv"
+        if not sstv:
+            hands = time.time() - (getattr(rx3, "touched", 0.0) or 0.0) < self.HANDS_ON_S
+            if hands or rx3.cfg().get("share") or getattr(rx3, "rec", None) is not None:
+                if self._left_alone != key:
+                    self._left_alone = key
+                    log.info("%s: %s - it is left alone", job["name"], "you are using the discone" if hands else "the discone is lent out or recording")
+                return
         was = self._discone_doing(rx3)
         ok = False
         rx.claimed = True                                # from here on nothing else restarts the discone
@@ -556,15 +584,15 @@ class Scheduler:
         finally:
             rx.claimed = False
         if not ok:
-            log.warning("ISS pass: the discone could not start (%s) - trying again", rx.last_error)
+            log.warning("satellite pass: the discone could not start (%s) - trying again", rx.last_error)
             self._iss_retry = time.time() + 20
             rx3.restart()
             return
         self.sats.done.add(key)
         until_dt = dt.datetime.fromtimestamp(until)
-        self.running3 = {"id": job["id"], "key": key, "name": job["name"], "until": until_dt, "sat": sid, "freq": job["freq"]}
+        self.running3 = {"id": job["id"], "key": key, "name": job["name"], "until": until_dt, "sat": sid, "freq": job["freq"], "action": job.get("action")}
         log.info("capture started on the discone: %s (%.4f MHz) until %s - it was: %s", job["name"], job["freq"] / 1e6, until_dt.strftime("%H:%M"), was)
-        self.radio._emit("event", {"level": "info", "text": f"The discone is on the ISS for pictures until {until_dt.strftime('%H:%M')} "
+        self.radio._emit("event", {"level": "info", "text": f"The discone is on {'the ISS for pictures' if sstv else 'AO-73 for its telemetry'} until {until_dt.strftime('%H:%M')} "
                                                             f"({job['name']}). Afterwards it goes back to {was}."})
         rx3._push()
         self._emit()

@@ -467,6 +467,8 @@ function onJSON(m) {
     case "adsb": onAdsb(d); break;
     case "ais": onAis(d); break;
     case "zombie": onZombie(d); break;
+    case "space": spaceOn(d); break;
+    case "space_live": SPACE.live = d; spaceStat(); break;
     case "meshsdr": onMeshSdr(d); break;
     case "adsb_cfg": ADS.cfg = d; adsbCfg(); adsbStat(); break;
     case "check_result": chkShow(d); break;
@@ -2298,6 +2300,7 @@ function tabEffects(name) {
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
   if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
   if (name === "zomb") { send({ cmd: "zombie_status" }); zombRender(); }
+  if (name === "space") { send({ cmd: "space_status" }); spaceRender(); }
   if (name === "ais") setTimeout(() => { $("aisBadge").hidden = true; aisStat(); aisRenderTable(); aisDraw(); }, 0);
   if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
   if (name === "navtex") { NVX.unseen = 0; $("nvxBadge").hidden = true; nvxFetch(); nvxRender(); }
@@ -2392,7 +2395,7 @@ const TAB_GROUPS = [
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
-  ["SATELLITES", "Satellite passes on the second receiver (Nooelec) and the zombie satellites", ["rx2", "zomb"]],
+  ["SATELLITES", "Satellite passes on the second receiver (Nooelec), readings from AO-73 in orbit, and the zombie satellites", ["space", "rx2", "zomb"]],
   ["PICTURES & AUDIO", "Weather pictures, sound recordings and unknown signals you saved", ["img", "rec", "unk"]],
 ];
 (function groupBar() {
@@ -2642,7 +2645,7 @@ function renderActivity(list) {
 
 /* ----- decoders ----- */
 const DECTAB_GROUPS = [["VOICE", ["dsd", "tetra", "tetrapol"]],
-  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "hfdl", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism"]],
+  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "hfdl", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism", "funcube"]],
   ["PICTURES", ["wefax", "sstv", "lrpt", "metop", "goes"]]];
 const DECTAB_SHORT = { dsd: "DIGITAL VOICE", tetra: "TETRA", tetrapol: "TETRAPOL", pager: "PAGER", data: "APRS / DTMF", acars: "ACARS",
   vdl2: "VDL2", hfdl: "HFDL", aero: "AERO", adsb: "ADS-B", sonde: "SONDE", ft8: "FT8 / FT4", wspr: "WSPR", rtty: "RTTY", morse: "MORSE",
@@ -4167,6 +4170,85 @@ $("aisZoomIn").onclick = () => aisZoom(1); $("aisZoomOut").onclick = () => aisZo
 $("aisFind").addEventListener("input", () => { aisRenderTable(); aisDraw(); });
 $("aisExport").addEventListener("click", () => { const b = new Blob(["\ufeff" + AIS.csv], { type: "text/csv" }); $("aisExport").href = URL.createObjectURL(b); });
 setInterval(() => { if (aisTabOpen()) { aisRenderTable(); aisDraw(); } }, 5000);
+
+/* ----- space data: AO-73 telemetry (28 Dec, Andy: "telemetry and scientific data i would love to receive") ----- */
+const SPACE = { d: null, live: null };
+const spaceOpen = () => $("tab-space").classList.contains("active");
+function spaceOn(d) {
+  const o = SPACE.d || {}; SPACE.d = { ...o, ...d };                 // a frame's update has no pass list: keep the one we have
+  if (d.live) SPACE.live = d.live;
+  if (spaceOpen()) spaceRender();
+}
+const spAgo = (t) => { const s = Date.now() / 1000 - t; return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
+function spaceStat() {
+  if (!spaceOpen()) return;
+  const d = SPACE.d || {}, l = SPACE.live || {}, now = Date.now() / 1000, p = (d.next || []).find((x) => x.los > now);
+  let t;
+  if (l.on) t = `<span class="run">● Listening</span> on ${(l.freq / 1e6).toFixed(4)} MHz · <b>${l.good || 0}</b> frame${l.good === 1 ? "" : "s"}` + (l.snr != null ? ` · signal ${l.snr} dB` : "");
+  else if (p) t = (p.aos <= now ? "<b>Overhead now</b>" : `Next pass <b>${fmtLocal(p.aos)}</b>`) + `, up to ${p.max_el}°`;
+  else t = d.observer === false ? "Set your position in the SCHEDULER to see its passes" : "Fetching its orbit …";
+  $("spStat").innerHTML = t + (d.total ? ` · ${d.total.toLocaleString()} frames so far` : "");
+}
+/* one chart: lines over time, with the satellite's nights shaded. rows: [time, v1, v2 ...]; dark(row) says when it was in shadow */
+function spChart(title, unit, rows, lines, dark, xfmt) {
+  const W = 640, H = 210, L = 44, R = 12, T = 10, B = 24;
+  const vs = rows.flatMap((r) => lines.map((l) => l.v(r))).filter((v) => v != null && isFinite(v));
+  if (rows.length < 2 || !vs.length) return "";
+  let lo = Math.min(...vs), hi = Math.max(...vs); if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+  const raw = (hi - lo) / 4, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+  lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+  const t0 = rows[0][0], t1 = rows[rows.length - 1][0], x = (t) => L + (t - t0) / (t1 - t0) * (W - L - R), y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  const gap = (t1 - t0) / rows.length * 4, dp = st < 1 ? (st < 0.1 ? 2 : 1) : 0;
+  let g = "";
+  for (let i = 0, s = null; i <= rows.length; i++) {
+    const on = i < rows.length && dark && dark(rows[i]);
+    if (on && s === null) s = i;
+    if (!on && s !== null) { g += `<rect class="sp-dark" x="${x(rows[s][0]).toFixed(1)}" y="${T}" width="${Math.max(1, x(rows[Math.min(i, rows.length - 1)][0]) - x(rows[s][0])).toFixed(1)}" height="${H - T - B}"/>`; s = null; }
+  }
+  for (let v = lo; v <= hi + st / 2; v += st) g += `<line class="sp-grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="sp-ax" x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(dp)}</text>`;
+  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4; g += `<text class="sp-ax" x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${xfmt(t, t0, t1)}</text>`; }
+  for (const l of lines) {
+    let p = "", last = null;
+    for (const r of rows) { const v = l.v(r); if (v == null) { last = null; continue; } p += (last === null || r[0] - last > gap ? "M" : "L") + x(r[0]).toFixed(1) + " " + y(v).toFixed(1); last = r[0]; }
+    g += `<path class="sp-line ${l.c}" d="${p}"/>`;
+  }
+  return `<figure class="sp-chart"><figcaption>${title} <span class="muted small">${unit}</span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${g}</svg>
+    ${lines.length > 1 ? `<div class="sp-key small">${lines.map((l) => `<span><svg width="22" height="8"><path class="sp-line ${l.c}" d="M0 4L22 4"/></svg> ${l.n}</span>`).join("")}</div>` : ""}</figure>`;
+}
+function spaceRender() {
+  const d = SPACE.d; spaceStat();
+  if (!d) return;
+  $("spAuto").checked = !!d.enabled;
+  $("spCsv1").href = `/space/ao73_orbit.csv?token=${encodeURIComponent(token)}`; $("spCsv2").href = `/space/ao73_frames.csv?token=${encodeURIComponent(token)}`;
+  $("spCsv1").hidden = !(d.orbit || []).length; $("spCsv2").hidden = !d.last;
+  if (!d.last) {
+    $("spCards").innerHTML = `<div class="sp-empty">Nothing received yet. Tick <b>Record every pass with the discone</b>: the first readings arrive on its next good pass.</div>`;
+    $("spCharts").innerHTML = $("spMsgs").innerHTML = ""; return;
+  }
+  const l = d.last, n = l.now, pc = Object.values(n.panel_c), card = (k, v, s) => `<div class="sp-card"><div class="muted small">${k}</div><div class="sp-val">${v}</div><div class="muted small">${s || "&nbsp;"}</div></div>`;
+  $("spCards").innerHTML = card("Newest frame", spAgo(l.t), fmtLocal(l.t))
+    + card("Where it was", n.eclipse ? "🌑 Earth's shadow" : "☀ In sunlight", n.safe_mode ? "safe mode" : "")
+    + card("Battery", n.battery_v.toFixed(2) + " V", n.battery_c + " °C")
+    + card("Solar power", n.solar_ma + " mA", "satellite uses " + n.system_ma + " mA")
+    + card("Side panels", (Math.round(Math.min(...pc)) === Math.round(Math.max(...pc)) ? "" : Math.round(Math.min(...pc)) + " to ") + Math.round(Math.max(...pc)) + " °C", "outside, four sides")
+    + card("Radio", Math.round(n.radio_c) + " °C", "sending " + Math.round(n.power_mw) + " mW")
+    + card("Computer restarts", n.reboots.toLocaleString(), "since launch");
+  let o = d.orbit || [];                               // [time, black chassis, silver chassis, black panel, silver panel, battery V, solar mA]
+  for (let i = o.length - 1; i > 0; i--) if (o[i][0] - o[i - 1][0] > 1800) { o = o.slice(i); break; }       // the newest unbroken stretch
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), night = (r) => r[6] === 0;
+  let h = spChart("Metal bars in space", "°C · shaded = in the Earth's shadow", o, [{ n: "black bar, on the body", c: "a", v: (r) => r[1] }, { n: "silver bar, on the body", c: "b", v: (r) => r[2] },
+    { n: "black bar, on a solar panel", c: "a dash", v: (r) => r[3] }, { n: "silver bar, on a solar panel", c: "b dash", v: (r) => r[4] }], night, hm)
+    + spChart("Solar power", "mA", o, [{ n: "", c: "c", v: (r) => r[6] }], night, hm) + spChart("Battery", "V", o, [{ n: "", c: "d", v: (r) => r[5] }], night, hm);
+  const m = ((d.detail || {}).rows || []).map((r) => [r.s, ...r.sun]);
+  h += spChart("Spinning: the light on five of its sides", "sensor reading, one minute second by second" + (d.detail && d.detail.t ? " · " + hm(d.detail.t) : ""), m,
+    ["+X", "+Y", "−Y", "+Z", "−Z"].map((nm, i) => ({ n: nm, c: "s" + i, v: (r) => r[i + 1] })), null, (t) => Math.round(t) + " s");
+  $("spCharts").innerHTML = h;
+  $("spMsgs").innerHTML = (d.messages || []).length ? `<h4 style="margin:12px 0 4px">Messages it carries</h4>` + d.messages.slice(0, 9).map((x) => `<div class="sp-msg">${esc(x.text)} <span class="muted small">· ${spAgo(x.t)}</span></div>`).join("") : "";
+}
+$("spAuto").onchange = () => { send({ cmd: "sat_cfg", id: "ao73", enabled: $("spAuto").checked }); if (SPACE.d) SPACE.d.enabled = $("spAuto").checked; setTimeout(() => send({ cmd: "space_status" }), 4000); };
+$("spNow").onclick = () => { send({ cmd: "rx3_tune", freq: 145935000, mode: "DIG" }); setTimeout(() => send({ cmd: "rx_cmd", id: "discone", action: "decoder", value: "funcube" }), 300); toast("Discone on 145.935 MHz, decoder running", "info"); };
+setInterval(() => { if (spaceOpen()) { spaceStat(); } }, 5000);
+setInterval(() => { if (spaceOpen()) send({ cmd: "space_status" }); }, 60000);
 
 /* ----- zombie satellites (2.2.8) ----- */
 const ZOMB = { d: null, t: 0, open: "" };
@@ -6719,6 +6801,7 @@ const HELP = {
   aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
   aismap: ["AIS map", "Your own position (set in the ADS-B tab) is marked. Ships are coloured by type and point the way they are heading. Drag to move the map, wheel or the + / − buttons to zoom, Fit zooms to all ships. Click a ship to see its details underneath. The map picture needs internet; without it you still get the ships on a plain grid."],
   aistable: ["AIS table", "One row per ship. Click a column heading to sort (click again to reverse). Click a row to highlight the ship on the map. Faded rows have not been heard for several minutes. Distance and bearing are from your position."],
+  space: ["Space data", "Readings from AO-73 (FUNcube-1), a 10 cm satellite built by AMSAT-UK, on 145.935 MHz. The cards show its newest frame: battery, solar power, temperatures, and whether it is in sunlight or in the Earth's shadow. The curves are its last trips round the Earth, one reading a minute; the shaded parts are the dark side. The black and silver metal bars are its science experiment: they warm and cool at different speeds because of their surface. Tick Record every pass and the discone receives it by itself; it waits while you are tuning the discone, and ISS pictures come first. Both CSV files keep growing with every pass."],
   zomb: ["Zombie satellites", "Old satellites that were declared dead years ago, yet their transmitters still switch on - usually when sunlight lights their solar panels. The list shows which are above your horizon, when the next one rises, and the Doppler-corrected frequency to tune. Pick the receiver in Listen with (RSP2 if the discone is plugged into it), then press a ▶ frequency button during a pass: it tunes there and follows the Doppler shift by itself for up to 25 minutes (Stop listening ends it sooner; tuning the RSP2 yourself also ends it). A bare carrier is heard as a whistle in USB. Most of them send only a steady carrier - a whistle that glides down in pitch as the satellite passes - so it is easy to miss; use the 137 MHz dipole aerial if you can. AndySDR also watches the spectrum and logs a possible carrier when a steady signal at least 6 dB above the noise sits within 2.5 kHz of where the orbit says it should be. Needs your position set (and, for the discone dongle, switched on in DISCONE DETAILS), and an internet connection for the first orbit download. AO-7 is by far the easiest: its Mode B beacon is on 145.972 MHz."],
   zombpos: ["Zombie satellites: my position", "Type your latitude and longitude as decimals (e.g. 51.5074 and -0.1278; west of Greenwich and south of the equator are negative) and press Set. It is shared with the satellite scheduler and ADS-B, so you only need to do it once."],
   rtty: ["RTTY", "Radio teletype: text sent as two alternating tones. The German weather service (DWD) sends sea forecasts and weather reports this way on 4583, 7646 and 10100.8 kHz (USB). Tune one (the HF weather button on the MEMORY page adds them) and press Start RTTY. Lines appear with the time and frequency, newest at the bottom. A dot (·) marks a character that could not be read; garbled letters mean a weak signal. Save text keeps everything shown as a .txt file; Clear empties the list."],
@@ -7205,7 +7288,7 @@ setTimeout(() => { try { send({ cmd: "rx5_status" }); } catch (e) { /* not conne
 
 // ---- starting a decoder yourself opens the window where its output appears
 const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb", ais: "ais",
-  pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img" };
+  pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img", funcube: "space" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);
 document.addEventListener("keydown", () => { userTouch = Date.now(); }, true);

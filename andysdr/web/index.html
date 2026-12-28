@@ -302,6 +302,7 @@
     <button class="tab" data-tab="hist">HISTORY</button>
     <button class="tab" data-tab="bp">UK BAND PLAN</button>
     <button class="tab" data-tab="rep">REPEATERS</button>
+    <button class="tab" data-tab="space">SPACE DATA</button>
     <button class="tab" data-tab="zomb">ZOMBIE SATS</button>
     <button class="tab" data-tab="rx2">137 MHz DETAILS <span class="tab-badge" id="rx2Badge" hidden></span></button>
     <button class="tab tab-set" data-tab="set">⚙ SETTINGS</button>
@@ -707,6 +708,23 @@
       </div>
     </div>
     <div class="muted small" id="aisNote"></div>
+  </div>
+
+  <!-- SPACE DATA: telemetry of AO-73 (FUNcube-1) -->
+  <div class="tabpage" id="tab-space">
+    <div class="row wrapline" data-help="space">
+      <b>🛰 AO-73 (FUNcube-1)</b>
+      <span class="adsb-stat" id="spStat"></span>
+      <span class="grow"></span>
+      <label class="mini"><input type="checkbox" id="spAuto"> Record every pass with the discone</label>
+      <button class="btn" id="spNow" title="Tunes the discone to 145.935 MHz and starts the decoder. It only hears something while the satellite is above your horizon.">▶ Try now</button>
+      <a class="btn" id="spCsv1" href="#" download="ao73_orbit.csv" title="One line per minute of the satellite's life, as a spreadsheet">⬇ Orbit CSV</a>
+      <a class="btn" id="spCsv2" href="#" download="ao73_frames.csv" title="One line per frame received, with every reading, as a spreadsheet">⬇ Frames CSV</a>
+    </div>
+    <p class="small muted" style="margin:6px 0">A 10 cm cube built by AMSAT-UK, in orbit since November 2013. It sends its own readings every 5 seconds, and every pass also brings down its last 104 minutes: a whole trip round the Earth.</p>
+    <div class="sp-cards" id="spCards"></div>
+    <div class="sp-charts" id="spCharts"></div>
+    <div id="spMsgs"></div>
   </div>
 
   <!-- ZOMBIE SATELLITES -->

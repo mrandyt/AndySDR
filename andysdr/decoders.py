@@ -89,6 +89,8 @@ DECODERS = {
                "help": "Slow-scan TV: ISS 437.550 NFM (older events 145.800), 2 m 144.500 NFM, 20 m 14.230 USB. Mode found from the VIS header."},
     "lrpt":   {"name": "Meteor-M LRPT satellite (SatDump)", "exe": "satdump",
                "help": "Records the pass, then SatDump makes the images. 137.9 MHz, DIG25 mode."},
+    "funcube": {"name": "AO-73 FUNcube-1 satellite telemetry (built in)", "exe": None,
+               "help": "145.935 MHz, while the satellite is up. Reads the temperatures, battery and solar panels of a small British satellite in orbit. See the SPACE DATA tab; tick AO-73 in the satellite list to record every pass by itself."},
     "ft8":    {"name": "FT8 / FT4 weak-signal digital (ft8_lib)", "exe": "decode_ft8",
                "help": "Decodes FT8 (15 s) or FT4 (7.5 s) in USB mode – tune the dial frequency (e.g. 14.074 MHz). Starts by itself on FT8/FT4 channels from the band plan."},
     "rtty":   {"name": "RTTY / DWD weather teletype (built in)", "exe": None,
@@ -380,6 +382,9 @@ class DecoderManager:
         self.sonde = None
         self.vdl2 = None
         self.hfdl = None
+        self.funcube = None        # FuncubeDecoder (AO-73 telemetry) while it runs
+        self.space = None          # set by the radio: funcube.SpaceLog, where its readings are kept
+        self.fc_frames = 0
         self.hfdl_status = {}
         self.hfdl_log = []         # newest non-ACARS HFDL messages (squitters, logons, position reports)
         self.rtty_log = []         # newest RTTY lines (DWD weather text): kept so a reloaded page or another screen shows them too
@@ -633,6 +638,22 @@ class DecoderManager:
         except Exception:
             swallowed(log, "decoders:429")
 
+    # AO-73 telemetry
+    def _fc_frame(self, frame, fixed, t, snr):
+        d = self.space.add(frame, fixed, t, self.tag, snr) if self.space is not None else None
+        if d is None:
+            return
+        self.fc_frames += 1
+        n = d["now"]
+        if self.fc_frames == 1 or d.get("new_message"):
+            self.log(f"AO-73 ({'in the Earth' + chr(39) + 's shadow' if n['eclipse'] else 'in sunlight'}): battery {n['battery_v']:.2f} V, solar {n['solar_ma']} mA, "
+                     f"panels {min(n['panel_c'].values()):.0f} to {max(n['panel_c'].values()):.0f} °C" + (f" – message: {d['message']['text'][:120]}" if d.get("new_message") else ""))
+
+    def _fc_status(self, st):
+        if self.space is not None:
+            job = (self.job_fn() if self.job_fn else None) or {}
+            self.space.set_live(on=True, freq=self.freq_fn() if self.freq_fn else 0, name=job.get("name") or "", rx=self.tag, t=time.time(), **st)
+
     def adopt_sstv(self, dec):
         """Take over an SSTV decoder that already found a VIS header (auto-detect)."""
         self.stop()
@@ -752,6 +773,12 @@ class DecoderManager:
                 self.ft8 = Ft8Decoder(exe, proto, on_message=self._ft8_msg, on_log=self.log, dial=self.dial_fn)
                 self.log(f"{proto.upper()} decoder running – decoding at the end of each {self.ft8.slot_len:g} s UTC slot. "
                          "Keep the PC clock accurate (Windows: Settings > Time > Sync now).")
+            elif dec_id == "funcube":
+                from .funcube import FuncubeDecoder
+                self.fc_frames = 0
+                self.funcube = FuncubeDecoder(self._fc_frame, self._fc_status)
+                self._fc_status(self.funcube.status())
+                self.log("AO-73 telemetry decoder running – a frame every 5 seconds while the satellite is heard. The readings are in the SPACE DATA tab.")
             elif dec_id == "rtty":
                 from .rtty import RttyDecoder
                 self._rtty_line = ""
@@ -1451,6 +1478,12 @@ class DecoderManager:
             self.bridge.stop()
             self.bridge = None
         self._watch_stop = True
+        if self.funcube:
+            fc, self.funcube = self.funcube, None
+            fc.finish()
+            if self.space is not None:
+                self.space.save()
+                self.space.set_live(on=False, good=fc.good)
         if self.ft8:
             self.ft8.stop()
             self.ft8 = None
@@ -1753,6 +1786,8 @@ class DecoderManager:
                 self.acars.process(out["audio_ungated"])
             elif a == "sonde" and self.sonde:
                 self.sonde.process(out["disc"])
+            elif a == "funcube" and self.funcube and out.get("iq48") is not None:
+                self.funcube.process(out["iq48"])
             elif a == "vdl2" and self.vdl2 and out.get("iq48") is not None:
                 self.vdl2.process(out["iq48"])
             elif a == "hfdl" and self.hfdl and out.get("iq240") is not None:

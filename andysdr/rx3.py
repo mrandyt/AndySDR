@@ -55,10 +55,10 @@ HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto ne
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 # TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
-DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv", "meshsdr")
+DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv", "meshsdr", "funcube")
 LORA_OFFSET = 268000                 # MeshCore 869.618 this far above the centre: Meshtastic on 869.525 fits in the same stream, and the DC
                                      # spike (869.350) is outside both
-DEC_MODE = {"meshsdr": "DIG", "dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
+DEC_MODE = {"meshsdr": "DIG", "funcube": "DIG", "dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
 JOBS = ("adsb", "showers", "vdl2", "ais", "scan")   # what Receiver 3 does when you are not driving it by hand
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
@@ -359,7 +359,7 @@ class Rx3:
             r = self.radio
             d = DecoderManager(r.s, r._emit, tag="rx3")
             main = getattr(r, "decoders", None)
-            for a in ("proplog", "stationlog", "datalink", "rigctl", "on_ft8_heard"):
+            for a in ("proplog", "stationlog", "datalink", "space", "rigctl", "on_ft8_heard"):
                 if main is not None and hasattr(main, a):
                     setattr(d, a, getattr(main, a))
             d.meshsdr = getattr(r, "meshsdr", None)
@@ -422,6 +422,8 @@ class Rx3:
             return
         if dec_id in DEC_MODE:
             self.m_mode = DEC_MODE[dec_id]
+        elif dec_id == "sstv" and self.m_freq > 30e6:
+            self.m_mode = "NFM"                          # the ISS and 2 m: FM (it went to USB, which is right on HF only)
         elif dec_id in ("ft8", "wspr", "rtty", "wefax", "sstv") and self.m_mode not in ("USB", "LSB"):
             self.m_mode = "USB"
         self.manual = True                               # a decoder needs the receiver parked on one frequency
@@ -500,6 +502,7 @@ class Rx3:
         self._centre_job = centre.Job(self.m_freq, self.m_mode, self.mrx.bandwidth(), self.center - self.m_freq, moved)
 
     def manual_tune(self, freq=None, mode=None):
+        self.touched = time.time()                       # someone is at the controls: AO-73 waits (ISS pictures do not)
         self._auto_hold = 0.0                            # tuned (or HOLD pressed) by hand: stay here
         mode = (mode or "").upper()
         if mode == "FM":
@@ -1777,7 +1780,7 @@ class Rx3:
         active = d.active if d is not None else None
         if active and not a["owned"]:
             return                                       # you chose a decoder: leave it alone
-        if active in ("ft8", "wspr", "rtty", "wefax", "sstv", "sonde", "acars"):
+        if active in ("ft8", "wspr", "rtty", "wefax", "sstv", "sonde", "acars", "funcube"):
             return
         if not out.get("squelch_open"):
             a["cls"].reset()

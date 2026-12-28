@@ -363,7 +363,7 @@ class SatRx:
             self.pass_meter = passlog.PassMeter(self.pass_el)
             # the correction already set goes with it: the advice must be "change -46 to +44", not "set +90" (7 Dec)
             self.freq_check = freqcheck.Tracker(self._nominal_freq(job), self.tag, cur_ppm=self.cfg()["ppm"])
-            if job.get("action") == "sstv":
+            if job.get("action") != "lrpt":
                 self.freq_check = None                   # an FM voice-width signal that is off most of the time: nothing to measure
             self._fc_t = 0.0
             self.passlog.open_key = job.get("id")
@@ -639,7 +639,9 @@ class SatRx:
                 rec["iq_pct"] = round(100.0 * info["got_s"] / info["wall_s"], 1)
             self.pass_images = 0
             self.passlog.add(rec)
-            if job.get("action") != "sstv":              # its "usual noise" is for the 137 MHz passes
+            if job.get("action") == "funcube":
+                rec["frames"] = self.decoders.fc_frames
+            if job.get("action") == "lrpt":              # its "usual noise" is for the 137 MHz passes
                 try:
                     self.radio._health_pass(self.tag, rec)
                 except Exception:                        # noqa: BLE001
@@ -907,12 +909,16 @@ class PassRx3(SatRx):
         return None
 
 
+DISCONE_ACTIONS = ("sstv", "funcube")     # satellites the discone receives by itself: ISS pictures, AO-73 telemetry
+
+
 class IssRx3(PassRx3):
-    """The discone receiving pictures (SSTV) from the ISS (Andy, 28 Dec 2026: "SSTV & ISS takes priority over anything").
+    """The discone on a satellite pass of its own: pictures (SSTV) from the ISS (Andy, 28 Dec 2026: "SSTV & ISS takes priority over anything").
 
     The ISS sends them on 437.550 MHz now, which only the discone can hear.  For a pass its dongle is taken from whatever
     Receiver 3 is doing - listening by hand, a search, aircraft, MeshCore, helping with a Meteor pass - and given back
-    afterwards, on the same channel.  The discone's own screen shows the pass meanwhile: waterfall, sound and level."""
+    afterwards, on the same channel.  The discone's own screen shows the pass meanwhile: waterfall, sound and level.
+    The same receiver takes AO-73's telemetry (145.935 MHz, funcube.py), which waits for you and for the ISS."""
     WIDTH_HZ = 16000            # an FM picture with 5 kHz deviation
     DOPPLER_S = 0.25            # at 437 MHz the frequency moves up to 200 Hz a second: small steps, so no clicks in the picture
 
@@ -924,6 +930,7 @@ class IssRx3(PassRx3):
         self._dop_t = self._push_t = self._lvl_t = 0.0
         self._set_up = None
         self._pics = set()
+        self.decoders.space = getattr(radio, "space", None)
 
     def cfg(self):
         s, rx3 = self.s, getattr(self.radio, "rx3", None)
@@ -971,8 +978,9 @@ class IssRx3(PassRx3):
         now = time.time()
         if self._set_up is not rx:                       # a new pass: FM, wide enough for the picture
             self._set_up = rx
-            rx.set_mode("NFM")
-            rx.set_bandwidth(self.WIDTH_HZ)
+            sstv = (self.job or {}).get("action") == "sstv"
+            rx.set_mode("NFM" if sstv else "DIG")
+            rx.set_bandwidth(self.WIDTH_HZ if sstv else 3000)
         rx3 = self.radio.rx3
         rx.squelch_db = getattr(rx3, "m_sq", -60.0)      # for the sound only: the picture decoder always hears everything
         if self.doppler is not None and now - self._dop_t >= self.DOPPLER_S:
@@ -994,11 +1002,13 @@ class IssRx3(PassRx3):
         job = self.job
         if not job:
             return {}
-        n = self.pass_images
+        sstv = job.get("action") == "sstv"
+        n = self.pass_images if sstv else self.decoders.fc_frames
         el = "" if self.cur_el is None else f", now {self.cur_el:.0f}\u00b0 up"
-        text = f"{job.get('name')}{el}" + (f" \u00b7 {n} picture{'s' if n != 1 else ''}" if n else " \u00b7 waiting for a picture")
-        return {"running": True, "error": "", "mode": "sstv", "doing": "ISS pictures", "detail": text, "manual": True, "m_freq": int(self.freq),
-                "m_mode": "NFM", "decoder": "sstv", "decoder_sub": "", "m_gain": self.job_gain, "gain": self.job_gain, "on_pass": job.get("name")}
+        what = "picture" if sstv else "frame"
+        text = f"{job.get('name')}{el}" + (f" \u00b7 {n} {what}{'s' if n != 1 else ''}" if n else f" \u00b7 waiting for a {what}")
+        return {"running": True, "error": "", "mode": job.get("action"), "doing": "ISS pictures" if sstv else "Satellite telemetry", "detail": text, "manual": True, "m_freq": int(self.freq),
+                "m_mode": "NFM" if sstv else "DIG", "decoder": job.get("action"), "decoder_sub": "", "m_gain": self.job_gain, "gain": self.job_gain, "on_pass": job.get("name")}
 
     def end_job(self, why=None):
         """The picture being received when the pass ends is saved and counted too."""

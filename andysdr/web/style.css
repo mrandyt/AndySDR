@@ -2242,3 +2242,24 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 :is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .rxs-lock { color: #b3201f; }
 :is([data-theme="arctic"], [data-theme="mist"], [data-theme="softlight"]) .rxs-lock.ok { color: #14693a; }
 .rxs-chip > .rxs-lock { flex: 0 0 auto; overflow: visible; opacity: 1; }
+
+/* SPACE DATA (AO-73) */
+.sp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.sp-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }
+.sp-val { font-size: 19px; font-weight: 700; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-empty { grid-column: 1 / -1; padding: 22px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
+.sp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 10px; }
+.sp-chart { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.sp-chart figcaption { font-weight: 700; margin-bottom: 4px; }
+.sp-chart figcaption span { font-weight: 400; }
+.sp-chart > svg { width: 100%; height: auto; display: block; }
+.sp-grid { stroke: var(--line); stroke-width: 1; }
+.sp-ax { fill: var(--muted); font-size: 12px; font-family: var(--mono); }
+.sp-dark { fill: var(--muted); opacity: .16; }
+.sp-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke: var(--accent); }
+.sp-line.a { stroke: #e07b39; } .sp-line.b { stroke: #3f8fe0; } .sp-line.c { stroke: #d9a514; } .sp-line.d { stroke: #2fa86a; }
+.sp-line.dash { stroke-dasharray: 6 4; }
+.sp-line.s0 { stroke: #e07b39; } .sp-line.s1 { stroke: #3f8fe0; } .sp-line.s2 { stroke: #2fa86a; } .sp-line.s3 { stroke: #b46fd6; } .sp-line.s4 { stroke: #d9a514; }
+.sp-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); margin-top: 4px; }
+.sp-key svg { vertical-align: middle; }
+.sp-msg { background: var(--panel2); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

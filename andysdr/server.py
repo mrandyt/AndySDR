@@ -399,7 +399,7 @@ class Server:
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
             for c in targets:
-                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live")))
+                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live", "space_live")))
 
     # ---------------------------------------------------------------- HTTP
     async def handle(self, reader, writer):
@@ -448,7 +448,7 @@ class Server:
             await self._send(writer, 200, json.dumps(info).encode(), "application/json",
                              extra={"Cache-Control": "no-store"})
             return
-        if path.startswith(("/images/", "/recordings/", "/api/")):
+        if path.startswith(("/images/", "/recordings/", "/space/", "/api/")):
             if not self._token_ok(ip, (query.get("token") or [""])[0]):
                 await self._send(writer, 403, b"Password required", "text/plain")
                 return
@@ -581,6 +581,9 @@ class Server:
             return
         if path.startswith("/images/"):
             await self._file(writer, self.images, path[len("/images/"):])
+            return
+        if path.startswith("/space/") and path.endswith(".csv"):      # satellite readings as spreadsheets
+            await self._stream_file(writer, os.path.join(data_dir(), "space"), path[len("/space/"):])
             return
         if path.startswith("/recordings/"):
             await self._stream_file(writer, os.path.join(data_dir(), "recordings"), path[len("/recordings/"):])
@@ -939,6 +942,21 @@ class Server:
                 subprocess.Popen(["xdg-open", folder])
         except Exception as e:
             self._reply(c, "event", {"level": "warn", "text": f"Could not open {folder}: {e}"})
+
+    @staticmethod
+    def _space_status(r):
+        """AO-73's readings, and when it comes over next."""
+        d = r.space.status()
+        sats = r.scheduler.sats
+        try:
+            sats.refresh_tles()
+            now = time.time()
+            d["enabled"] = sats.cfg()["ao73"]["enabled"]
+            d["next"] = [{"aos": p["aos"], "los": p["los"], "max_el": round(p["max_el"])} for p in sats.passes("ao73", now) if p["los"] > now][:6]
+            d["observer"] = bool(sats.observer())
+        except Exception:                                # noqa: BLE001
+            swallowed(log, "server:space")
+        return d
 
     def _run_checks(self):
         rep = diagnose.run_checks(self.radio, self.s, lan_addresses(), upd=self.updater, dmr=self.radio.dmrdb)
@@ -1573,6 +1591,8 @@ class Server:
                     r.stop_ais()
                 if getattr(r.rx3, "mode", None) == "ais":
                     await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(job="back"))
+            elif cmd == "space_status":
+                self._reply(c, "space", self._space_status(r))
             elif cmd == "zombie_status":
                 r.zombies.refresh_tles(bool(m.get("force")))
                 self._reply(c, "zombie", r.zombies.status())
