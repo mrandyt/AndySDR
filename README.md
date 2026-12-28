@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.3.50** – **MeshCore listening stays on its channel** (28 Dec): on the discone, nudging the dial used to drag the MeshCore/Meshtastic listener off frequency with it, so it heard nothing while still saying "Listening". It now stays on its own channel, its clock on the screen keeps going, and an hourly line in the log shows how much it really heard. Tuning more than 100 kHz away still stops it.
+**Latest: 2.3.51** – **see more of the band on the discone** (28 Dec): tick **Wide** above the waterfall and the discone shows 2.4 MHz at once instead of about 1 MHz, while you tune it by hand. Listening, the decoders and Capture work the same at either width (a wide capture file is 2.5 times bigger). Searches, aircraft and MeshCore keep their own width. It does not make the dongle more sensitive, and it takes a little more of the processor; untick it to go back.
+
+**2.3.50** – **MeshCore listening stays on its channel** (28 Dec): on the discone, nudging the dial used to drag the MeshCore/Meshtastic listener off frequency with it, so it heard nothing while still saying "Listening". It now stays on its own channel, its clock on the screen keeps going, and an hourly line in the log shows how much it really heard. Tuning more than 100 kHz away still stops it.
 
 **2.3.49** – **memory leak fixed** (28 Dec): on a PC with Intel graphics the AndySDR window slowly used up the PC's memory, 6 to 8 MB a minute (3.5 GB overnight), and gave it back only when AndySDR was closed. Windows was holding it, so it did not show against AndySDR in Task Manager. The window is now drawn by the processor instead of the graphics chip: no growth in a 3-minute test on the same PC, for about 0.5% of the processor.
 

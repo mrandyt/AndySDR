@@ -4334,6 +4334,20 @@ function capBtnSync() {
   b.title = "Save the last 10 seconds and the next 20 seconds of this signal (raw radio data, sound and a picture) to the UNKNOWN SIGNALS tab, so it can be identified later";
 }
 setInterval(capBtnSync, 700);
+/* Wide (Andy, 28 Dec: "see more of the band im looking at"): 2.4 MHz of the band on the discone instead of 0.96. Remembered on the PC. */
+let rx3WideT = 0;
+function rx3WideSync() {
+  const l = $("rx3WideLbl"); if (!l) return;
+  l.hidden = window.RXID !== "discone";
+  if (window.RX3S && Date.now() - rx3WideT > 1500) $("rx3Wide").checked = !!RX3S.wide;      // not while a click is on its way to the radio
+}
+setInterval(rx3WideSync, 700);
+$("rx3Wide").onchange = () => {
+  const on = $("rx3Wide").checked; rx3WideT = Date.now();
+  send({ cmd: "rx3_cfg", wide: on });
+  if (on) $("zoomFit").onclick();                       // show all of it, not the zoomed-in part
+  if (on && window.RX3S && !RX3S.manual) toast("Wide is on – you will see it when you tune the discone by hand", "info");
+};
 $("capBtn").addEventListener("click", () => {
   if (window.RXID !== "discone") { toast("Capture works on the discone for now - switch RX to the discone", "warn"); return; }
   if (window.RX3S && RX3S.cap_left > 0) { toast("Already capturing - it saves 20 seconds after you press", "info"); return; }

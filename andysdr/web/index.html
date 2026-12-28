@@ -222,6 +222,7 @@
     <label class="mini">Top <input type="range" id="scopeHi" min="-80" max="0" value="-25"></label>
     <label class="mini" title="Smooth: the waterfall glides at your screen's frame rate (about 60 a second), blending between the rows the radio sends. Unticked, every row is drawn exactly as it was received, one line each, as SDR++ does: short bursts stay sharp."><input type="checkbox" id="wfSmooth"> Smooth</label>
     <label class="mini keep" title="Peak: a violet line at the strongest level seen since you tuned here, so short bursts stay on screen."><input type="checkbox" id="peakOn"> Peak</label><button class="btn mini keep" id="peakClr" hidden title="Start the peak line again">Clear</button>
+    <label class="mini keep" id="rx3WideLbl" hidden title="Wide: the discone shows 2.4 MHz of the band at once instead of 1 MHz, when you tune it by hand. It takes a little more of the processor. Searches, aircraft and MeshCore keep their own width."><input type="checkbox" id="rx3Wide"> Wide</label>
     <label class="mini keep" title="Signal meter: a live graph of how far the tuned signal sits above the noise (SNR). Park on a steady signal and watch it while you move or swap an aerial — higher is better."><input type="checkbox" id="sigMeterOn"> Meter</label>
     
     

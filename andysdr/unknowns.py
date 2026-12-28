@@ -139,16 +139,17 @@ class Capture:
 
 def picture(path):
     """A small spectrum (averaged) and waterfall from the IQ file: 64 rows x 256 columns, pooled by maximum."""
-    raw = np.fromfile(path, np.uint8)
-    n = len(raw) // 2
+    n = os.path.getsize(path) // 2
     if n < FFT_N * 2:
         return {}
-    iq = ((raw[0:2 * n:2].astype(np.float32) - 127.4) + 1j * (raw[1:2 * n:2].astype(np.float32) - 127.4)) / 128.0
+    raw = np.memmap(path, np.uint8, "r")                 # only the rows drawn are read: 30 s of the wide view is 144 MB
     starts = np.linspace(0, n - FFT_N, WF_ROWS).astype(int)
     win = np.hanning(FFT_N).astype(np.float32)
     rows = []
     for s in starts:
-        p = np.abs(np.fft.fftshift(np.fft.fft(iq[s:s + FFT_N] * win))) ** 2
+        b = np.asarray(raw[2 * s:2 * (s + FFT_N)], np.float32) - 127.4
+        iq = (b[0::2] + 1j * b[1::2]) / 128.0
+        p = np.abs(np.fft.fftshift(np.fft.fft(iq * win))) ** 2
         rows.append(p.reshape(WF_COLS, FFT_N // WF_COLS).max(axis=1))
     p = np.array(rows)
     db = 10 * np.log10(p + 1e-12)

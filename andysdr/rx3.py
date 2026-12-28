@@ -41,7 +41,7 @@ STALL_SECS = 4.0       # no samples from the dongle for this long = a stalled US
 RTL_MIN_HZ, RTL_MAX_HZ = 24e6, 1766e6   # what the discone's R820T can tune (this receiver has no direct sampling)
 SCAN_MAXPARK = 60.0    # s - a stop longer than this is treated as a stuck carrier
 SPEC_MIN_DB, SPEC_MAX_DB = -40, 60   # waterfall colour range (RTL power scale)
-FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz)
+FS_WIDE = 2400000                    # ADS-B needs a wide stream (1090 MHz); also the "Wide" view when you tune by hand (28 Dec)
 ADSB_FREQ = 1090000000
 VDL2_DEFAULT = 136975000             # the UK's busiest VDL2 / ACARS channel
 NAMES = {"sonde": "weather balloons 400-406 MHz",
@@ -254,6 +254,7 @@ class Rx3:
                 "scan_src": "memory" if s.get("rx3_scan_src") == "memory" else "range",   # a frequency range, or the memory banks (20 Dec)
                 "passes": bool(s.get("rx3_passes", False)), "pass_gain": float(s.get("rx3_pass_gain", 40.0)),
                 "pass_max_el": float(s.get("rx3_pass_max_el", 45)),
+                "wide": bool(s.get("rx3_wide", False)),          # tuning by hand: 2.4 MHz of the band on screen, not 0.96
                 "share": bool(s.get("rx3_share", False)), "share_port": int(s.get("rx3_share_port", rtlshare.DEFAULT_PORT) or rtlshare.DEFAULT_PORT)}
 
     def configure(self, **kw):
@@ -264,6 +265,12 @@ class Rx3:
                 self.mrx.squelch_db = self.s["rx3_scan_sq"]
             self._push()
             return
+        if "wide" in kw:                                 # the running receiver changes over by itself: no dongle restart
+            self.s["rx3_wide"] = bool(kw.pop("wide"))
+            if not kw:
+                self.s.save()
+                self._push()
+                return
         if "scan_want" in kw:
             ticked = kw.pop("scan_want") or []
             self.s["rx3_scan_want"] = [w for w in SCAN_WANTS if w in ticked]
@@ -359,7 +366,7 @@ class Rx3:
             d.freq_fn = lambda: self.m_freq
             d.job_fn = lambda: None
             d.dial_fn = lambda: self.m_freq
-            d.rate_fn = lambda: FS
+            d.rate_fn = lambda: self.fs
             if getattr(r, "pager", None) is not None:
                 d.on_pager = lambda line: r.pager.add_line(line, self.m_freq, "Discone")
             if getattr(r, "lastheard", None) is not None:
@@ -535,11 +542,12 @@ class Rx3:
             ring = getattr(self, "_pre", None)
             if ring is None:
                 ring = self._pre = U.Ring(U.PRE_S)
-            key = (int(self.center), int(FS))
+            fs = getattr(self, "fs", FS)
+            key = (int(self.center), int(fs))
             if getattr(self, "_pre_key", None) != key:
                 ring.clear()                             # a retune: older blocks are on another centre frequency
                 self._pre_key = key
-            iq, pcm, dur = U.to_cu8(x), U.to_pcm(out["audio"]), len(x) / float(FS)
+            iq, pcm, dur = U.to_cu8(x), U.to_pcm(out["audio"]), len(x) / float(fs)
             cap = getattr(self, "_cap", None)
             if cap is not None:
                 if (cap.centre, cap.fs) != key:
@@ -585,7 +593,7 @@ class Rx3:
                 "m_level_db": self.m_level, "gain": self.m_gain, "auto": {k: v for k, v in sig.items() if v is not None},
                 "decoder": (d.active if d is not None else None), "decoder_sub": (getattr(d, "sub", None) if d is not None else None),
                 "version": VERSION}
-        self._cap = U.Capture(meta, ring.snapshot(), FS, int(self.center))
+        self._cap = U.Capture(meta, ring.snapshot(), getattr(self, "fs", FS), int(self.center))
         self._log(f"Receiver 3: capturing {self.m_freq / 1e6:.4f} MHz - the last {self._cap.meta['pre_s']:.0f} s and the next {U.POST_S:.0f} s")
         self._push()
 
@@ -941,18 +949,27 @@ class Rx3:
             self._restore_dec = None
             threading.Timer(1.5, lambda: self._restart_dec(*rd)).start()
         self.scan = None
-        self.mrx = Receiver(FS)
+        self._set_fs(self._man_fs())
+        self.mrx = Receiver(self.fs)
         self.mrx.bw_lookup = self._bw_for                # the width you chose for each mode (13 Dec: RSP2 only before)
         self.mrx.set_mode(self.m_mode if self.m_mode in MAN_MODES else "NFM")
         self.mrx.set_bandwidth(self._bw_for(self.mrx.mode))
         self.mrx.squelch_db = self.m_sq
-        self.mspec = Spectrum(4096)
+        self.mspec = Spectrum(8192 if self.fs == FS_WIDE else 4096)     # about the same detail per MHz
         self.meter, self.m_meter, self._meter_t = MeterHold(), None, 0.0
         self._man_last_f = None                          # a fresh start is a jump, not a step
         self._man_apply_tune(dev)
         self._man_push = 0.0
         self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
         self._log(f"Receiver 3: manual radio on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
+
+    def _man_fs(self):
+        """The dongle's rate while you tune by hand. "Wide" shows 2.4 MHz of the band instead of 0.96. MeshCore keeps the
+        narrow stream its decoder was built on, and so does a search's short stop on a signal (no rate change each stop)."""
+        d = getattr(self, "decoders", None)
+        if (d is not None and getattr(d, "active", None) == "meshsdr") or getattr(self, "_auto_hold", 0.0):
+            return FS
+        return FS_WIDE if self.cfg().get("wide") else FS
 
     def _man_apply_tune(self, dev):
         d = getattr(self, "decoders", None)
@@ -969,11 +986,13 @@ class Rx3:
         # A channel still inside the stream the dongle is already giving (and clear of its DC spike) is tuned in
         # software: nothing to retune, no samples thrown away. Every step used to retune the dongle and drop the next
         # 0.3 s, so stepping or turning the wheel froze the waterfall and the sound until you stopped (12 Dec).
+        k = getattr(self, "fs", FS) / FS                 # a wide stream has more room either side
+        keep_max, edge = MAN_KEEP_MAX * k, int(MAN_EDGE * k)
         want = int(self.radio.meshsdr.cfg()["freq"]) if lora else int(self.m_freq)      # LoRa: the dongle stays put on a nudge
         off = want - int(getattr(self, "center", 0) or 0)
         same = (getattr(self, "_man_dev", None) is dev and getattr(dev, "center", None) == getattr(self, "center", None)
                 and self.mrx is not None and getattr(self, "_man_mrx", None) is self.mrx)
-        moved = not (same and (MAN_KEEP_MIN <= abs(off) <= MAN_KEEP_MAX if not lora else 200000 <= off <= 340000))
+        moved = not (same and (MAN_KEEP_MIN <= abs(off) <= keep_max if not lora else 200000 <= off <= 340000))
         last = getattr(self, "_man_last_f", None)
         self._man_last_f = int(self.m_freq)
         step = 0 if last is None else int(self.m_freq) - last
@@ -989,7 +1008,7 @@ class Rx3:
                 if same and abs(off) < MAN_KEEP_MIN:
                     new_off = MAN_HOP if up else -MAN_HOP
                 else:
-                    new_off = -MAN_EDGE if up else MAN_EDGE
+                    new_off = -edge if up else edge
             else:
                 new_off = -MAN_OFFSET                    # a jump or a fresh start: the channel sits 250 kHz below the centre
             self.center = int(want - new_off)
@@ -1008,13 +1027,13 @@ class Rx3:
         self._retune = False
 
     def _manual_block(self, dev):
-        if self.mrx is None:
+        if self.mrx is None or self.fs != self._man_fs():     # the second: Wide was switched, or MeshCore started / stopped
             self._manual_begin(dev)
         if self._retune:
             self._man_apply_tune(dev)
             self.detail = f"{self.m_freq / 1e6:.4f} MHz {self.m_mode}"
         try:
-            x = dev.read(BLOCK)
+            x = dev.read(self.fs // 10)
         except Exception as e:                           # noqa: BLE001
             log.warning("rx3 manual read: %s", e)
             time.sleep(0.05)
@@ -1031,24 +1050,24 @@ class Rx3:
         if ld is not None and getattr(ld, "active", None) == "meshsdr":
             # LoRa is decoded from the raw stream, always at its own channel: nudging the dial used to drag the listener
             # off frequency with it, deaf but still saying "Listening" (27 Dec, a whole night)
-            ld.feed_iq(x, FS, self.radio.meshsdr.cfg()["freq"] - self.center)
+            ld.feed_iq(x, self.fs, self.radio.meshsdr.cfg()["freq"] - self.center)
         if True:
             # one waterfall row per 50 ms of samples, however big the block the dongle hands over (~20 a second). It
             # used to be two rows per block at most every 70 ms - the async reader's bigger blocks made that ~10 a
             # second, a jerky waterfall next to the RSP2's 20 (12 Dec)
             self._man_push = now
-            k = max(1, int(round(len(x) / (FS * 0.05))))
+            k = max(1, int(round(len(x) / (self.fs * 0.05))))
             for part in np.array_split(x, k):
                 db = self.mspec.process(part, alpha=0.5)
                 if db is not None:
                     zp = getattr(self.radio, "zombies", None)
                     if zp is not None and zp.session is not None:        # listening for a zombie satellite: look for its carrier
                         try:
-                            zp.probe(db, self.center, FS, zp.session["freq"])
+                            zp.probe(db, self.center, self.fs, zp.session["freq"])
                         except Exception:                            # noqa: BLE001
                             log.exception("zombie probe")
                     q = self._wf_bytes(db)
-                    self.radio._emit("spectrum3", {"center": self.center, "fs": FS, "freq": self.m_freq,
+                    self.radio._emit("spectrum3", {"center": self.center, "fs": self.fs, "freq": self.m_freq,
                                                    "data": q.tobytes(), "min": SPEC_MIN_DB, "max": SPEC_MAX_DB, **self._fine(part)})
         out = self.mrx.process(x.astype(np.complex64), self.m_freq - self.center)
         try:
@@ -1056,7 +1075,7 @@ class Rx3:
         except Exception:                                # noqa: BLE001
             log.exception("rx3 auto-identify")
         cj = getattr(self, "_centre_job", None)
-        if cj is not None and cj.feed(out["iq240"], self.m_freq, (self.mspec.avg, self.center, FS)):
+        if cj is not None and cj.feed(out["iq240"], self.m_freq, (self.mspec.avg, self.center, self.fs)):
             self._centre_job = None
         self.m_level = round(float(out["level_db"]), 1)
         # the signal meter on the screen. It used to move only every 3 s, and once more each time the squelch was touched,
@@ -1197,7 +1216,7 @@ class Rx3:
             self._log("Receiver 3: ADS-B aircraft watch on 1090 MHz")
             self._push()
             return
-        self._set_fs(FS)
+        self._set_fs(self._man_fs() if m == "manual" else FS)
         if m == "scan":
             c = self.cfg()
             self.mrx = Receiver(FS)
