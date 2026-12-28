@@ -469,6 +469,8 @@ function onJSON(m) {
     case "zombie": onZombie(d); break;
     case "space": spaceOn(d); break;
     case "space_live": SPACE.live = d; spaceStat(); break;
+    case "packets": packetsOn(d); break;
+    case "packets_live": PKT.live = d; pkStat(); break;
     case "meshsdr": onMeshSdr(d); break;
     case "adsb_cfg": ADS.cfg = d; adsbCfg(); adsbStat(); break;
     case "check_result": chkShow(d); break;
@@ -2300,7 +2302,7 @@ function tabEffects(name) {
   if (name === "acars") { DL.unA = 0; dlBadges(); renderAcars(); }
   if (name === "hfdl") { HFDL.unseen = 0; $("hfdlBadge").hidden = true; hfdlList(); }
   if (name === "zomb") { send({ cmd: "zombie_status" }); zombRender(); }
-  if (name === "space") { send({ cmd: "space_status" }); spaceRender(); }
+  if (name === "space") { send({ cmd: "space_status" }); spaceRender(); pkRender(); }
   if (name === "ais") setTimeout(() => { $("aisBadge").hidden = true; aisStat(); aisRenderTable(); aisDraw(); }, 0);
   if (name === "rtty") { RTTY.unseen = 0; $("rttyBadge").hidden = true; rttyList(); rttyRender(); }
   if (name === "navtex") { NVX.unseen = 0; $("nvxBadge").hidden = true; nvxFetch(); nvxRender(); }
@@ -2395,7 +2397,7 @@ const TAB_GROUPS = [
   ["DECODERS", "Every decoder, its log and what it is reading now", ["dec"]],
   ["SCHEDULER", "Timed jobs: satellite passes, WEFAX charts, NAVTEX, recordings", ["sch"]],
   ["DATA & MESSAGES", "Pagers, aircraft, ships, balloons, sensors, FT8 and MeshCore", ["pag", "adsb", "ais", "acars", "hfdl", "sonde", "ism", "ft8", "morse", "rtty", "navtex", "rx3r", "mesh"]],
-  ["SATELLITES", "Satellite passes on the second receiver (Nooelec), readings from AO-73 in orbit, and the zombie satellites", ["space", "rx2", "zomb"]],
+  ["SATELLITES", "Satellite passes on the second receiver (Nooelec), readings from AO-73 and CANVAS in orbit, and the zombie satellites", ["space", "rx2", "zomb"]],
   ["PICTURES & AUDIO", "Weather pictures, sound recordings and unknown signals you saved", ["img", "rec", "unk"]],
 ];
 (function groupBar() {
@@ -2645,7 +2647,7 @@ function renderActivity(list) {
 
 /* ----- decoders ----- */
 const DECTAB_GROUPS = [["VOICE", ["dsd", "tetra", "tetrapol"]],
-  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "hfdl", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism", "funcube"]],
+  ["DATA &amp; MESSAGES", ["pager", "data", "acars", "vdl2", "hfdl", "aero", "adsb", "sonde", "ft8", "wspr", "rtty", "morse", "meshsdr", "ism", "funcube", "satpkt"]],
   ["PICTURES", ["wefax", "sstv", "lrpt", "metop", "goes"]]];
 const DECTAB_SHORT = { dsd: "DIGITAL VOICE", tetra: "TETRA", tetrapol: "TETRAPOL", pager: "PAGER", data: "APRS / DTMF", acars: "ACARS",
   vdl2: "VDL2", hfdl: "HFDL", aero: "AERO", adsb: "ADS-B", sonde: "SONDE", ft8: "FT8 / FT4", wspr: "WSPR", rtty: "RTTY", morse: "MORSE",
@@ -4247,7 +4249,39 @@ function spaceRender() {
 }
 $("spAuto").onchange = () => { send({ cmd: "sat_cfg", id: "ao73", enabled: $("spAuto").checked }); if (SPACE.d) SPACE.d.enabled = $("spAuto").checked; setTimeout(() => send({ cmd: "space_status" }), 4000); };
 $("spNow").onclick = () => { send({ cmd: "rx3_tune", freq: 145935000, mode: "DIG" }); setTimeout(() => send({ cmd: "rx_cmd", id: "discone", action: "decoder", value: "funcube" }), 300); toast("Discone on 145.935 MHz, decoder running", "info"); };
-setInterval(() => { if (spaceOpen()) { spaceStat(); } }, 5000);
+setInterval(() => { if (spaceOpen()) { spaceStat(); pkStat(); } }, 5000);
+/* CANVAS: packets as they came, newest first */
+const PKT = { d: null, live: null, open: new Set() };
+function packetsOn(d) { PKT.d = { ...(PKT.d || {}), ...d }; if (d.live) PKT.live = d.live; if (spaceOpen()) pkRender(); }
+function pkStat() {
+  if (!spaceOpen()) return;
+  const d = PKT.d || {}, l = PKT.live || {}, now = Date.now() / 1000, p = (d.next || []).find((x) => x.los > now);
+  let t;
+  if (l.on) t = `<span class="run">● Listening</span> on ${(l.freq / 1e6).toFixed(4)} MHz · <b>${l.good || 0}</b> packet${l.good === 1 ? "" : "s"}` + (l.snr != null && l.snr > 1.5 ? ` · signal ${l.snr} dB` : "");
+  else if (p) t = (p.aos <= now ? "<b>Overhead now</b>" : `Next pass <b>${fmtLocal(p.aos)}</b>`) + `, up to ${p.max_el}°`;
+  else t = d.observer === false ? "Set your position in the SCHEDULER to see its passes" : "Fetching its orbit …";
+  $("pkStat").innerHTML = t + (d.total ? ` · ${d.total.toLocaleString()} packets so far` : "");
+}
+function pkRender() {
+  const d = PKT.d; pkStat();
+  if (!d) return;
+  $("pkAuto").checked = !!d.enabled;
+  $("pkCsv").href = `/space/canvas_packets.csv?token=${encodeURIComponent(token)}`; $("pkCsv").hidden = !d.total;
+  const r = d.recent || [];
+  if (!r.length) {
+    $("pkCards").innerHTML = `<div class="sp-empty">Nothing received yet. Its packets are short and weak, so high passes are the ones to wait for.</div>`;
+    $("pkList").innerHTML = ""; return;
+  }
+  const card = (k, v, s) => `<div class="sp-card"><div class="muted small">${k}</div><div class="sp-val" title="${esc(String(v))}">${esc(String(v))}</div><div class="muted small">${esc(s || "") || "&nbsp;"}</div></div>`;
+  const n = r[0], c = r.find((x) => x.clock);
+  $("pkCards").innerHTML = card("Newest packet", spAgo(n.t), fmtLocal(n.t)) + card("Sent by", n.from, "to " + n.to) + card("Packets", d.total.toLocaleString(), (d.types || []).length + " kind" + ((d.types || []).length === 1 ? "" : "s"))
+    + (c ? card("Its own clock", new Date(c.clock * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), (Math.abs(c.clock - c.t) < 2 ? "right to the second" : Math.abs(c.clock - c.t) < 7200 ? Math.round(Math.abs(c.clock - c.t)) + " s " + (c.clock > c.t ? "ahead" : "behind") : new Date(c.clock * 1000).toLocaleDateString())) : "");
+  const id = (x) => x.t + x.hex.slice(0, 24), hex = (h) => h.match(/.{1,32}/g).map((l, i) => (i * 16).toString(16).padStart(4, "0") + "  " + l.match(/../g).join(" ").padEnd(48) + " " + l.match(/../g).map((b) => { const v = parseInt(b, 16); return v > 31 && v < 127 ? String.fromCharCode(v) : "."; }).join("")).join("\n");
+  $("pkList").innerHTML = `<h4 style="margin:12px 0 4px">Newest packets</h4>` + r.slice(0, 12).map((x) => `<details class="sp-msg sp-pk" data-k="${esc(id(x))}"${PKT.open.has(id(x)) ? " open" : ""}><summary>${fmtLocal(x.t)} · ${x.type != null ? "type " + x.type + " · " : ""}${x.size} bytes${x.count != null ? ` · no. ${x.count}` : ""}${x.fixed ? ` · <span class="muted">${x.fixed} bit${x.fixed === 1 ? "" : "s"} mended</span>` : ""}${x.text ? ` · “${esc(x.text.slice(0, 80))}”` : ""}</summary><pre>${esc(hex(x.hex))}</pre></details>`).join("");
+}
+$("pkList").addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) PKT.open[e.target.open ? "add" : "delete"](k); }, true);
+$("pkAuto").onchange = () => { send({ cmd: "sat_cfg", id: "canvas", enabled: $("pkAuto").checked }); if (PKT.d) PKT.d.enabled = $("pkAuto").checked; setTimeout(() => send({ cmd: "space_status" }), 4000); };
+$("pkNow").onclick = () => { send({ cmd: "rx3_tune", freq: 437250000, mode: "DIG25" }); setTimeout(() => send({ cmd: "rx_cmd", id: "discone", action: "decoder", value: "satpkt" }), 300); toast("Discone on 437.250 MHz, decoder running", "info"); };
 setInterval(() => { if (spaceOpen()) send({ cmd: "space_status" }); }, 60000);
 
 /* ----- zombie satellites (2.2.8) ----- */
@@ -6801,6 +6835,7 @@ const HELP = {
   aisopts: ["AIS filters", "Show: pick one kind of vessel (moving, cargo, tankers, passenger and so on). Hide older than: drop ships not heard for that long. Trails draws each ship's recent track. Names writes the ship name on the map. Only with position hides ships that have not yet sent a position. Find searches name, MMSI (the ship's nine-digit radio number), call sign and destination. Export CSV saves the table as a spreadsheet file."],
   aismap: ["AIS map", "Your own position (set in the ADS-B tab) is marked. Ships are coloured by type and point the way they are heading. Drag to move the map, wheel or the + / − buttons to zoom, Fit zooms to all ships. Click a ship to see its details underneath. The map picture needs internet; without it you still get the ships on a plain grid."],
   aistable: ["AIS table", "One row per ship. Click a column heading to sort (click again to reverse). Click a row to highlight the ship on the map. Faded rows have not been heard for several minutes. Distance and bearing are from your position."],
+  canvas: ["CANVAS", "A small satellite of the University of Colorado that measures how lightning's radio waves reach space. It sends short packets at 9600 baud on 437.250 MHz. AndySDR checks every packet with its check sum, so what you see is what the satellite sent. The team has not published what the numbers mean: each line shows the kind of packet, its size and its running number, and a press opens the full contents. Tick Record every pass and the discone receives it by itself; it waits while you are tuning the discone, and ISS pictures come first. High passes do best. The CSV file keeps every packet, so they can still be read if the format is published later."],
   space: ["Space data", "Readings from AO-73 (FUNcube-1), a 10 cm satellite built by AMSAT-UK, on 145.935 MHz. The cards show its newest frame: battery, solar power, temperatures, and whether it is in sunlight or in the Earth's shadow. The curves are its last trips round the Earth, one reading a minute; the shaded parts are the dark side. The black and silver metal bars are its science experiment: they warm and cool at different speeds because of their surface. Tick Record every pass and the discone receives it by itself; it waits while you are tuning the discone, and ISS pictures come first. Both CSV files keep growing with every pass."],
   zomb: ["Zombie satellites", "Old satellites that were declared dead years ago, yet their transmitters still switch on - usually when sunlight lights their solar panels. The list shows which are above your horizon, when the next one rises, and the Doppler-corrected frequency to tune. Pick the receiver in Listen with (RSP2 if the discone is plugged into it), then press a ▶ frequency button during a pass: it tunes there and follows the Doppler shift by itself for up to 25 minutes (Stop listening ends it sooner; tuning the RSP2 yourself also ends it). A bare carrier is heard as a whistle in USB. Most of them send only a steady carrier - a whistle that glides down in pitch as the satellite passes - so it is easy to miss; use the 137 MHz dipole aerial if you can. AndySDR also watches the spectrum and logs a possible carrier when a steady signal at least 6 dB above the noise sits within 2.5 kHz of where the orbit says it should be. Needs your position set (and, for the discone dongle, switched on in DISCONE DETAILS), and an internet connection for the first orbit download. AO-7 is by far the easiest: its Mode B beacon is on 145.972 MHz."],
   zombpos: ["Zombie satellites: my position", "Type your latitude and longitude as decimals (e.g. 51.5074 and -0.1278; west of Greenwich and south of the equator are negative) and press Set. It is shared with the satellite scheduler and ADS-B, so you only need to do it once."],
@@ -7288,7 +7323,7 @@ setTimeout(() => { try { send({ cmd: "rx5_status" }); } catch (e) { /* not conne
 
 // ---- starting a decoder yourself opens the window where its output appears
 const DEC_HOME = { morse: "morse", rtty: "rtty", aero: "acars", acars: "acars", vdl2: "acars", hfdl: "hfdl", ft8: "ft8", wspr: "ft8", sonde: "sonde", adsb: "adsb", ais: "ais",
-  pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img", funcube: "space" };
+  pager: "pag", ism: "ism", meshsdr: "mesh", wefax: "img", sstv: "img", lrpt: "img", goes: "img", metop: "img", funcube: "space", satpkt: "space" };
 let decLast = null, userTouch = 0;
 document.addEventListener("pointerdown", () => { userTouch = Date.now(); }, true);
 document.addEventListener("keydown", () => { userTouch = Date.now(); }, true);

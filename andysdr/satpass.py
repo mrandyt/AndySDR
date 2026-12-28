@@ -48,6 +48,11 @@ SATELLITES = {
              "note": "A 10 cm British satellite sending its temperatures, battery and solar power every 5 seconds: see the SPACE DATA tab. "
                      "The discone receives it: for a pass it pauses its search, aircraft or the channel it was left on, and goes back "
                      "afterwards. It waits while you are tuning the discone yourself, and ISS pictures come first."},
+    "canvas": {"name": "CANVAS (lightning satellite packets)", "norad": 68635, "kind": "leo", "action": "satpkt", "mode": "DIG25",
+               "freqs": [437250000], "min_el": 20, "lead": 10, "tail": 10,
+               "note": "A small satellite of the University of Colorado, launched in April 2026, that measures how lightning's radio waves reach "
+                       "space: see the SPACE DATA tab. Its packets are short bursts at 9600 baud and weaker on a discone than AO-73, so high "
+                       "passes do best. Like AO-73 it waits while you are tuning the discone, and ISS pictures come first."},
     "meteor_m23": {"name": "Meteor-M N2-3 (LRPT)", "norad": 57166, "kind": "leo", "action": "lrpt", "mode": "DIG25",
                    "freqs": [137900000, 137100000], "min_el": 15, "lead": 30, "tail": 20,
                    "note": "72 kbit/s LRPT, usually 137.900 MHz. Needs SatDump (Help > Decoders)."},

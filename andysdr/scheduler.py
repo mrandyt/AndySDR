@@ -27,7 +27,7 @@ from .satpass import SATELLITES, SatPlanner
 log = logging.getLogger("andysdr.scheduler")
 
 ACTIONS = {
-    "wefax": "Weather fax (WEFAX)", "sstv": "SSTV pictures", "lrpt": "Meteor-M LRPT pass", "goes": "GOES HRIT (satellite)", "metop": "Metop AHRPT (satellite)", "funcube": "AO-73 telemetry (satellite)",
+    "wefax": "Weather fax (WEFAX)", "sstv": "SSTV pictures", "lrpt": "Meteor-M LRPT pass", "goes": "GOES HRIT (satellite)", "metop": "Metop AHRPT (satellite)", "funcube": "AO-73 telemetry (satellite)", "satpkt": "CANVAS packets (satellite)",
     "record": "Record audio", "listen": "Just tune & listen", "pager": "Pagers", "data": "APRS / data",
     "dsd": "Digital voice",
 }
@@ -47,7 +47,7 @@ def is_sstv(sid, sat):
 
 
 def on_discone(sid, sat):
-    """A satellite the discone receives by itself (ISS pictures, AO-73 telemetry)."""
+    """A satellite the discone receives by itself (ISS pictures, AO-73 telemetry, CANVAS packets)."""
     return sat.get("action") in satrx.DISCONE_ACTIONS
 
 CLASH_DAYS = 7
@@ -526,7 +526,7 @@ class Scheduler:
             return False
 
     def _tick_iss(self, now):
-        """Take the discone for a satellite pass and give it back afterwards.  ISS pictures: whatever it is doing.  AO-73: not while
+        """Take the discone for a satellite pass and give it back afterwards.  ISS pictures: whatever it is doing.  AO-73 and CANVAS: not while
         you are tuning it or it is lent out, and it makes way for the ISS."""
         rx = getattr(self.radio, "issrx", None)
         if rx is None:
@@ -549,7 +549,7 @@ class Scheduler:
             return
         self._start_discone(now)
 
-    HANDS_ON_S = 20 * 60     # after you last tuned the discone by hand, AO-73 leaves it to you this long
+    HANDS_ON_S = 20 * 60     # after you last tuned the discone by hand, AO-73 and CANVAS leave it to you this long
 
     def _start_discone(self, now):
         rx = self.radio.issrx
@@ -592,7 +592,7 @@ class Scheduler:
         until_dt = dt.datetime.fromtimestamp(until)
         self.running3 = {"id": job["id"], "key": key, "name": job["name"], "until": until_dt, "sat": sid, "freq": job["freq"], "action": job.get("action")}
         log.info("capture started on the discone: %s (%.4f MHz) until %s - it was: %s", job["name"], job["freq"] / 1e6, until_dt.strftime("%H:%M"), was)
-        self.radio._emit("event", {"level": "info", "text": f"The discone is on {'the ISS for pictures' if sstv else 'AO-73 for its telemetry'} until {until_dt.strftime('%H:%M')} "
+        self.radio._emit("event", {"level": "info", "text": f"The discone is on {'the ISS for pictures' if sstv else 'CANVAS for its packets' if job.get('action') == 'satpkt' else 'AO-73 for its telemetry'} until {until_dt.strftime('%H:%M')} "
                                                             f"({job['name']}). Afterwards it goes back to {was}."})
         rx3._push()
         self._emit()

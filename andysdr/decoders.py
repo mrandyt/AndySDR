@@ -91,6 +91,8 @@ DECODERS = {
                "help": "Records the pass, then SatDump makes the images. 137.9 MHz, DIG25 mode."},
     "funcube": {"name": "AO-73 FUNcube-1 satellite telemetry (built in)", "exe": None,
                "help": "145.935 MHz, while the satellite is up. Reads the temperatures, battery and solar panels of a small British satellite in orbit. See the SPACE DATA tab; tick AO-73 in the satellite list to record every pass by itself."},
+    "satpkt": {"name": "CANVAS satellite packets, 9600 baud (built in)", "exe": None,
+               "help": "437.250 MHz, while the satellite is up. Reads the packets of CANVAS, a small American satellite that studies lightning. See the SPACE DATA tab; tick CANVAS in the satellite list to record every pass by itself."},
     "ft8":    {"name": "FT8 / FT4 weak-signal digital (ft8_lib)", "exe": "decode_ft8",
                "help": "Decodes FT8 (15 s) or FT4 (7.5 s) in USB mode – tune the dial frequency (e.g. 14.074 MHz). Starts by itself on FT8/FT4 channels from the band plan."},
     "rtty":   {"name": "RTTY / DWD weather teletype (built in)", "exe": None,
@@ -384,7 +386,9 @@ class DecoderManager:
         self.hfdl = None
         self.funcube = None        # FuncubeDecoder (AO-73 telemetry) while it runs
         self.space = None          # set by the radio: funcube.SpaceLog, where its readings are kept
-        self.fc_frames = 0
+        self.fc_frames = 0         # frames (AO-73) or packets (CANVAS) since it started
+        self.satpkt = None         # ax25sat.PacketDecoder (CANVAS) while it runs
+        self.packets = None        # set by the radio: ax25sat.PacketLog, where its packets are kept
         self.hfdl_status = {}
         self.hfdl_log = []         # newest non-ACARS HFDL messages (squitters, logons, position reports)
         self.rtty_log = []         # newest RTTY lines (DWD weather text): kept so a reloaded page or another screen shows them too
@@ -654,6 +658,20 @@ class DecoderManager:
             job = (self.job_fn() if self.job_fn else None) or {}
             self.space.set_live(on=True, freq=self.freq_fn() if self.freq_fn else 0, name=job.get("name") or "", rx=self.tag, t=time.time(), **st)
 
+    # CANVAS packets
+    def _pk_frame(self, packet, fixed, t, snr):
+        d = self.packets.add(packet, fixed, t, self.tag, snr) if self.packets is not None else None
+        if d is None:
+            return
+        self.fc_frames += 1
+        if self.fc_frames <= 3:
+            self.log(f"Satellite packet from {d['from']}: {d['size']} bytes" + (f", type {d['type']}" if d["type"] is not None else "") + (f" \u2013 {d['text'][:100]}" if d["text"] else ""))
+
+    def _pk_status(self, st):
+        if self.packets is not None:
+            job = (self.job_fn() if self.job_fn else None) or {}
+            self.packets.set_live(on=True, freq=self.freq_fn() if self.freq_fn else 0, name=job.get("name") or "", rx=self.tag, t=time.time(), **st)
+
     def adopt_sstv(self, dec):
         """Take over an SSTV decoder that already found a VIS header (auto-detect)."""
         self.stop()
@@ -779,6 +797,12 @@ class DecoderManager:
                 self.funcube = FuncubeDecoder(self._fc_frame, self._fc_status)
                 self._fc_status(self.funcube.status())
                 self.log("AO-73 telemetry decoder running – a frame every 5 seconds while the satellite is heard. The readings are in the SPACE DATA tab.")
+            elif dec_id == "satpkt":
+                from .ax25sat import PacketDecoder
+                self.fc_frames = 0
+                self.satpkt = PacketDecoder(self._pk_frame, self._pk_status)
+                self._pk_status(self.satpkt.status())
+                self.log("CANVAS packet decoder running \u2013 it hears something only while the satellite is up and sending. The packets are in the SPACE DATA tab.")
             elif dec_id == "rtty":
                 from .rtty import RttyDecoder
                 self._rtty_line = ""
@@ -1484,6 +1508,12 @@ class DecoderManager:
             if self.space is not None:
                 self.space.save()
                 self.space.set_live(on=False, good=fc.good)
+        if self.satpkt:
+            pk, self.satpkt = self.satpkt, None
+            pk.finish()
+            if self.packets is not None:
+                self.packets.save()
+                self.packets.set_live(on=False, good=pk.good)
         if self.ft8:
             self.ft8.stop()
             self.ft8 = None
@@ -1788,6 +1818,8 @@ class DecoderManager:
                 self.sonde.process(out["disc"])
             elif a == "funcube" and self.funcube and out.get("iq48") is not None:
                 self.funcube.process(out["iq48"])
+            elif a == "satpkt" and self.satpkt and out.get("iq48") is not None:
+                self.satpkt.process(out["iq48"])
             elif a == "vdl2" and self.vdl2 and out.get("iq48") is not None:
                 self.vdl2.process(out["iq48"])
             elif a == "hfdl" and self.hfdl and out.get("iq240") is not None:

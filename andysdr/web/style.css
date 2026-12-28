@@ -2247,6 +2247,9 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .sp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
 .sp-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }
 .sp-val { font-size: 19px; font-weight: 700; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-rule { border: 0; border-top: 1px solid var(--line); margin: 20px 0 14px; }
+.sp-pk summary { cursor: pointer; overflow-wrap: anywhere; }
+.sp-pk pre { margin: 6px 0 2px; font: 12px/1.45 var(--mono); overflow-x: auto; color: var(--muted); }
 .sp-empty { grid-column: 1 / -1; padding: 22px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
 .sp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 10px; }
 .sp-chart { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }

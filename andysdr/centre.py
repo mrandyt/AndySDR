@@ -23,7 +23,7 @@ SECS = 1.0
 SPAN = {"CW": 3000.0, "USB": 6000.0, "LSB": 6000.0, "AM": 6000.0, "NFM": 15000.0, "FM": 15000.0, "DIG": 15000.0, "DIG25": 20000.0}
 LINE_MODES = ("AM", "USB", "LSB", "CW")
 # these decoders need the exact dial frequency, or take a whole slice: moving the tuning would stop them working
-FIXED = ("ft8", "wspr", "rtty", "wefax", "sstv", "hfdl", "navtex", "adsb", "ais", "goes", "metop", "lrpt", "meshsdr", "ism", "funcube")
+FIXED = ("ft8", "wspr", "rtty", "wefax", "sstv", "hfdl", "navtex", "adsb", "ais", "goes", "metop", "lrpt", "meshsdr", "ism", "funcube", "satpkt")
 LINE_DB, HUMP_DB = 12.0, 4.0
 
 

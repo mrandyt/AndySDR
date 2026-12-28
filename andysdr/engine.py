@@ -70,7 +70,7 @@ SV_RECOVER_S = 120.0     # ... and after this long with no overload at all the g
 # left - FM voice, pagers, packet - is what the automatic gain was written for, where only the frequency carries
 # meaning and backing off a distorting signal genuinely helps.
 AG_STEADY = frozenset({"adsb", "meshsdr", "ism", "aero", "goes", "metop", "lrpt", "acars", "wefax", "sstv",
-                       "vdl2", "ft8", "wspr", "rtty", "sonde", "hfdl", "ais", "funcube"})
+                       "vdl2", "ft8", "wspr", "rtty", "sonde", "hfdl", "ais", "funcube", "satpkt"})
 FREQ_CHECK_EVERY_S = 6.0     # how often to check where the carrier really is during a pass
 
 AUTO_MODE_VOTES = 4          # readings in a row, all taken on a real signal, before the demodulator is changed
@@ -203,6 +203,9 @@ class Radio:
         from .funcube import SpaceLog
         self.space = SpaceLog(data_dir(), self._emit)     # telemetry of satellites (AO-73), kept on the PC
         self.decoders.space = self.space
+        from .ax25sat import PacketLog
+        self.packets = PacketLog(data_dir(), self._emit)  # packets of CANVAS
+        self.decoders.packets = self.packets
         self.adsb = Adsb(settings, self._emit)
         from .ais import AisTable                       # ships heard by the discone's AIS job (2.2.8)
         self.ais = AisTable(pos_fn=lambda: (settings.get("adsb_lat"), settings.get("adsb_lon"))
@@ -1019,7 +1022,7 @@ class Radio:
 
     def _auto_feed(self, out):
         self._handle_junk()
-        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl", "ais", "funcube"):
+        if self.decoders.active in ("adsb", "ft8", "wspr", "rtty", "goes", "metop", "meshsdr", "ism", "aero", "hfdl", "ais", "funcube", "satpkt"):
             return
         # a WSPR dial frequency in USB: start the WSPR decoder (WSPR signals are often too weak to open the squelch)
         if (self.s.get("auto_identify", True) and self.decoders.active in (None, "") and not self.job
@@ -1278,7 +1281,7 @@ class Radio:
                 self.rec.close()               # picture jobs keep the picture only, not the sound
                 self.rec = None
             self.decoders.pass_northbound = bool(job.get("northbound"))      # LRPT: which way the satellite is heading
-            if act in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "funcube"):
+            if act in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "funcube", "satpkt"):
                 self.decoders.start(act, "auto")
             elif act == "record" and not self.rec:
                 self.record(True)
@@ -1491,7 +1494,7 @@ class Radio:
         def do():
             job, prev = self.job, self.job_prev or {}
             self.job, self.job_prev = None, None
-            if job and job.get("action") in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "sondehunt", "funcube"):
+            if job and job.get("action") in ("wefax", "sstv", "lrpt", "goes", "metop", "pager", "data", "dsd", "sondehunt", "funcube", "satpkt"):
                 self.decoders.stop()
             if self.hunt is not None and self.hunt.found:          # a balloon was decoded: start there next time
                 self.s["sonde_gain"] = round(float(self.hunt.gain), 1)

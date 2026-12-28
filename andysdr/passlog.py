@@ -27,7 +27,7 @@ MIN_SAMPLES = 25           # about 25 s of signal needed before a pass counts fo
 REF_RANGE_KM = 1000.0      # SNR is scaled to this distance so a low pass and a high pass can be compared
 WORTH_EL = 45.0               # a pass that climbs this high is worth recording; lower ones usually give nothing
 
-BAND_HALF_HZ = {"lrpt": 60e3, "sstv": 8e3, "funcube": 700.0, "record": 8e3, "wefax": 8e3, "goes": 300e3, "metop": 300e3}
+BAND_HALF_HZ = {"lrpt": 60e3, "sstv": 8e3, "funcube": 700.0, "satpkt": 6e3, "record": 8e3, "wefax": 8e3, "goes": 300e3, "metop": 300e3}
 
 
 # --------------------------------------------------------------------------- measuring
@@ -247,6 +247,9 @@ class PassLog:
         if r.get("action") == "funcube":
             n = int(r.get("frames") or 0)
             return f"{n} frame{'s' if n != 1 else ''} of readings" if n else "nothing decoded"
+        if r.get("action") == "satpkt":
+            n = int(r.get("frames") or 0)
+            return f"{n} packet{'s' if n != 1 else ''}" if n else "nothing decoded"
         if r.get("poor"):
             return f"poor ({r.get('fill')}% filled) – set aside"
         if r.get("images", 0) > 0:

@@ -399,7 +399,7 @@ class Server:
                 payload = dict(payload, listeners=len(self.clients))
             frame = _ws_frame(_dumps({"type": kind, "data": payload}).encode(), 1)
             for c in targets:
-                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live", "space_live")))
+                c.push(frame, droppable=(kind in ("state", "rx3_level", "adsb", "ais", "meshsdr", "update_progress", "bias", "gps", "datalink_status", "satrx_live", "space_live", "packets_live")))
 
     # ---------------------------------------------------------------- HTTP
     async def handle(self, reader, writer):
@@ -944,15 +944,15 @@ class Server:
             self._reply(c, "event", {"level": "warn", "text": f"Could not open {folder}: {e}"})
 
     @staticmethod
-    def _space_status(r):
-        """AO-73's readings, and when it comes over next."""
-        d = r.space.status()
+    def _space_status(r, sid="ao73"):
+        """AO-73's readings or CANVAS's packets, and when it comes over next."""
+        d = (r.space if sid == "ao73" else r.packets).status()
         sats = r.scheduler.sats
         try:
             sats.refresh_tles()
             now = time.time()
-            d["enabled"] = sats.cfg()["ao73"]["enabled"]
-            d["next"] = [{"aos": p["aos"], "los": p["los"], "max_el": round(p["max_el"])} for p in sats.passes("ao73", now) if p["los"] > now][:6]
+            d["enabled"] = sats.cfg()[sid]["enabled"]
+            d["next"] = [{"aos": p["aos"], "los": p["los"], "max_el": round(p["max_el"])} for p in sats.passes(sid, now) if p["los"] > now][:6]
             d["observer"] = bool(sats.observer())
         except Exception:                                # noqa: BLE001
             swallowed(log, "server:space")
@@ -1593,6 +1593,7 @@ class Server:
                     await asyncio.get_running_loop().run_in_executor(None, lambda: r.rx3.configure(job="back"))
             elif cmd == "space_status":
                 self._reply(c, "space", self._space_status(r))
+                self._reply(c, "packets", self._space_status(r, "canvas"))
             elif cmd == "zombie_status":
                 r.zombies.refresh_tles(bool(m.get("force")))
                 self._reply(c, "zombie", r.zombies.status())

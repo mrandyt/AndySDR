@@ -55,10 +55,10 @@ HF_ONLY_DECODERS = ("sstv", "wefax", "ft8", "wspr", "rtty", "morse")   # Auto ne
 MAN_MODES = ("WFM", "NFM", "AM", "USB", "LSB", "CW", "DIG", "DIG25")   # every mode the manual radio can demodulate
 # decoders the discone can run by itself, alongside whatever the main (L-band) receiver is decoding
 # TETRA and TETRAPOL added 13 Dec: Auto ID named a TETRA carrier on 453.700 MHz but the discone could not decode it
-DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv", "meshsdr", "funcube")
+DISCONE_DECODERS = ("dsd", "tetra", "tetrapol", "pager", "data", "acars", "sonde", "morse", "ft8", "wspr", "rtty", "wefax", "sstv", "meshsdr", "funcube", "satpkt")
 LORA_OFFSET = 268000                 # MeshCore 869.618 this far above the centre: Meshtastic on 869.525 fits in the same stream, and the DC
                                      # spike (869.350) is outside both
-DEC_MODE = {"meshsdr": "DIG", "funcube": "DIG", "dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
+DEC_MODE = {"meshsdr": "DIG", "funcube": "DIG", "satpkt": "DIG25", "dsd": "DIG", "tetra": "DIG25", "tetrapol": "DIG", "pager": "NFM", "data": "NFM", "acars": "AM", "sonde": "NFM"}   # the mode a decoder needs
 JOBS = ("adsb", "showers", "vdl2", "ais", "scan")   # what Receiver 3 does when you are not driving it by hand
 OLD_JOBS = {"auto": "adsb"}                 # "auto" was the 406 MHz beacon watch (+ showers), removed 12 Dec
 
@@ -359,7 +359,7 @@ class Rx3:
             r = self.radio
             d = DecoderManager(r.s, r._emit, tag="rx3")
             main = getattr(r, "decoders", None)
-            for a in ("proplog", "stationlog", "datalink", "space", "rigctl", "on_ft8_heard"):
+            for a in ("proplog", "stationlog", "datalink", "space", "packets", "rigctl", "on_ft8_heard"):
                 if main is not None and hasattr(main, a):
                     setattr(d, a, getattr(main, a))
             d.meshsdr = getattr(r, "meshsdr", None)
@@ -1780,7 +1780,7 @@ class Rx3:
         active = d.active if d is not None else None
         if active and not a["owned"]:
             return                                       # you chose a decoder: leave it alone
-        if active in ("ft8", "wspr", "rtty", "wefax", "sstv", "sonde", "acars", "funcube"):
+        if active in ("ft8", "wspr", "rtty", "wefax", "sstv", "sonde", "acars", "funcube", "satpkt"):
             return
         if not out.get("squelch_open"):
             a["cls"].reset()
