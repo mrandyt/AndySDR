@@ -1,25 +1,17 @@
-name: MKL against OpenBLAS (temporary)
+name: Windows test failures (temporary)
 on:
   push:
     branches: [slim-test]
 jobs:
-  compare:
+  why:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix: { blas: [mkl, openblas] }
     env: { PYTHONPATH: "${{ github.workspace }}", PYTHONIOENCODING: utf-8 }
     defaults: { run: { shell: "bash -el {0}" } }
     steps:
       - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
-        with: { miniforge-version: latest, activate-environment: andysdr, python-version: "3.11", channels: conda-forge }
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: python -m pip install numpy scipy pyserial sgp4 certifi pillow
       - run: |
-          conda install -y numpy scipy "libblas=*=*${{ matrix.blas }}"
-          python -m pip install meshcore pyserial bleak sgp4 certifi pillow
-          conda list | grep -iE 'blas|mkl|numpy|scipy'
-      - name: Speed
-        run: for i in 1 2 3; do python tests/bench_dsp.py; done
-      - name: All tests
-        run: |
-          ok=0; for t in tests/test_*.py; do if timeout 150 python $t >o.txt 2>&1; then ok=$((ok+1)); else echo "NOTOK $(basename $t)"; fi; done; echo "TESTS_OK $ok"
+          for rev in HEAD e4d4bf6; do git checkout -q $rev -- andysdr; for t in bandplan_status dmrdb dsdmemory freedmr_tgs hfreport survey unknown_capture; do echo "@@ $rev $t"; timeout 150 python tests/test_$t.py >o.txt 2>&1 && echo OK || tail -6 o.txt; done; done
