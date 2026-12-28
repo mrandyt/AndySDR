@@ -33,7 +33,9 @@ jobs:
 
       - name: Install SDR libraries
         run: |
-          conda install -y numpy scipy soapysdr
+          # OpenBLAS instead of Intel MKL: MKL was 580 MB of the 987 MB program. Pinned, so no later install brings MKL back
+          echo 'libblas=*=*openblas' >> "$CONDA_PREFIX/conda-meta/pinned"
+          conda install -y numpy scipy soapysdr "libblas=*=*openblas"
           # librtlsdr 2.0+ knows the RTL-SDR Blog V4 (R828D + HF upconverter); older builds tune it to the wrong frequency
           conda install -y "rtl-sdr>=2.0.1" || echo "::warning::could not pin rtl-sdr>=2.0.1"
           for m in soapysdr-module-rtlsdr soapysdr-module-airspy soapysdr-module-airspyhf soapysdr-module-hackrf soapysdr-module-remote soapysdr-module-lms7 soapysdr-module-plutosdr; do
@@ -87,6 +89,8 @@ jobs:
           if [ -n "$f" ]; then echo "::notice::RTL-SDR library bundled: $f"; else echo "::error::rtlsdr.dll missing"; exit 1; fi
           # RTL-SDR Blog V4 support: the driver must know the dongle's USB product string "Blog V4"
           if grep -aq "Blog V4" "dist/AndySDR/_internal/soapy/bin/$f"; then echo "::notice::$f supports the RTL-SDR Blog V4"; else echo "::error::$f has no RTL-SDR Blog V4 support (needs librtlsdr 2.0+)"; exit 1; fi
+          if ls dist/AndySDR/_internal/ | grep -i '^mkl'; then echo "::error::Intel MKL is back in the program (580 MB)"; exit 1; fi
+          echo "::notice::Program without decoders: $(du -sm dist/AndySDR | cut -f1) MB"
           mkdir -p dist/AndySDR/decoders
           cp decoders_README.txt dist/AndySDR/decoders/README.txt
           cp README.md dist/AndySDR/

@@ -17,7 +17,7 @@ if errorlevel 1 (
 )
 
 echo === Creating build environment "andysdr" ...
-call conda create -y -n andysdr -c conda-forge python=3.11 numpy scipy soapysdr pip
+call conda create -y -n andysdr -c conda-forge python=3.11 numpy scipy soapysdr pip "libblas=*=*openblas"
 if errorlevel 1 goto :fail
 call conda activate andysdr
 

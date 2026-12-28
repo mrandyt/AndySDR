@@ -5,7 +5,9 @@ spectrum/waterfall, 1000 memory channels, a band search that finds every live tr
 RadioReference UK CSV import, digital/analogue decoding, weather pictures, and a built-in
 network server so any other PC, laptop, tablet or phone in the house can use the radio.
 
-**Latest: 2.3.51** – **see more of the band on the discone** (28 Dec): tick **Wide** above the waterfall and the discone shows 2.4 MHz at once instead of about 1 MHz, while you tune it by hand. Listening, the decoders and Capture work the same at either width (a wide capture file is 2.5 times bigger). Searches, aircraft and MeshCore keep their own width. It does not make the dongle more sensitive, and it takes a little more of the processor; untick it to go back.
+**Latest: 2.3.52** – **less than half the size** (28 Dec): about 410 MB installed instead of 990 MB, and the download is nearly halved. Intel's maths library, with a copy for every kind of processor, is swapped for a much smaller one (OpenBLAS). Nothing is taken out, and the radio runs at the same speed.
+
+**2.3.51** – **see more of the band on the discone** (28 Dec): tick **Wide** above the waterfall and the discone shows 2.4 MHz at once instead of about 1 MHz, while you tune it by hand. Listening, the decoders and Capture work the same at either width (a wide capture file is 2.5 times bigger). Searches, aircraft and MeshCore keep their own width. It does not make the dongle more sensitive, and it takes a little more of the processor; untick it to go back.
 
 **2.3.50** – **MeshCore listening stays on its channel** (28 Dec): on the discone, nudging the dial used to drag the MeshCore/Meshtastic listener off frequency with it, so it heard nothing while still saying "Listening". It now stays on its own channel, its clock on the screen keeps going, and an hourly line in the log shows how much it really heard. Tuning more than 100 kHz away still stops it.
 
