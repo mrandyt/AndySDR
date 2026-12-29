@@ -10,11 +10,15 @@ Field layout: "FUNcube-1 downlink data spec, as flown" (funcube.org.uk).  Conver
 document's equations as used by gr-satellites (Daniel Estevez EA4GPZ, GPL-3.0), whose decoder this one is checked against.
 """
 import csv
+import glob
+import json
 import logging
 import os
 import queue
+import shutil
 import threading
 import time
+import wave
 
 import numpy as np
 from scipy import signal
@@ -595,6 +599,74 @@ class SpaceLog:
 
 
 # ------------------------------------------------------------------------------------------------- live
+class PassRecording:
+    """The signal of an AO-73 pass as it came (48 kHz, I and Q), kept only when nothing could be read from it (Andy, 29 Dec 2026: a pass in
+    full sunlight gave nothing, and there was no telling whether the satellite, the aerial or the noise was to blame).  About 80 MB a pass;
+    the newest KEEP stay.  Beside it a small .json file: the pass, and how each look of the decoder went."""
+    KEEP, MAX_S, FREE = 3, 900, 2_000_000_000
+
+    def __init__(self, folder):
+        self.folder, self.path, self.w, self.scale, self.n, self.t0 = folder, None, None, None, 0, time.time()
+        try:
+            if shutil.disk_usage(folder).free < self.FREE:
+                log.warning("AO-73 pass: not recorded - less than 2 GB free on the disk")
+                return
+            self.path = os.path.join(folder, time.strftime("ao73_%Y%m%d_%H%M%S_48k.wav"))
+            self.w = wave.open(self.path, "wb")
+            self.w.setnchannels(2)
+            self.w.setsampwidth(2)
+            self.w.setframerate(FS_IN)
+        except OSError:
+            log.exception("AO-73 pass recording")
+            self.w = None
+
+    def process(self, iq48):
+        if self.w is None or self.n >= self.MAX_S * FS_IN or not len(iq48):
+            return
+        x = np.asarray(iq48, np.complex64)
+        if self.scale is None:                             # one scale for the whole pass: the noise at 1/30 of full scale leaves 30 dB for a signal
+            rms = float(np.sqrt(np.mean(np.abs(x) ** 2)))
+            if rms <= 0:
+                return
+            self.scale = 32767 / 30.0 / rms
+        y = np.empty(2 * len(x), np.float32)
+        y[::2], y[1::2] = x.real, x.imag
+        try:
+            self.w.writeframes(np.clip(y * self.scale, -32767, 32767).astype("<i2").tobytes())
+            self.n += len(x)
+        except OSError:                                    # the disk is full or gone: the pass itself goes on
+            log.exception("AO-73 pass recording")
+            self.close(False)
+
+    def close(self, keep, **about):
+        """-> the file's name when it was kept."""
+        w, self.w = self.w, None
+        if w is None:
+            return None
+        try:
+            w.close()
+        except OSError:
+            keep = False
+        if not keep or self.n < 30 * FS_IN:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            return None
+        try:
+            with open(self.path[:-4] + ".json", "w", encoding="utf-8") as f:
+                json.dump({"start": round(self.t0, 1), "seconds": round(self.n / FS_IN, 1), "rate": FS_IN, "scale": self.scale, "doppler": "already taken out", **about}, f)
+            old = sorted(glob.glob(os.path.join(self.folder, "ao73_*_48k.wav")), key=os.path.getmtime, reverse=True)
+            for p in old[self.KEEP:]:
+                os.remove(p)
+            for p in glob.glob(os.path.join(self.folder, "ao73_*_48k.json")):
+                if not os.path.exists(p[:-5] + ".wav"):
+                    os.remove(p)
+        except OSError:
+            log.exception("AO-73 pass recording")
+        return os.path.basename(self.path)
+
+
 class FuncubeDecoder:
     """Fed with 48 kHz complex samples; looks at the last 10 seconds every 4, in its own thread."""
 
@@ -606,6 +678,7 @@ class FuncubeDecoder:
         self.tail = np.zeros(0, np.complex64)
         self.new = 0
         self.good = self.looks = 0
+        self.rows = []                                     # each look: [unix time, dB above the noise, Hz off, how well the sync bits fit]
         self.info = {}
         self.q = queue.Queue(maxsize=3)
         self.alive = True
@@ -649,6 +722,7 @@ class FuncubeDecoder:
             return
         self.looks += 1
         self.info = info
+        self.rows = self.rows[-400:] + [[round(t, 1), round(float(info.get("snr") or 0), 2), int(info.get("offset") or 0), round(float(info.get("sync") or 0), 2)]]
         dur = len(x) / FS
         for b, fixed, at in got:
             if b in self.recent and t - self.recent[b] < 30:
@@ -666,6 +740,13 @@ class FuncubeDecoder:
         i = self.info
         return {"good": self.good, "looks": self.looks, "snr": None if i.get("snr") is None else round(float(i["snr"]), 1),
                 "offset": None if i.get("offset") is None else int(i["offset"]), "sync": round(float(i.get("sync") or 0), 2)}
+
+    def summary(self):
+        """How near it came, for the log.  With only noise the looks give up to 0.2 dB; about 3.3 dB is enough for a frame."""
+        if not self.rows:
+            return "never got to look"
+        r = max(self.rows, key=lambda x: x[1])
+        return f"{len(self.rows)} looks, strongest {r[1]:.1f} dB at {r[2]:+d} Hz (sync {r[3]:.2f}), usual {np.median([x[1] for x in self.rows]):.1f} dB; a frame needs about 3.3 dB"
 
     def finish(self):
         """What is still in the buffer gets one last look, then the thread ends."""

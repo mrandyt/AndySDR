@@ -385,6 +385,7 @@ class DecoderManager:
         self.vdl2 = None
         self.hfdl = None
         self.funcube = None        # FuncubeDecoder (AO-73 telemetry) while it runs
+        self.fc_rec = None         # funcube.PassRecording of an AO-73 pass, kept when nothing could be read
         self.space = None          # set by the radio: funcube.SpaceLog, where its readings are kept
         self.fc_frames = 0         # frames (AO-73) or packets (CANVAS) since it started
         self.satpkt = None         # ax25sat.PacketDecoder (CANVAS) while it runs
@@ -795,8 +796,9 @@ class DecoderManager:
                 self.log(f"{proto.upper()} decoder running – decoding at the end of each {self.ft8.slot_len:g} s UTC slot. "
                          "Keep the PC clock accurate (Windows: Settings > Time > Sync now).")
             elif dec_id == "funcube":
-                from .funcube import FuncubeDecoder
+                from .funcube import FuncubeDecoder, PassRecording
                 self.fc_frames = 0
+                self.fc_rec = PassRecording(os.path.join(data_dir(), "recordings")) if self.pass_key else None
                 self.funcube = FuncubeDecoder(self._fc_frame, self._fc_status)
                 self._fc_status(self.funcube.status())
                 self.log("AO-73 telemetry decoder running – a frame every 5 seconds while the satellite is heard. The readings are in the SPACE DATA tab.")
@@ -1523,6 +1525,13 @@ class DecoderManager:
         if self.funcube:
             fc, self.funcube = self.funcube, None
             fc.finish()
+            log.info("AO-73 decoder: %d frames, %s", fc.good, fc.summary())
+            rec, self.fc_rec = self.fc_rec, None
+            if rec is not None:
+                kept = rec.close(not fc.good, looks=fc.rows, **{"pass": self.pass_key, "freq": self.freq_fn() if self.freq_fn else 0})
+                if kept:
+                    self.log(f"AO-73: nothing could be read on this pass - its signal is kept as {kept} in the recordings folder, to find out why")
+                    log.info("AO-73 pass kept: %s", kept)
             if self.space is not None:
                 self.space.save()
                 self.space.set_live(on=False, good=fc.good)
@@ -1835,6 +1844,8 @@ class DecoderManager:
             elif a == "sonde" and self.sonde:
                 self.sonde.process(out["disc"])
             elif a == "funcube" and self.funcube and out.get("iq48") is not None:
+                if self.fc_rec is not None:
+                    self.fc_rec.process(out["iq48"])
                 self.funcube.process(out["iq48"])
             elif a == "satpkt" and self.satpkt and out.get("iq48") is not None:
                 self.satpkt.process(out["iq48"])

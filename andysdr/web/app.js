@@ -4546,7 +4546,7 @@ function renderRecordings(list) {
       <div class="recinfo"><b>${esc(x.name)}</b>
         <div class="cap-meta">${esc([fmtMHzUnit(x.freq), x.when, fmtSize(x.size || 0)].filter(Boolean).join(" · "))}</div>
         <div class="cap-file">${esc(x.f)}</div></div>
-      ${x.iq ? '<span class="muted small">raw IQ for SatDump</span>' : `<audio controls preload="none" src="${recUrl(x.f)}"></audio>`}
+      ${x.iq ? '<span class="muted small">${x.f.startsWith("ao73_") ? "an AO-73 pass that gave nothing, kept to find out why" : "raw IQ for SatDump"}</span>' : `<audio controls preload="none" src="${recUrl(x.f)}"></audio>`}
       <a class="btn small dl" data-kind="recordings" data-f="${esc(x.f)}" href="${recUrl(x.f)}" download="${esc(x.dl || x.f)}" title="Save this recording to your Downloads folder">⬇ Download</a> <button class="btn small danger del" data-kind="recordings" data-f="${esc(x.f)}" title="Delete this recording">🗑 Delete</button></div>`).join("") ||
     '<p class="muted">No recordings yet. Press the REC key to record what you are listening to, or add a "Record audio" capture in the SCHEDULER.</p>';
 }

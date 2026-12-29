@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.jo
 import numpy as np
 from scipy import signal
 from andysdr import funcube as F
+from andysdr import config as cfgmod
 
 fails = []
 def check(name, ok, extra=""):
@@ -169,6 +170,43 @@ row = r.issrx.passlog.view(1)[0]; check("the pass report counts the frames", "2 
 sc.sats.up = ["ao73"]; sc.running3["until"] = now; sc.tick(now + dt.timedelta(seconds=1)); r.rx3.touched = 0; sc.tick(now + dt.timedelta(seconds=2))
 check("afterwards AO-73 may carry on, if it is still up", sc.running3 and sc.running3["action"] == "funcube", r.log); r.issrx.end_job()
 check("the main radio leaves it alone", not any(x.startswith("main") for x in r.log))
+# ---- a pass that gives nothing is kept as it came (29 Dec)
+import glob, json, wave
+recs = lambda: sorted(glob.glob(os.path.join(cfgmod.data_dir(), "recordings", "ao73_*")))
+check("a pass with frames, and one given up after a moment, leave no recording", recs() == [], recs())
+noise = lambda n, k: (np.random.default_rng(k).standard_normal(n) + 1j * np.random.default_rng(k + 99).standard_normal(n)).astype(np.complex64) * 3e-4
+fd = os.path.join(TMP, "keep"); os.makedirs(fd)
+sig = np.tile(air([fr[0]], 6, 200, 0, 7, fs=48000), 7).astype(np.complex64) * 1e-3
+w = F.PassRecording(fd)
+for i in range(0, len(sig), 2400): w.process(sig[i:i + 2400])
+name = w.close(True, looks=[[1.0, 0.1, 5, 0.3]], freq=145938200)
+with wave.open(os.path.join(fd, name)) as h: raw = np.frombuffer(h.readframes(h.getnframes()), "<i2").astype(float); rate = h.getframerate()
+back = signal.resample_poly((raw[::2] + 1j * raw[1::2])[:48000 * 12], 1, 5)
+j = json.load(open(os.path.join(fd, name[:-4] + ".json")))
+check("the recording holds the signal: a frame can still be read from it", rate == 48000 and len(raw) == 2 * len(sig) and any(b == fr[0] for b, _, _ in F.frames(back)), (rate, len(raw), len(sig)))
+check("... with what is needed to make sense of it", j["rate"] == 48000 and j["looks"] and j["freq"] == 145938200 and abs(j["seconds"] - len(sig) / 48000) < .1, j)
+w = F.PassRecording(fd); w.process(sig[:4800]); check("a few seconds are not worth keeping", w.close(True) is None)
+for k in range(4):
+    for ext in (".wav", ".json"): open(os.path.join(fd, f"ao73_2026010{k + 1}_000000_48k{ext}"), "w").close(); os.utime(os.path.join(fd, f"ao73_2026010{k + 1}_000000_48k{ext}"), (1e9 + k, 1e9 + k))
+time.sleep(1.1); w = F.PassRecording(fd); w.process(noise(48000 * 31, 1)); name = w.close(True)
+left = sorted(os.listdir(fd)); check("the newest three stay, each with its notes", len(left) == 6 and name in left and "ao73_20260101_000000_48k.wav" not in left, left)
+F.PassRecording.FREE, was_free = 10 ** 18, F.PassRecording.FREE
+w = F.PassRecording(fd); w.process(noise(4800, 2)); check("no room on the disk: no recording, and the pass goes on", w.close(True) is None and w.path is None); F.PassRecording.FREE = was_free
+from andysdr.decoders import DecoderManager
+def one_pass(x, key="sat:ao73:1"):
+    m = DecoderManager({}, lambda *a: None, tag="rx3"); m.pass_key = key; m.space = None; m.start("funcube", "auto")
+    m._fc_frame = m._fc_frame
+    for i in range(0, len(x), 9600):
+        m.feed({"iq48": x[i:i + 9600], "freq": 0})
+        while m.funcube.q.qsize() > 1: time.sleep(.02)
+    d = m.funcube; m.stop(); return d
+d = one_pass(noise(48000 * 34, 5)); kept = recs()
+check("a pass of nothing but noise is kept, with every look of the decoder", len(kept) == 2 and d.good == 0 and len(json.load(open([k for k in kept if k.endswith("json")][0]))["looks"]) >= 6, kept)
+check("the log line says how near it came", "looks, strongest 0." in d.summary() and "3.3 dB" in d.summary(), d.summary())
+for k in kept: os.remove(k)
+d = one_pass(sig); check("a pass with a frame leaves nothing behind", d.good >= 1 and recs() == [], (d.good, recs()))
+d = one_pass(noise(48000 * 34, 5), key=None); check("nor does the decoder when it is run by hand", recs() == [], recs())
+
 check("switched off until you tick it", not satpass.SatPlanner(S(), path=os.path.join(TMP, "x.json")).cfg()["ao73"]["enabled"])
 from andysdr import rx3 as R
 check("SSTV started by hand above 30 MHz uses FM", "self.m_mode = \"NFM\"" in open(R.__file__, encoding="utf-8").read().split('elif dec_id == "sstv" and self.m_freq > 30e6')[1][:80])

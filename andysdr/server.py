@@ -827,7 +827,7 @@ class Server:
         res = []
         for mt, f, sz in sorted(out, reverse=True)[:200]:
             d = capturemeta.describe(f, mt, sz, ents)
-            d["iq"] = f.startswith("lrpt_")          # raw 240 kS/s baseband for SatDump - not listenable
+            d["iq"] = f.startswith(("lrpt_", "ao73_"))   # raw baseband (240 kS/s for SatDump; an AO-73 pass that gave nothing) - not listenable
             if d["iq"]:
                 d["name"] += " (raw IQ)"
             res.append(d)
