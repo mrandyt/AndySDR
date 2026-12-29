@@ -1445,6 +1445,12 @@ body.phone #tab-set .card { padding: 14px; }
 .ph-btn.is-muted { color: var(--c-rec); border-color: var(--c-rec); background: var(--c-rec-bg); font-weight: 700; animation: mute-glow 3.2s ease-in-out infinite; }
 .ph-btn#phAudio.on { color: var(--c-go); border-color: var(--c-go); }
 @media (prefers-reduced-motion: reduce) { [data-theme] .key.key-power.is-muted, .ph-btn.is-muted { animation: none; box-shadow: 0 0 10px rgba(255,93,93,.4); } }
+/* under the AUDIO key: why nothing is heard although it says AUDIO ON */
+.quiet-msg { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--warn, #ffb454); border-radius: 12px; background: var(--panel2, transparent); color: var(--text); font-size: 13px; line-height: 1.3; }
+.quiet-msg[hidden], .quiet-msg button[hidden] { display: none; }
+.quiet-msg button { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--key, var(--panel)); color: var(--key-ink, var(--text)); font: inherit; font-weight: 700; cursor: pointer; }
+.quiet-msg button:hover { border-color: var(--accent); }
+body.phone .quiet-msg { margin-top: 10px; font-size: 15px; } body.phone .quiet-msg button { min-height: 44px; padding: 4px 16px; }
 /* the same hues on the display's indicator flags (the display is black in every colour style) */
 [data-theme] .lcd-flags span#fRec.on  { color: #ff5d5d; border-color: #ff5d5d; }
 [data-theme] .lcd-flags span#fLo.on   { color: var(--c-lock); border-color: var(--c-lock); }

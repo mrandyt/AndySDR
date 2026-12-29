@@ -20,7 +20,7 @@ from .datalink import DatalinkStore
 from .dmrdb import DmrDb
 from .repeaters import Repeaters
 from .lastheard import LastHeard
-from .autodetect import SignalClassifier, UNSETTLED
+from .autodetect import KeptOff, SignalClassifier, UNSETTLED
 from .config import DEFAULTS as SETTINGS_DEFAULTS, data_dir, exact_step, on_grid
 from .decoders import DecoderManager, find_exe
 from .pager import PagerStore
@@ -320,6 +320,7 @@ class Radio:
         self.signal = None                # last automatic identification
         self.auto_owned = False           # the running decoder was started by auto-identify
         self.auto_failed = set()          # decoders that could not start (program missing)
+        self.kept_off = KeptOff()         # decoders you turned off by hand on a channel
         self.auto_block = {}              # (decoder, kHz) -> time until which Auto-identify must not start it there again
         self.junk_dec = None              # a picture decoder that only made junk; handled on the next audio block
         self.sstv_watch = None            # listens for SSTV headers while auto-identify is on
@@ -1181,6 +1182,9 @@ class Radio:
             return                               # the user (or the memory channel) chose a decoder
         if dec and dec in self.auto_failed:
             return
+        kept = getattr(self, "kept_off", None)
+        if dec and kept is not None and kept.has(dec, self.freq):
+            return                               # you turned it off here
         if dec and self.auto_block.get((dec, int(self.freq // 1000)), 0) > time.time():
             return
         if dec:
@@ -2279,6 +2283,10 @@ class Radio:
                 self.call(lambda: self.decoders.stop())
             return
         def do():
+            if dec_id:
+                self.kept_off.on(dec_id, self.freq)
+            else:
+                self.kept_off.off(self.decoders.active, self.freq)
             if dec_id == "adsb":
                 self._begin_adsb()
             elif dec_id == "ais":

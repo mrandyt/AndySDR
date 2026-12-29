@@ -1159,7 +1159,7 @@ const player = {
     if (idle > (this.ctx.state === "running" ? 3000 : 20000)) this.restart("no audio callbacks for " + Math.round(idle / 1000) + " s");
   },
   muted: false,
-  live() { return this.on && !this.muted; },                  // sound is really coming out of this screen
+  live() { return this.on && !this.muted && !soundTrying; },                  // sound is really coming out of this screen
   setVolume(v) { this.vol = v; if (this.gain) this.gain.gain.value = this.muted ? 0 : v * v * 1.6; },
   /* MUTE is a gain of zero on the running audio - instant, nothing is closed and rebuilt - and the server is told to stop
      sending sound to this screen while it is silent.  Un-mute starts from fresh audio, never a burst of stale sound. */
@@ -1201,9 +1201,32 @@ try {                                                  // the sound card changed
   navigator.mediaDevices.addEventListener("devicechange", () => { clearTimeout(dcT); dcT = setTimeout(() => player.restart("sound device changed"), 800); });
 } catch (e) { /* no media devices API */ }
 for (const ev of ["click", "keydown", "touchstart", "focus", "visibilitychange"]) window.addEventListener(ev, () => player.wake(), true);
+/* "Quiet: APRS decoder is on" under the AUDIO key (Andy, 29 Dec): the key said AUDIO ON and nothing came out, because a data
+   decoder silences its coded noise. Says so, with a button that turns that decoder off. Receivers and decoders that never
+   make sound (L-band, ADS-B ...) say that instead, without the button: STD-C must not be stopped by a stray click. */
+const QUIET_DECS = { data: "APRS", pager: "Pager", tetra: "TETRA", tetrapol: "TETRAPOL" };      // rx3.py / engine.py MUTE_WHEN_DECODING, less DSD (it plays the voices)
+const SILENT_DECS = ["adsb", "goes", "metop", "meshsdr", "ism", "aero", "ais"];                  // engine.py: these work on the raw samples, no audio
+function quietWhy() {
+  if (!player.live() || !$("myAudio").checked) return null;                                      // MUTED says it already
+  const id = window.RXID || "lband", x = window.RX3S || {}, st = typeof S !== "undefined" && S ? S : {};
+  if (id !== "lband" && id !== "discone") return { text: "No sound here: this receiver is data only" };
+  const dec = (id === "discone" ? x.decoder || (["adsb", "vdl2"].includes(x.mode) ? x.mode : "") : st.decoder) || "";
+  if (QUIET_DECS[dec]) return st.mute_digital_audio === false ? null : { text: `Quiet: ${QUIET_DECS[dec]} decoder is on`, off: true };
+  if ((id === "lband" && SILENT_DECS.includes(dec)) || (id === "discone" && ["adsb", "vdl2"].includes(dec))) return { text: "No sound here: this is data, not voice" };
+  return null;
+}
+let quietKey = "";
+function renderQuiet() {
+  const w = quietWhy(), k = w ? w.text + (w.off ? "+" : "") : "", els = document.querySelectorAll(".quiet-msg");
+  if (k === quietKey && [...els].every((e) => e.hidden === !w)) return;
+  quietKey = k;
+  els.forEach((e) => { e.hidden = !w; if (w) { e.querySelector("span").textContent = w.text; e.querySelector("button").hidden = !w.off; } });
+}
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".quiet-msg button") && !explainOn) send({ cmd: "decoder", id: "" }); });
 // The audio key says AUDIO ON while sound is playing; otherwise it reads MUTED and glows slowly red so it is obvious nothing is coming out.
 function syncPwr() {
   const live = player.live();
+  renderQuiet();
   $("pwrLed").classList.toggle("on", live);
   $("pwrBtn").classList.toggle("is-muted", !live);
   $("pwrTxt").textContent = live ? "AUDIO ON" : "MUTED";
@@ -1212,12 +1235,37 @@ function syncPwr() {
 // ONE switch for sound, used by the big AUDIO key and by the MUTE quick button: the first press starts the audio (browsers need a
 // press for that), after that it mutes / un-mutes.  Pressing it can never leave the key saying MUTED while the sound is on, or the other way round.
 function toggleSound() {
-  if (!player.on) { player.muted = false; player.start(); player.setVolume(knobs.vol.value / 100); }
+  if (soundTrying) { soundTrying = false; player.wake(); }   // pressed while the sound was starting by itself: that press means ON
+  else if (!player.on) { player.muted = false; player.start(); player.setVolume(knobs.vol.value / 100); }
   else { const m = !player.muted; player.setMuted(m); if (!m) player.restart("unmute"); }   // switching the sound back on rebuilds it, so MUTED then AUDIO ON is a real reset
   syncPwr();
   if (typeof renderQuick === "function") renderQuick();
   send({ cmd: "audio", on: player.live() && $("myAudio").checked });
   if (PHONE_APP) { try { localStorage.setItem("andysdr_audio_off", player.live() ? "0" : "1"); } catch (e) {} }   // the app remembers a deliberate Audio off
+  else { try { localStorage.setItem("andysdr_audio_on", player.live() ? "1" : "0"); } catch (e) {} }               // ... and this screen remembers ON (29 Dec)
+}
+/* AUDIO ON is remembered (Andy, 29 Dec: "i seem to have lost sound" three minutes after an update). Every restart opened
+   the window MUTED. The sound now starts by itself if it was on when this screen was last used, always at START_VOL.
+   The AndySDR window allows that (main.py); an ordinary browser may refuse until you click, and then the key must go on
+   saying MUTED: it only says AUDIO ON once the sound engine really runs. */
+let soundTrying = false;
+function soundAuto() {
+  let was = false; try { was = localStorage.getItem("andysdr_audio_on") === "1"; } catch (e) {}
+  if (PHONE_APP || !was || player.on) return;
+  soundTrying = true; player.muted = false;
+  player.start(); player.setVolume(knobs.vol.value / 100);
+  const t0 = performance.now();
+  const look = () => {
+    if (!soundTrying) return;                                  // the key was pressed meanwhile
+    if (player.ctx && player.ctx.state === "running") {
+      soundTrying = false; syncPwr();
+      if (typeof renderQuick === "function") renderQuick();
+      send({ cmd: "audio", on: $("myAudio").checked });
+    } else if (performance.now() - t0 > 3000) {                // refused: as before, one press on the key starts it
+      soundTrying = false; player.stop(); syncPwr();
+    } else setTimeout(look, 100);
+  };
+  look();
 }
 $("pwrBtn").addEventListener("click", () => { if (!explainOn) toggleSound(); });
 // The Android app is allowed to start sound without a tap, so it switches the sound on by itself every time it opens
@@ -1231,6 +1279,7 @@ function phoneAudioAuto() {
   send({ cmd: "audio", on: $("myAudio").checked });
 }
 phoneAudioAuto();
+soundAuto();
 syncPwr();
 // the Android app calls this each time it comes back to the front
 window.andyResume = () => {
@@ -1238,7 +1287,7 @@ window.andyResume = () => {
   if (!ws || ws.readyState > 1) connect();
   else if (player.live() && $("myAudio").checked) send({ cmd: "audio", on: true });
 };
-$("myAudio").addEventListener("change", (e) => send({ cmd: "audio", on: e.target.checked && player.live() }));
+$("myAudio").addEventListener("change", (e) => { send({ cmd: "audio", on: e.target.checked && player.live() }); renderQuiet(); });
 
 /* ======================================================= spectrum + waterfall */
 const specC = $("spec"), wfC = $("wf");
@@ -4897,6 +4946,7 @@ function renderMemDrop() {
   const ch = S && S.channel; $("adMem").value = ch && ch.bank != null ? `${ch.bank}:${ch.ch}` : "";
 }
 function renderQuick() {
+  renderQuiet();
   if (!$("qMode").firstChild) return;
   if (!$("adMode").options.length) buildDrops();
   $("adMode").value = vfoMode();                             // follow the receiver being viewed, not always the RSP2
@@ -6844,7 +6894,7 @@ const HELP = {
   squelch: ["SQUELCH knob", "Mutes the hiss when nobody is transmitting. Turn it up until the noise just disappears – the little raised bar on the S-meter shows where it is set, and the knob and slider use the same scale as that bar: the travel runs from just below the receiver's own noise to about 50 dB above it, so every part of the turn is useful (double-click puts it a quarter of the way up). OPEN (fully left) = always hear everything. Scanning and searching need squelch set above the noise so they know when a channel is quiet."],
   gain: ["RF GAIN knob", "Receiver amplification. The AGC button under the knob switches the receiver's automatic gain on or off – turn it off to set the gain yourself with the knob; for digital voice (DMR, P25, TETRA) manual gain set just below overload usually decodes best. Too little = weak signals lost; too much = overload, false signals and a raised noise floor. Start in the middle, watch the waterfall, and turn down if you see lots of 'ghost' signals. For SDRplay receivers 0-100% controls the LNA state and IF gain together. Turning it switches AGC off; tick Hardware AGC in the Receiver tab to make it automatic. If a strong signal will not decode until you turn the gain down, tick Ease RF gain down on strong signals (Receiver tab): the knob becomes the most gain, and AndySDR lowers it a step at a time while a signal is too strong, starting again from the knob each time you change frequency. ADS-B keeps a gain of its own: starting ADS-B switches to the gain you last used for aircraft (the receiver's highest the first time), and stopping it puts your normal gain back."],
   stepsl: ["STEP slider", "How far the frequency moves each time you use the arrows (▲ ▼), the mouse wheel or click on the spectrum. Slide it left for small steps (100 Hz and 500 Hz suit SSB, CW and AM on the HF bands) and right for big ones (100 kHz for FM broadcast). In between: 6.25 kHz (PMR446), 8.33 kHz (airband), 12.5 kHz (PMR, amateur and business radio) and 25 kHz (marine). Each receiver remembers its own step, so the discone can keep 12.5 kHz while the HF receiver keeps 100 Hz. The STEP key under the display does the same one notch at a time, and the figure on the display shows the same step."],
-  power: ["AUDIO / MUTED", "Switches sound on this computer on and off. It reads AUDIO ON (green light) while sound is playing, and MUTED with a slow red glow when there is no sound - press it to switch between the two (the MUTE button in the quick buttons does exactly the same, so the two always agree). Muting is instant and also stops the radio sending sound to this screen. Browsers need one click before they may play audio, so press it once after opening AndySDR."],
+  power: ["AUDIO / MUTED", "Switches sound on this computer on and off. It reads AUDIO ON (green light) while sound is playing, and MUTED with a slow red glow when there is no sound - press it to switch between the two (the MUTE button in the quick buttons does exactly the same, so the two always agree). Muting is instant and also stops the radio sending sound to this screen. AndySDR remembers it: if the sound was on, it comes back on by itself after a restart or an update, at 15% volume. (In an ordinary web browser you may still have to press it once.) If the key says AUDIO ON but a line under it says 'Quiet: APRS decoder is on', that decoder is keeping the sound off so you do not hear the coded noise; press Turn off to stop the decoder and hear the channel. 'No sound here' means what you are looking at is data and never has sound, such as L-band STD-C or ADS-B."],
   lcd: ["Display", "Top row: status flags – SCAN, SRCH (search), HOLD (stopped on a signal), MAN (manual), PRI (priority on), DLY (resume delay), L/O (channel locked out), AGC, REC (recording), DEC (decoder running). Second row: banks 0-9, lit if the bank will be scanned, underlined = bank in use. CH = channel number (bank × 100 + channel). Then the frequency in MHz, mode, channel name and step size. S-meter shows signal strength in dBFS."],
   k_scan: ["SCAN", "Scans all memory channels in the lit banks, skipping locked-out channels. On the discone view it scans the channels above 30 MHz (the RSP2 is HF only) and SCAN again stops it. AndySDR uses the spectrum to skip silent channels instantly, so scanning is very fast. It stops on activity, waits the resume delay after the transmission ends, then carries on. ▲/▼ change scan direction or skip the current channel."],
   k_skip: ["SKIP ▸ next channel", "While scanning or searching: leaves the channel (or frequency) the scanner is stopped on – or still waiting on – and carries straight on to the next one. Nothing is locked out, so you hear it again next time round; use L/O or SKIP 10 MIN / 1 HOUR / TODAY if you never want it. While searching, a skipped signal is ignored for 20 seconds so the search moves on to other signals. Not scanning? It tells you to press SCAN or SRCH first. Keyboard: N."],

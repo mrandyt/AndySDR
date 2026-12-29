@@ -154,7 +154,7 @@ class DisconeReceiver(Receiver):
         from .rx3 import DISCONE_DECODERS
         rx = self.radio.rx3
         if not dec_id or dec_id == "off":
-            rx.decoder_stop()
+            rx.decoder_off()
             if rx.status().get("job") in ("adsb", "vdl2"):
                 rx.configure(job="adsb")      # "auto" was the removed 406 job
         elif dec_id in ("adsb", "vdl2"):

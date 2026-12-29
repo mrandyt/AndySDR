@@ -28,14 +28,19 @@ _fault_file = None
 
 
 
+AUTOPLAY = "--autoplay-policy=no-user-gesture-required"     # the window may start its sound by itself (AUDIO ON is remembered, 29 Dec 2026)
+
+
 def _no_gpu_window():
     """Draw the window with the processor, not the graphics chip.  On Intel graphics the constantly redrawn scope leaked
     Windows' graphics memory (pool tag Vi54, dxgmms2.sys): 6 MB a minute, 3.5 GB overnight, all given back when AndySDR
     closed (28 Dec 2026).  WebView2 reads this variable as it starts; anything already set there is kept."""
     key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
     have = os.environ.get(key, "")
-    if "--disable-gpu" not in have.split():
-        os.environ[key] = (have + " --disable-gpu").strip()
+    for arg in ("--disable-gpu", AUTOPLAY):
+        if arg not in have.split() and not (arg is AUTOPLAY and "--autoplay-policy=" in have):
+            have = (have + " " + arg).strip()
+    os.environ[key] = have
 
 
 def _start_webview(webview):

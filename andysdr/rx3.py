@@ -434,6 +434,7 @@ class Rx3:
             self._retune = True                          # again, now that the decoder is on: it wants the dongle centred its own way
         if not auto and getattr(self, "auto", None) is not None:
             self.auto["owned"] = False                   # your choice: Auto ID will not swap or stop it
+            self._kept().on(dec_id, self.m_freq)
         self._log(f"Receiver 3: {dec_id} decoder started on {self.m_freq / 1e6:.4f} MHz {self.m_mode}")
         self._push()
 
@@ -443,6 +444,19 @@ class Rx3:
                 self.decoder_start(dec_id, sub)
         except Exception as e:                           # noqa: BLE001
             log.warning("rx3: could not restart the %s decoder after the restart: %s", dec_id, e)
+
+    def _kept(self):
+        if getattr(self, "kept_off", None) is None:
+            from .autodetect import KeptOff
+            self.kept_off = KeptOff()
+        return self.kept_off
+
+    def decoder_off(self):
+        """OFF or "Turn off" pressed: stop the decoder, and Auto ID leaves it off on this channel."""
+        dec = self.decoder_active()
+        if dec:
+            self._kept().off(dec, self.m_freq)
+        self.decoder_stop()
 
     def decoder_stop(self):
         d = getattr(self, "decoders", None)
@@ -1933,7 +1947,7 @@ class Rx3:
                 dec, sub = "dsd", "auto"
             if dec == "dsd" and active == "dsd":
                 return
-        if dec and dec in DISCONE_DECODERS and dec not in a["failed"]:
+        if dec and dec in DISCONE_DECODERS and dec not in a["failed"] and not self._kept().has(dec, self.m_freq):
             if active == dec and (dec != "dsd" or d.sub == sub):
                 return
             if active == "dsd" and d.dsd_recent_sync(30):

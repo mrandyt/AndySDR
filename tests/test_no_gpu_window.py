@@ -15,7 +15,9 @@ class Fake:
         self.seen, self.kw = os.environ.get(KEY), kw
 
 
-for before, want in ((None, "--disable-gpu"), ("--lang=en", "--lang=en --disable-gpu"), ("--disable-gpu", "--disable-gpu")):
+AP = "--autoplay-policy=no-user-gesture-required"          # and it may start its own sound: AUDIO ON is remembered (29 Dec 2026)
+for before, want in ((None, "--disable-gpu " + AP), ("--lang=en", "--lang=en --disable-gpu " + AP), ("--disable-gpu", "--disable-gpu " + AP),
+                     (AP, AP + " --disable-gpu"), ("--autoplay-policy=document-user-activation-required", "--autoplay-policy=document-user-activation-required --disable-gpu")):
     os.environ.pop(KEY, None)
     if before is not None:
         os.environ[KEY] = before

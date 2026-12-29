@@ -77,7 +77,8 @@
         <button type="button" class="ph-btn" id="phAudio">Audio</button>
         <button type="button" class="ph-btn" id="phAgc">AGC</button>
         <button type="button" class="ph-btn" id="phKeys" aria-expanded="false">Scanner keys</button>
-      </div>`;
+      </div>
+      <div class="quiet-msg" role="status" hidden><span></span><button type="button">Turn off</button></div>`;
     // display and waterfall first, the big controls under them (they used to push the waterfall off the screen)
     const scope = document.querySelector("section.scope");
     if (scope) scope.insertAdjacentElement("afterend", ctl); else lcd.insertAdjacentElement("afterend", ctl);

@@ -18,6 +18,8 @@ so AndySDR can switch to the right demodulator and start the right decoder by it
 Where it is matters too (22 Dec 2026): below 25 MHz there is no digital voice, pager, TETRA(POL) or 1200 Bd packet to
 find, and SSTV is only named on HF near its calling frequencies (see HF_TOP / SSTV_HF).
 """
+import time
+
 import numpy as np
 from scipy import signal
 
@@ -150,6 +152,31 @@ def _kurtosis(d):
     d = d - d.mean()
     v = np.mean(d ** 2) + 1e-20
     return float(np.mean(d ** 4) / v ** 2)
+
+
+class KeptOff:
+    """Decoders you turned off by hand, so Auto ID does not start them again on that channel (29 Dec: "Turn off" on APRS brought the
+    sound back for three seconds, then the next packet started the decoder again).  Only the ones that silence the sound;
+    forgotten after an hour, or when you pick the decoder yourself."""
+    DECODERS, KEEP_S = ("data", "pager", "tetra", "tetrapol"), 3600.0
+
+    def __init__(self):
+        self._t = {}
+
+    @staticmethod
+    def _key(dec, freq):
+        return dec, int(round(float(freq or 0) / 5000.0))
+
+    def off(self, dec, freq):
+        if dec in self.DECODERS:
+            self._t[self._key(dec, freq)] = time.monotonic()
+
+    def on(self, dec, freq):
+        self._t.pop(self._key(dec, freq), None)
+
+    def has(self, dec, freq):
+        t = self._t.get(self._key(dec, freq))
+        return t is not None and time.monotonic() - t < self.KEEP_S
 
 
 class SignalClassifier:
