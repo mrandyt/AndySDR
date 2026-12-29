@@ -493,6 +493,9 @@ class RtlNativeDevice(BaseDevice):
         h = ctypes.c_void_p()
         r = lib.rtlsdr_open(ctypes.byref(h), self._find_index())
         if r < 0 or not h.value:
+            if r == -3:                                      # LIBUSB_ERROR_ACCESS: the driver is right, somebody has the dongle
+                raise RuntimeError("rtlsdr_open failed (-3). Windows refused access to the dongle: another program (SDR#, SDR++, rtl_tcp) "
+                                   "is using it, or it has not been let go of yet")
             raise RuntimeError(
                 f"rtlsdr_open failed ({r}). Check the dongle uses the WinUSB driver (Zadig: "
                 "Options > List All Devices > 'Bulk-In, Interface (Interface 0)' > WinUSB) and that "

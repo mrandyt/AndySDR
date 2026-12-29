@@ -647,28 +647,7 @@ class Radio:
             self._miss_t = now
             self._miss_busy = True            # a scan of every USB radio takes seconds: never on the thread that plays the sound
             threading.Thread(target=self._look_for_main, args=(miss,), name="main-rx-look", daemon=True).start()
-        r3 = getattr(self, "rx3", None)
-        iss = getattr(self, "issrx", None)                # the discone's dongle is on an ISS pass: nothing is wrong
-        if r3 is not None and r3.cfg()["enabled"] and not r3.run and not (iss is not None and iss.busy()) and now - getattr(self, "_rx3_t", now - 50) > 60:
-            self._rx3_t = now                             # Receiver 3 stopped or its dongle went: try again each minute
-            threading.Thread(target=r3.restart, name="rx3-retry", daemon=True).start()
-            if r3.error and now - getattr(self, "_rx3_alert", 0) > 3600:
-                self._rx3_alert = now
-                self._health_alert("Receiver 3 not running", r3.error + " – AndySDR tries again every minute.")
-        r4 = getattr(self, "rx4", None)
-        if r4 is not None and r4.cfg()["enabled"] and not r4.run and now - getattr(self, "_rx4_t", now - 50) > 60:
-            self._rx4_t = now                             # Receiver 4 stopped or its dongle went: try again each minute
-            threading.Thread(target=r4.restart, name="rx4-retry", daemon=True).start()
-            if r4.error and now - getattr(self, "_rx4_alert", 0) > 3600:
-                self._rx4_alert = now
-                self._health_alert("Receiver 4 (L-band dongle) not running", r4.error + " – AndySDR tries again every minute.")
-        r5 = getattr(self, "rx5", None)
-        if r5 is not None and r5.cfg()["enabled"] and not r5.run and now - getattr(self, "_rx5_t", now - 50) > 60:
-            self._rx5_t = now                             # Receiver 5 stopped or its dongle went: try again each minute
-            threading.Thread(target=r5.restart, name="rx5-retry", daemon=True).start()
-            if r5.error and now - getattr(self, "_rx5_alert", 0) > 3600:
-                self._rx5_alert = now
-                self._health_alert("Receiver 5 (ADS-B dongle) not running", r5.error + " – AndySDR tries again every minute.")
+        self._retry_receivers(now)
         dev = self.dev
         if dev is not None and getattr(dev, "kind", "") == "sdrplay":
             self.health.overloads(getattr(dev, "overloads", None))
@@ -677,6 +656,55 @@ class Radio:
         self.health.adsb(on, self.adsb.tracker.stats(now).get("msgs") if on else None)
         self._warmup_tick(now)
         self._lock_keeper(now)
+
+    EXTRA_RX = (("rx3", "Discone receiver"), ("rx4", "L-band dongle receiver"), ("rx5", "ADS-B dongle receiver"))
+    RETRY_FIRST_S, RETRY_S = 25.0, 60.0
+
+    def rx_lent(self, attr):
+        """The discone's dongle is out on loan (an ISS or space pass, helping the dipole, SDR++ on another PC): not running is right."""
+        if attr != "rx3":
+            return False
+        for nm in ("issrx", "passrx3"):
+            r = getattr(self, nm, None)
+            if r is not None and r.busy():
+                return True
+        return getattr(getattr(self, "rx3", None), "share", None) is not None
+
+    def _retry_receivers(self, now):
+        """A receiver that is switched on but not running (its dongle was missing or refused to open) is started again every minute.
+        This never happened until 29 Dec 2026: the timer compared "now" with "now - 50", so it never reached 60 seconds, and one
+        refused open after an update left the discone off for good with nothing in the log.  A dongle on loan is left alone."""
+        down = self.__dict__.setdefault("_rx_down", {})
+        for attr, title in self.EXTRA_RX:
+            rx = getattr(self, attr, None)
+            if rx is None:
+                continue
+            st = down.setdefault(attr, {"since": None, "tried": 0.0, "alert": 0.0, "said": None, "up": None})
+            if not rx.cfg()["enabled"] or self.rx_lent(attr):
+                st.update(since=None, said=None)
+                continue
+            if rx.run:
+                st["since"] = None
+                if st["said"] is not None and not rx.error:
+                    st["up"] = st["up"] or now
+                    if now - st["up"] >= 15:             # really up, not just being tried
+                        log.info("%s: running again", title)
+                        st["said"] = None
+                continue
+            st["up"] = None
+            if st["since"] is None:
+                st["since"] = now
+            why = rx.error or "it stopped"
+            if why != st["said"]:                            # once per reason, not once a minute
+                st["said"] = why
+                log.warning("%s is not running: %s - trying again every minute", title, why)
+            if now - st["since"] < self.RETRY_FIRST_S or now - st["tried"] < self.RETRY_S:
+                continue
+            if st["tried"] and now - st["tried"] < 600 and now - st["alert"] > 3600:      # a retry has already failed: worth telling
+                st["alert"] = now
+                self._health_alert(title + " not running", why + " \u2013 AndySDR tries again every minute.")
+            st["tried"] = now
+            threading.Thread(target=rx.restart, name=attr + "-retry", daemon=True).start()
 
     def _loss_tick(self, dev, now):
         """Samples the RSP lost since the last look go into the log, and on screen at most every 5 minutes.  A decoder needs an

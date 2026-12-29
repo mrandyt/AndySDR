@@ -729,6 +729,10 @@ class Rx3:
         return r if r is not None and r.busy() else None
 
     def restart(self):
+        with self.__dict__.setdefault("_restart_lock", threading.RLock()):      # one at a time: the minute's retry and the end of a pass can meet
+            self._restart()
+
+    def _restart(self):
         if self._on_iss() is not None:                   # the dongle is on an ISS pass: the scheduler restarts this afterwards
             self._push()
             return

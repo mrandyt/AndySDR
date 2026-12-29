@@ -61,6 +61,25 @@ def check_receiver(radio):
     return out
 
 
+def check_extra_receivers(radio):
+    """The discone, the L-band dongle and the ADS-B dongle, when switched on.  15 green ticks and a dead discone (29 Dec 2026)."""
+    out = []
+    for attr, title in getattr(type(radio), "EXTRA_RX", ()):
+        rx = getattr(radio, attr, None)
+        c = rx.cfg() if rx is not None else {}
+        if not c.get("enabled"):
+            continue
+        if rx.run and not rx.error:
+            out.append(item(attr, "ok", f"{title} is running", f"Dongle: {c.get('device') or '?'}."))
+        elif radio.rx_lent(attr):
+            out.append(item(attr, "info", f"{title}: its dongle is lent out", "A satellite pass, or SDR++ / SDR# on another PC, is using it. It comes back by itself."))
+        else:
+            out.append(item(attr, "bad", f"{title} is not running", (rx.error or "It stopped.") + f" Dongle: {c.get('device') or 'none chosen'}.",
+                            "AndySDR tries again every minute. If it stays like this: close other SDR programs, then untick and tick On for it in "
+                            "Settings \u203a Receivers, or unplug the dongle for 10 seconds and plug it back in."))
+    return out
+
+
 def check_sdrplay(radio, run=_run, windows=None):
     from . import sdrplay
     windows = sys.platform.startswith("win") if windows is None else windows
@@ -381,7 +400,7 @@ def check_system(settings, radio, upd=None, dmr=None):
 # ---------------------------------------------------------------------- the whole report
 def run_checks(radio, settings, server_addresses=None, upd=None, dmr=None, run=_run, windows=None):
     items = []
-    for fn, args in ((check_receiver, (radio,)), (check_sdrplay, (radio, run, windows)), (check_signal, (radio,)),
+    for fn, args in ((check_receiver, (radio,)), (check_extra_receivers, (radio,)), (check_sdrplay, (radio, run, windows)), (check_signal, (radio,)),
                      (check_decoders, (radio,)), (check_pictures, (radio,)), (check_network, (settings, server_addresses, run, windows)),
                      (check_system, (settings, radio, upd, dmr))):
         try:

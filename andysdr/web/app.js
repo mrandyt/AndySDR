@@ -267,7 +267,7 @@ function viewDecoder(id) {                            // the decoder running on 
   const r = (window.RXS || []).find((x) => x.id === id);
   return r ? (r.decoder || "") : "";
 }
-const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone \u00b7 ADS-B", stdc: "L-band \u00b7 STD-C", adsb: "ADS-B \u00b7 1090 MHz" };
+const RX_NAMES = { lband: "RSP2 \u00b7 HF loop", meteor: "Dipole \u00b7 137 MHz", discone: "Discone", stdc: "L-band \u00b7 STD-C", adsb: "ADS-B \u00b7 1090 MHz" };
 function syncMainRxName() {              // 20 Dec: the HF test runs on the V4L (serial HFV4L) as Receiver 1, so the lights and list must not call it the RSP2
   // 28 Dec: with the L-band patch on the RSP2 the list still said "RSP2 · HF loop", so "L-band · STD-C" (the old dongle) looked like the one to pick
   const lb = typeof S !== "undefined" && S && S.freq >= 1.4e9;
@@ -392,6 +392,7 @@ function rxGainKnob() {                             // the gain knob's range and
 }
 const RX3_JOB_NAME = { ais: "AIS", adsb: "ADS-B", scan: "Search", manual: "Manual", vdl2: "VDL2", sonde: "Sondes", meteor: "Meteor pass", showers: "Meteors" };
 function rxLabel(id) {                                  // the discone's name follows what it is doing (it said "ADS-B" while searching)
+  if (id === "discone" && window.RX3S && RX3S.enabled !== false && RX3S.running === false && RX3S.error) return "Discone \u00b7 not running";   // it said "ADS-B" (29 Dec)
   if (id === "discone" && window.RX3S && RX3S.mode) return "Discone \u00b7 " + (RX3_JOB_NAME[RX3S.mode] || String(RX3S.mode).toUpperCase());
   return RX_NAMES[id];
 }
@@ -450,7 +451,7 @@ function onJSON(m) {
     case "trunk": trunkRender(d); break;
     case "trunk_list": trunkList(d); break;
     case "autostart": showAutostart(d); break;
-    case "receivers": if (Array.isArray(d)) { window.RXS = d; rxViewCheck(); { const sel = $("tRxSel"); if (sel && Object.keys(RX_OPTIONAL).some((o) => (rxListed(o) || window.RXID === o) !== !!sel.querySelector(`option[value="${o}"]`))) renderTopRx(); } renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
+    case "receivers": if (Array.isArray(d)) { window.RXS = d; rxViewCheck(); scopeDead(); { const sel = $("tRxSel"); if (sel && Object.keys(RX_OPTIONAL).some((o) => (rxListed(o) || window.RXID === o) !== !!sel.querySelector(`option[value="${o}"]`))) renderTopRx(); } renderRxLights(); if ((window.RXID || "lband") !== "lband") { renderLCD(); renderState(); rxGainKnob(); } if (typeof renderTop === "function") renderTop(); if (typeof adsbStat === "function") adsbStat(); } else if (d && d.error) toast(d.error, "warn"); break;
     case "state": S = d; renderState(); adsbStat(); runGlow(); decGoHome(); hfdlRender(); break;
     case "memory": MEM = d; renderMemory(); break;
     case "activity": renderActivity(d); break;
@@ -1625,12 +1626,29 @@ function scopeIdle() {                               // nothing to draw yet for 
   const r = rxView(), name = RX_NAMES[window.RXID || "lband"] || "This receiver";
   for (const c of [specC, wfC]) { const g = c.getContext("2d"); g.fillStyle = "#06080c"; g.fillRect(0, 0, c.width, c.height); }
   const g = specC.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  if (r && r.error && !r.running) {                  // a dead receiver says why. The discone said "ADS-B is working" while its dongle would not open (29 Dec)
+    g.textAlign = "center"; g.fillStyle = "#ff9d9d"; g.font = `600 ${Math.round(14 * dpr)}px sans-serif`;
+    const lh = 20 * dpr, wide = specC.width * 0.9, lines = [], mid = specC.width / 2;
+    let ln = ""; g.fillText(`${name.split(" ")[0]} is not running`, mid, Math.max(lh, specC.height / 2 - 2 * lh));
+    g.fillStyle = "#c3c9d6"; g.font = `${Math.round(13 * dpr)}px sans-serif`;
+    for (const w of (r.error + ". AndySDR tries again every minute.").split(" ")) { if (g.measureText(ln + " " + w).width > wide && ln) { lines.push(ln); ln = w; } else ln = ln ? ln + " " + w : w; }
+    lines.concat(ln).forEach((t, i) => g.fillText(t, mid, Math.max(lh, specC.height / 2 - 2 * lh) + (i + 1.4) * lh));
+    g.textAlign = "start"; return;
+  }
   g.fillStyle = "#8a93a6"; g.textAlign = "center"; g.font = `${Math.round(13 * dpr)}px sans-serif`;
   if (/ads-?b/i.test(`${name} ${r && r.doing ? r.doing : ""}`)) {   // ADS-B decodes the aircraft straight from the radio: it never draws a spectrum, and that is normal
     g.fillText("ADS-B is working – it has no spectrum or waterfall.", specC.width / 2, specC.height / 2 - 9 * dpr);
     g.fillText("Aircraft are on the Aircraft tab. Pick another receiver for a spectrum.", specC.width / 2, specC.height / 2 + 12 * dpr);
   } else g.fillText(`${name}: ${r && r.doing ? r.doing : "idle"} – no spectrum to show yet`, specC.width / 2, specC.height / 2);
   g.textAlign = "start";
+}
+let scopeWas = "";
+function scopeDead() {                               // the receiver in view stopped, changed its reason, or came back: no stale picture, no stale reason
+  const r = rxView(), k = r && r.error && !r.running ? r.id + r.error : "";
+  if (k === scopeWas) return;
+  scopeWas = k;
+  if (k) spec = null;
+  scopeIdle();
 }
 setTimeout(scopeIdle, 2500);                          // the page opened on a receiver that is idle
 function drawScope(ts) {
@@ -4659,7 +4677,7 @@ function topRxName(d) {
   if (d.kind === "sdrplay" || /sdrplay|rsp/i.test(d.label)) return "RSP2 \u00b7 HF loop";
   if (/DIPOLE/i.test(d.label)) return "Dipole \u00b7 137 MHz";              // by the dongle's own name, not the USB socket
   if (/SPARE/i.test(d.label)) return "L-band \u00b7 STD-C";
-  if (/discone|21509821/i.test(d.label)) return "Discone \u00b7 ADS-B";
+  if (/discone|21509821/i.test(d.label)) return "Discone";
   return d.label;
 }
 function renderTopRx() {
