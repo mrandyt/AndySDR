@@ -2283,8 +2283,22 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .ap-list .t { opacity: .65; margin-right: 6px; }
 .ap-list .me { color: #ffcc33; }
 .ap-list b { font-weight: 600; }
+/* these tables scroll inside their own box, so the headings stick to the top of the BOX: they were pushed down by the height of
+   the page's top bar and covered the first station (Andy, 29 Dec; the ships table had it too) */
+.tablewrap.adsbtab .grid th { top: 0; }
 #apTable td.nw { white-space: nowrap; }
 #apTable td.sym { font-size: 15px; text-align: center; }
 #apTable tr.mine td b { color: #d99a00; }
-#apTable td.say { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Says" wraps (it was cut short), and where the table is narrow, beside the map, "Heard via", "On" and "Packets" are left to the
+   details you get by clicking the station: they ran off the right edge (29 Dec) */
+#apTable td.say { min-width: 9em; overflow-wrap: anywhere; }
+#apTable th { cursor: pointer; }
+#tab-aprs .tablewrap { container-type: inline-size; }
+@container (max-width: 980px) {
+  #apTable th, #apTable td { padding-left: 6px; padding-right: 6px; }
+  #apTable th { letter-spacing: 0; }
+  #apTable th:nth-child(n+9), #apTable td:nth-child(n+9) { display: none; }
+}
+@container (max-width: 520px) { #apTable th:nth-child(6), #apTable td:nth-child(6), #apTable th:nth-child(7), #apTable td:nth-child(7) { display: none; } #apTable td.say { min-width: 7em; } }
+@container (max-width: 400px) { #apTable th:nth-child(4), #apTable td:nth-child(4):not([colspan]) { display: none; } }      /* a phone: the picture at the left says what it is */
 @media (max-width: 900px) { .ap-lists { grid-template-columns: 1fr; } }
