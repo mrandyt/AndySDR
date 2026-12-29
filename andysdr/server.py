@@ -31,6 +31,7 @@ from . import ntfy
 from . import bmapi
 from . import diagnose
 from . import repeaters
+from . import canvas
 from .dsp import BANDWIDTHS
 from .config import VERSION, data_dir, resource_dir
 from .updater import Updater
@@ -581,6 +582,13 @@ class Server:
             return
         if path.startswith("/images/"):
             await self._file(writer, self.images, path[len("/images/"):])
+            return
+        if path == "/space/canvas_readings.csv":      # made from the packets kept, so the ones received before it could be read are in it too
+            try:
+                data = await asyncio.get_running_loop().run_in_executor(None, canvas.readings_csv, os.path.join(data_dir(), "space", "canvas_packets.csv"))
+                await self._send(writer, 200, ("\ufeff" + data).encode("utf-8"), "text/csv", extra={"Content-Disposition": 'attachment; filename="canvas_readings.csv"'})
+            except OSError:
+                await self._send(writer, 404, b"Not found", "text/plain")
             return
         if path.startswith("/space/") and path.endswith(".csv"):      # satellite readings as spreadsheets
             await self._stream_file(writer, os.path.join(data_dir(), "space"), path[len("/space/"):])

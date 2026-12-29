@@ -97,6 +97,31 @@ with tempfile.TemporaryDirectory() as tmp:
     lg2 = A.PacketLog(tmp)
     check("comes back after a restart", lg2.total == 73 and len(lg2.recent) == 60 and len(lg2.status()["types"]) == 3 and "packets" in seen)
 
+# --- what a CANVAS status packet says: the first four received (29 Dec 2026, 06:16 UTC), 2 minutes after it came out of the Earth's shadow
+import math                                                                    # noqa: E402
+from andysdr import canvas                                                     # noqa: E402
+real = [bytes.fromhex(x) for x in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "canvas_real.txt")).read().split()]
+R, S, secs_ = [canvas.readings(x) for x in real], [canvas.summary(x) for x in real], [int.from_bytes(x[6:10], "big") for x in real]
+check("canvas: supply lines", all(abs(r["v_3v3"] - 3.3) < .05 and abs(r["v_12v"] - 12) < .1 and abs(r["v_att"] - 12) < .1 for r in R))
+check("canvas: attitude and Sun direction have length 1", all(abs(math.hypot(r["q1"], r["q2"], r["q3"], r["q4"]) - 1) < 1e-3 and abs(math.hypot(r["s1"], r["s2"], r["s3"]) - 1) < 1e-3 for r in R))
+check("canvas: angle off the Sun fits the Sun direction", all(abs(math.degrees(math.acos(r["s2"])) - r["off_sun"]) < .1 for r in R[1:]))
+turned = [math.degrees(2 * math.acos(min(1, abs(sum(a[k] * b[k] for k in ("q1", "q2", "q3", "q4")))))) / (tb - ta) for a, b, ta, tb in zip(R, R[1:], secs_, secs_[1:])]
+check("canvas: spin fits the change of attitude", abs(turned[0] - S[0]["spin"]) < .05 and abs(turned[2] - S[3]["spin"]) < .05, str([round(x, 2) for x in turned]))
+check("canvas: clock counts with its computer's running time", all(abs(round(r["uptime"] * 86400) % 16384 - (int.from_bytes(x[2:4], "big") & 0x3FFF)) <= 9 for r, x in zip(R, real)))
+check("canvas: the Sun comes into view", [s["off_sun"] for s in S] == [None, 35.0, 35.0, 20.0] and [s["charging"] for s in S] == [False, True, True, True] and not any(s["shadow"] or s["instrument"] for s in S))
+check("canvas: a value for every label", all(len(s["all"]) == len(canvas.LABELS) for s in S), str(len(canvas.LABELS)))
+check("canvas: other packets are left alone", canvas.summary(real[0][:-1]) is None and canvas.summary(b"\x08\x21" + real[0][2:]) is None and canvas.readings(b"") is None)
+with tempfile.TemporaryDirectory() as td:
+    k = A.PacketLog(td)
+    for x, tt in zip(real, secs_):
+        k.add(call("CANVAS") + call("LASP", 1) + b"\x03\xf0" + x, t=tt + 946684800 - 35, snr=8.0, rx="rx3")
+    k.add(call("CANVAS") + call("LASP", 1) + b"\x03\xf0" + b"hello there, not a status packet", t=1798525100)
+    k.save()
+    st_ = k.status()
+    check("canvas: shown with the packets, not stored twice", st_["recent"][0]["read"] is None and st_["recent"][1]["read"]["off_sun"] == 20.0 and st_["labels"] == canvas.LABELS and "read" not in k.recent[1] and '"read"' not in open(os.path.join(td, "space", "canvas.json")).read())
+    rows_ = list(csv.DictReader(canvas.readings_csv(os.path.join(td, "space", "canvas_packets.csv")).splitlines()))
+    check("canvas: readings spreadsheet", len(rows_) == 4 and rows_[3]["Angle off the Sun (°)"] == "20.0" and rows_[0]["Battery charge (%)"] == "95" and len(rows_[0]) == len(canvas.LABELS) + 3)
+
 # --- live, in blocks as the radio delivers them
 got, st = [], []
 dec = A.PacketDecoder(lambda p, f, t, s: got.append((p, t)), st.append)

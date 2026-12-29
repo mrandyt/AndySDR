@@ -2250,6 +2250,9 @@ body.has-side #spec, body.has-side #wf, body.has-side #splitter, body.has-side #
 .sp-rule { border: 0; border-top: 1px solid var(--line); margin: 20px 0 14px; }
 .sp-pk summary { cursor: pointer; overflow-wrap: anywhere; }
 .sp-pk pre { margin: 6px 0 2px; font: 12px/1.45 var(--mono); overflow-x: auto; color: var(--muted); }
+.sp-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 22px; font-size: 13px; }
+.sp-all div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.sp-all b { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
 .sp-empty { grid-column: 1 / -1; padding: 22px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
 .sp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 10px; }
 .sp-chart { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }

@@ -7,7 +7,7 @@ about 2 to 3 dB weaker than an ordinary FM detector, which is what a discone nee
 over, up to three at a time, where a packet's check sum does not come out.
 
 Packet.  AX.25 addresses, then as a rule a CCSDS space packet (type number, counter, length and the satellite's own clock).
-What CANVAS puts inside is not published: it is kept as it came, in hexadecimal, and never guessed at.
+It is kept as it came, in hexadecimal; canvas.py reads what is inside CANVAS's status packets.
 
 Facts from the AX.25 2.2 and CCSDS 133.0-B standards, James Miller G3RUH's 9600 baud paper, and the public descriptions of
 the University of Colorado's earlier satellites.  No code was taken from other decoders.
@@ -25,6 +25,8 @@ import time
 
 import numpy as np
 from scipy import signal
+
+from . import canvas
 
 log = logging.getLogger(__name__)
 
@@ -420,7 +422,8 @@ class PacketLog:
 
     def status(self):
         with self.lock:
-            return {"total": self.total, "first_t": self.first_t, "last_t": self.last_t, "live": self.live, "recent": self.recent[:25],
+            return {"total": self.total, "first_t": self.first_t, "last_t": self.last_t, "live": self.live, "labels": canvas.LABELS,
+                    "recent": [dict(r, read=canvas.summary(bytes.fromhex(r["hex"]))) for r in self.recent[:12]],
                     "types": sorted(self.types.values(), key=lambda v: -v["n"])[:20], "folder": self.dir}
 
 

@@ -775,9 +775,10 @@
       <span class="grow"></span>
       <label class="mini"><input type="checkbox" id="pkAuto"> Record every pass with the discone</label>
       <button class="btn" id="pkNow" title="Tunes the discone to 437.250 MHz and starts the decoder. It only hears something while the satellite is above your horizon and sending.">▶ Try now</button>
+      <a class="btn" id="pkCsv2" href="#" download="canvas_readings.csv" title="Every reading of every status packet, one line per packet, as a spreadsheet" hidden>⬇ Readings CSV</a>
       <a class="btn" id="pkCsv" href="#" download="canvas_packets.csv" title="Every packet received, one per line, with its full contents">⬇ Packets CSV</a>
     </div>
-    <p class="small muted" style="margin:6px 0">A small satellite of the University of Colorado, launched in April 2026. It measures how the radio waves of lightning climb into space. These are its status packets on 437.250 MHz. The team has not published what the numbers inside mean, so you see each packet as it came. Its lightning measurements go down on 2.4 GHz, which needs a dish.</p>
+    <p class="small muted" style="margin:6px 0">A small satellite of the University of Colorado, launched in April 2026. It measures how the radio waves of lightning climb into space. These are its status packets on 437.250 MHz. They tell how the satellite is doing. Its lightning measurements go down on 2.4 GHz, which needs a dish.</p>
     <div class="sp-cards" id="pkCards"></div>
     <div id="pkList"></div>
   </div>
