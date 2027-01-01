@@ -858,17 +858,41 @@ class Radio:
         off, snr = m[0], (m[1] if len(m) > 1 else 0)
         locked = bool((a.stats or {}).get("lock"))
         key = self.dev.key
-        if snr is not None and snr > 6:
+        stdc = getattr(a, "mode", "stdc") == "stdc"
+        if snr is not None and snr > 6 and (locked or stdc):      # an AERO reading may be a neighbour: nothing to learn from
             self.warmup.record(key, self.freq, off if not locked else 0.0)
         if locked or snr is None or snr < 6:
             return
         # Auto-centre only for genuine cold-start drift: a small-to-moderate offset.  A large offset is almost always a
         # stronger neighbouring carrier the estimator latched onto when STD-C is weak - never auto-jump to it (the
         # manual Centre button can still make a bigger correction when the user asks for one).
+        if not stdc and not self._aero_settle(off, now):
+            return
         if AUTO_CENTRE_MIN < abs(off) <= AUTO_CENTRE_MAX and now - getattr(self, "_recentre_t", 0) > 18:
             self._recentre_t = now
             log.info("warm-up auto-centre: %+.0f Hz (snr %.0f)", off, snr)
             self.call(lambda: self._do_aero_centre(AUTO_CENTRE_MAX))
+
+    AERO_AGREE_HZ, AERO_APART_S = 150.0, 4.0
+
+    def _aero_settle(self, off, now):
+        """May an AERO channel be centred by itself?  Once for the frequency you chose, and only when two readings a few seconds
+        apart find the carrier in the same place.  AERO channels have neighbours a few kHz either side and some signals are much
+        wider than the decoder's channel, so the reading hops about: on 1 Jan the main radio was moved nine times in four
+        minutes (-1055, +2460, +1116, -1225 Hz) and never locked.  STD-C is one lone carrier and is still followed."""
+        st = getattr(self, "_aero_c", None)
+        if st is None or abs(self.freq - st["f"]) > 2:           # you tuned (or the decoder was started somewhere else)
+            st = self._aero_c = {"f": self.freq, "done": False, "off": None, "t": 0.0}
+        if st["done"] or not AUTO_CENTRE_MIN < abs(off) <= AUTO_CENTRE_MAX:
+            return False
+        if st["off"] is None or abs(st["off"] - off) > self.AERO_AGREE_HZ:
+            st["off"], st["t"] = off, now
+            return False
+        if now - st["t"] < self.AERO_APART_S or now - getattr(self, "_recentre_t", 0) <= 18:
+            return False
+        st["done"] = True
+        st["f"] = int(round(self.freq + off))                    # where it will be: the same choice of yours, not a new one
+        return True
 
     def _do_aero_centre(self, limit=None):
         a = self.decoders.aero
@@ -882,6 +906,9 @@ class Radio:
         self._stop_scan()
         self.channel = None
         self._tune(int(round(self.freq + m[0])))
+        st = getattr(self, "_aero_c", None)
+        if limit is not None and st and st["done"]:
+            st["f"] = self.freq                       # the reading may have moved a few Hz since
         self._push_state(True)
 
     def _warmup_preapply(self, f):
