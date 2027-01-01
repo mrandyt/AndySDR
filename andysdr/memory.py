@@ -253,6 +253,8 @@ class MemoryBank:
              "decoder": entry.get("decoder", ""), "lockout": bool(entry.get("lockout", False)),
              "delay": bool(entry.get("delay", True)), "description": entry.get("description", ""),
              "tone": entry.get("tone", "")}
+        if entry.get("sub"):
+            e["sub"] = str(entry["sub"])                # the decoder's speed (L-band: p600, p1200, p10500, stdc)
         self.data["banks"][bank]["channels"][str(ch)] = e
         self.save()
         return e
@@ -266,6 +268,8 @@ class MemoryBank:
         if c:
             for k in ("lockout", "delay", "name", "mode", "decoder", "tag"):
                 if k in fields:
+                    if k == "decoder" and fields[k] != c.get("decoder"):
+                        c.pop("sub", None)              # the speed belonged to the other decoder
                     c[k] = fields[k]
             self.save()
         return c

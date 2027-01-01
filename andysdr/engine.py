@@ -2635,8 +2635,8 @@ class Radio:
             # only when the user recalled the channel – a scan must not be cancelled by a 1090 MHz memory
             if self.s.get("auto_decoder", True) and self.scan["state"] == "manual" and self.decoders.active != "adsb":
                 self._begin_adsb()
-        elif dec and dec != self.decoders.active and self.s.get("auto_decoder", True):
-            self.decoders.start(dec, "auto")
+        elif dec and self.s.get("auto_decoder", True) and (dec != self.decoders.active or (c.get("sub") and c["sub"] != self.decoders.sub)):
+            self.decoders.start(dec, c.get("sub") or "auto")      # an L-band channel comes back at the speed it was stored with
 
     def store(self, bank, ch=None, name="", freq=None, mode=None, decoder=None):
         """Store the main radio's frequency - or, with freq / mode given, another receiver's (the screen sends the
@@ -2648,8 +2648,10 @@ class Radio:
                 return
             other = freq is not None
             f = int(freq) if other else self.freq
-            e = self.memory.store(bank, slot, {"freq": f, "mode": (mode or "NFM") if other else self.mode, "name": name,
-                                               "decoder": (decoder or "") if other else (self.decoders.active or "")})
+            rate, title = self._aero_rate() if not other else ("", "")
+            e = self.memory.store(bank, slot, {"freq": f, "mode": (mode or "NFM") if other else self.mode, "name": name or title,
+                                               "decoder": (decoder or "") if other else (self.decoders.active or ""),
+                                               "sub": rate, "tag": (aero.MODES[rate]["name"][:32] if rate else "")})
             self._emit("memory", self.memory.all())
             self._emit("event", {"level": "info",
                                  "text": f"Stored {f / 1e6:.4f} MHz in bank {bank} ch {slot}"})
@@ -2657,6 +2659,18 @@ class Radio:
                 self.channel = (int(bank), slot, e)
             self._push_state(True)
         self.call(do)
+
+    def _aero_rate(self):
+        """(rate, name) to keep with an L-band channel being stored: the speed it is locked at - AUTO may have found it - else
+        the one you picked.  ("", "") for anything else, and for AUTO that has not locked: then the channel is stored with AUTO."""
+        if self.decoders.active != "aero":
+            return "", ""
+        a, sub = self.decoders.aero, self.decoders.sub or "auto"
+        if a is not None and (a.stats or {}).get("lock"):
+            sub = a.mode
+        if sub not in aero.MODES:
+            return "", "AERO"
+        return sub, "STD-C" if sub == "stdc" else f"AERO {aero.MODES[sub]['bps']}"
 
     def store_repeater(self, bank, freq_hz, mode, name, tone="", decoder=""):
         """Put one repeater (its output frequency) into the first free slot of a bank."""

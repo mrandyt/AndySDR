@@ -2952,8 +2952,8 @@ function chBtn(f, lbl, attrs, tip) {
   return `<button class="btn sm chbtn" ${attrs} title="${esc(tip)}">${fmtMHz(f, 3)}${lbl ? `<span class="chl">${esc(lbl)}</span>` : ""}</button>`;
 }
 // Inmarsat AERO channels listeners have reported on Alphasat (25 deg E). Inmarsat moves channels: check the waterfall for a narrow carrier.
-const AERO_CH = [[1546100000, "p1200", "1200 bit/s", "AERO 1200"], [1546115000, "p600", "600 bit/s", "AERO 600"], [1546130000, "p10500", "10500 bit/s", "AERO 10.5k"],
-  [1545218200, "p600", "600 bit/s – usually the easiest AERO data channel", "AERO 600 ★"], [1545223200, "p600", "600 bit/s AERO data", "AERO 600"],
+const AERO_CH = [[1545126600, "p1200", "1200 bit/s - received here on 1 Jan 2027: locked in under a minute, aircraft messages decoded", "AERO 1200 ★"], [1546100000, "p1200", "1200 bit/s", "AERO 1200"], [1546115000, "p600", "600 bit/s", "AERO 600"], [1546130000, "p10500", "10500 bit/s", "AERO 10.5k"],
+  [1545218200, "p600", "600 bit/s AERO data, as listed elsewhere (never locked here)", "AERO 600"], [1545223200, "p600", "600 bit/s AERO data", "AERO 600"],
   [1545900000, "p10500", "AERO-H/H+ 10500 bit/s (wider, ~10 kHz)", "AERO-H 10.5k"], [1546000000, "auto", "AERO, 600/1200 bit/s", "AERO auto"],
   [1537100000, "stdc", "STD-C ships' safety (EGC), reported - look for a ~2 kHz wide hump", "STD-C ships"], 
   // STD-C land earth station (LES) channels on Alphasat 25E, as listed by UK / Dutch listeners: each carries that station's
