@@ -39,6 +39,12 @@ SATELLITES = {
                     "the moment a picture decodes it takes every pass for the next 3 days, and each new picture "
                     "extends that. Set event dates below to override. The discone receives it, and it comes before "
                     "everything else the discone does. Pictures appear in Weather images."},
+    "umka": {"name": "UmKA-1 SSTV (RS40S)", "norad": 57172, "kind": "leo", "action": "sstv", "mode": "NFM",
+             "freqs": [437625000], "min_el": 20, "lead": 20, "tail": 20,
+             "note": "A small Russian school satellite that sends Robot 36 pictures on 437.625 MHz on announced days. On those days "
+                     "AndySDR takes every pass; on other days it tries only the high ones (45° and up). "
+                     "It takes the discone even while you are using it, and gives it back afterwards. A picture means a session is on: every pass for the next 3 days. The ISS always comes first. "
+                     "Pictures appear in Weather images."},
     "iss_aprs": {"name": "ISS packet radio (APRS)", "norad": 25544, "kind": "leo", "action": "data", "mode": "NFM",
                  "freqs": [145825000], "min_el": 10, "lead": 30, "tail": 20,
                  "note": "The ISS digipeater on 145.825 MHz: 1200 baud AX.25 packets from radio amateurs all over Europe, "
@@ -79,6 +85,16 @@ SATELLITES = {
 # ARISS picture events known ahead (first day, last day; a day either side, as the times are announced late).  Every pass is
 # taken in them.  Other events are found by listening (iss_event_seen).
 ISS_EVENTS = (("2026-12-30", "2027-01-08"),)     # "Holidays 2026": 31 Dec - 7 Jan, 437.550 MHz, Robot 36, 36 s on / 2 min off
+# UmKA-1 (RS40S) picture sessions: AMSAT-F lists 1, 2, 3, 6, 7, 9 and 10 January, another list 1-10 January without gaps
+UMKA_EVENTS = (("2027-01-01", "2027-01-10"),)
+SSTV_EVENTS = {"iss": ISS_EVENTS, "umka": UMKA_EVENTS}
+
+
+def sstv_rank(sid, d=None):
+    """Who gets the receiver when two are up: 2 = pictures from the ISS, 1 = pictures from another satellite, 0 = anything else."""
+    if (d or SATELLITES.get(sid) or {}).get("action") != "sstv":
+        return 0
+    return 2 if sid == "iss" else 1
 
 _GOES_NOTE_GEO = "Not above your horizon from this location"
 
@@ -210,6 +226,7 @@ class SatPlanner:
         except (OSError, ValueError):
             pass
         self._iss_to_437()
+        self._add_umka()
 
     def _iss_to_437(self):
         """Once (2.3.53, 28 Dec 2026): the ISS sends its pictures on 437.550 MHz now, and Andy wants them before anything else.
@@ -228,6 +245,22 @@ class SatPlanner:
             self.s.save()
         except Exception:                                        # noqa: BLE001 - never stop AndySDR starting
             log.exception("ISS settings")
+
+    def _add_umka(self):
+        """Once (2.3.62, 1 Jan 2027): a setup that records the ISS pictures gets UmKA-1's as well."""
+        try:
+            if self.s.get("umka_added"):
+                return
+            c = dict(self.s.get("sat_auto") or {})
+            u = c.get("iss")
+            if isinstance(u, dict) and u.get("enabled") and "umka" not in c:
+                c["umka"] = {"enabled": True, "track": True}
+                self.s["sat_auto"] = c
+                log.info("UmKA-1 pictures: switched on - 437.625 MHz, after the ISS, following Doppler")
+            self.s["umka_added"] = True
+            self.s.save()
+        except Exception:                                        # noqa: BLE001 - never stop AndySDR starting
+            log.exception("UmKA-1 settings")
 
     # ---- settings
     def cfg(self):
@@ -402,25 +435,25 @@ class SatPlanner:
     ISS_PROBE_EL = 45          # between events, only high passes are tried (strong signal, little radio time used)
     ISS_EVENT_DAYS = 3         # after a picture decodes, every pass for this long (events run about a week)
 
-    def iss_event_on(self, now=None):
+    def iss_event_on(self, now=None, sid="iss"):
         now = now or time.time()
         day = time.strftime("%Y-%m-%d", time.localtime(now))
-        return float(self.s.get("iss_sstv_until") or 0) > now or any(a <= day <= b for a, b in ISS_EVENTS)
+        return float(self.s.get(f"{sid}_sstv_until") or 0) > now or any(a <= day <= b for a, b in SSTV_EVENTS.get(sid, ()))
 
-    def iss_event_seen(self, now=None):
-        """A picture came from the ISS: an ARISS event is on - take every pass for the next few days."""
+    def iss_event_seen(self, now=None, sid="iss"):
+        """A picture came from the ISS (or UmKA-1): an event is on - take every pass for the next few days."""
         now = now or time.time()
-        was = self.iss_event_on(now)
-        self.s["iss_sstv_until"] = now + self.ISS_EVENT_DAYS * 86400
+        was = self.iss_event_on(now, sid)
+        self.s[f"{sid}_sstv_until"] = now + self.ISS_EVENT_DAYS * 86400
         self.s.save()
         return not was
 
     def pass_wanted(self, sid, p, now):
-        """ISS SSTV with no event dates set: between events only the high passes are tried."""
-        if sid != "iss" or p.get("geo"):
+        """ISS and UmKA-1 pictures with no event dates set: between events only the high passes are tried."""
+        if sid not in SSTV_EVENTS or p.get("geo"):
             return True
         c = self.cfg()[sid]
-        if c["from"] or c["to"] or self.iss_event_on(now) or self.iss_event_on(p.get("aos") or now):
+        if c["from"] or c["to"] or self.iss_event_on(now, sid) or self.iss_event_on(p.get("aos") or now, sid):
             return True
         return p["max_el"] >= self.ISS_PROBE_EL
 
@@ -451,9 +484,9 @@ class SatPlanner:
                     key = f"sat:{sid}:{int(p['aos'] // 60)}" if not p.get("geo") else f"sat:{sid}:{int(now // GEO_BLOCK)}"
                     if key in self.done:
                         continue
-                    # SSTV pictures come before every other satellite (Andy, 28 Dec), then the higher pass
-                    rank = (d["action"] == "sstv", p["max_el"])
-                    if best is None or rank > (SATELLITES[best[0]]["action"] == "sstv", best[1]["max_el"]):
+                    # the ISS's pictures come before every other satellite (Andy, 28 Dec), then UmKA-1's, then the higher pass
+                    rank = (sstv_rank(sid, d), p["max_el"])
+                    if best is None or rank > (sstv_rank(best[0]), best[1]["max_el"]):
                         best = (sid, p, key)
         if not best:
             return None

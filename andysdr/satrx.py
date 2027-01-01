@@ -1011,7 +1011,7 @@ class IssRx3(PassRx3):
         pk = job.get("action") == "satpkt"
         what = "picture" if sstv else "packet" if pk else "frame"
         text = f"{job.get('name')}{el}" + (f" \u00b7 {n} {what}{'s' if n != 1 else ''}" if n else f" \u00b7 waiting for a {what}")
-        return {"running": True, "error": "", "mode": job.get("action"), "doing": "ISS pictures" if sstv else "Satellite packets" if pk else "Satellite telemetry", "detail": text, "manual": True, "m_freq": int(self.freq),
+        return {"running": True, "error": "", "mode": job.get("action"), "doing": ("ISS pictures" if job.get("sat", "iss") == "iss" else "UmKA-1 pictures") if sstv else "Satellite packets" if pk else "Satellite telemetry", "detail": text, "manual": True, "m_freq": int(self.freq),
                 "m_mode": "NFM" if sstv else "DIG25" if pk else "DIG", "decoder": job.get("action"), "decoder_sub": "", "m_gain": self.job_gain, "gain": self.job_gain, "on_pass": job.get("name")}
 
     def end_job(self, why=None):
@@ -1031,10 +1031,12 @@ class IssRx3(PassRx3):
         n = self.pass_images
         super().end_job(why)
         self._set_up = None
-        if job is None or not n or job.get("sat") != "iss":
+        sid = (job or {}).get("sat")
+        if not n or sid not in ("iss", "umka") or job.get("action") != "sstv":
             return
+        who = "ISS" if sid == "iss" else "UmKA-1"
         try:
-            self.radio.scheduler.sats.iss_event_seen()   # an event is on: every pass for the next days
+            self.radio.scheduler.sats.iss_event_seen(sid=sid)   # an event is on: every pass for the next days
         except Exception:                                # noqa: BLE001
             log.exception("ISS event")
-        self._event("info", f"ISS pictures: {n} came down on this pass - see Weather images. AndySDR takes every ISS pass for the next 3 days.")
+        self._event("info", f"{who} pictures: {n} came down on this pass - see Weather images. AndySDR takes every {who} pass for the next 3 days.")

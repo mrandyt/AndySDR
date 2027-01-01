@@ -137,7 +137,7 @@ class Sats:
     def refresh_tles(self): pass
     def observer(self): return None
     def status(self): return {"sats": []}
-    def iss_event_seen(self): pass
+    def iss_event_seen(self, now=None, sid="iss"): pass
 FSR = satrx.SAMPLE_RATE
 class Dongle:
     key, label, index, serial = "D", "Discone dongle", 0, "D"

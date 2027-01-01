@@ -19,7 +19,7 @@ class S(dict):
 s = S(sat_auto={"iss": {"enabled": False, "days": [0, 1, 3], "track": False}, "goes19": {"enabled": False}})
 c = satpass.SatPlanner(s, path=os.path.join(TMP, "t1.json")).cfg()
 check("a setup that had the ISS: on, every day, Doppler, 437.550 MHz", c["iss"]["enabled"] and c["iss"]["days"] == [] and c["iss"]["track"] and c["iss"]["freq"] == ISS, c["iss"])
-check("nothing else is switched on", not any(v["enabled"] for k, v in c.items() if k != "iss"))
+check("nothing else is switched on", not any(v["enabled"] for k, v in c.items() if k not in ("iss", "umka")))
 s["sat_auto"]["iss"]["enabled"] = False
 check("only once: switched off afterwards, it stays off", not satpass.SatPlanner(s, path=os.path.join(TMP, "t1.json")).cfg()["iss"]["enabled"])
 check("a new setup is left alone", not satpass.SatPlanner(S(), path=os.path.join(TMP, "t2.json")).cfg()["iss"]["enabled"])
@@ -44,7 +44,7 @@ class Sats:
         for sid, el in self.up:
             d = satpass.SATELLITES[sid]
             if (only is None or only(sid, d)) and f"sat:{sid}" not in self.done:
-                r = (d["action"] == "sstv", el)
+                r = (satpass.sstv_rank(sid, d), el)
                 if best is None or r > best[0]: best = (r, sid, el, d)
         if not best: return None
         _r, sid, el, d = best
@@ -56,7 +56,7 @@ class Sats:
     def refresh_tles(self): pass
     def observer(self): return None
     def status(self): return {"sats": []}
-    def iss_event_seen(self): self.seen += 1
+    def iss_event_seen(self, now=None, sid="iss"): self.seen += 1
 
 class Main:
     """The main radio, and a discone that only notes what happens to it."""

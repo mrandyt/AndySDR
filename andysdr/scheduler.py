@@ -22,7 +22,7 @@ import threading
 import time
 
 from . import passlog, satrx
-from .satpass import SATELLITES, SatPlanner
+from .satpass import SATELLITES, SatPlanner, sstv_rank
 
 log = logging.getLogger("andysdr.scheduler")
 
@@ -61,6 +61,7 @@ PRESETS = [
     {"name": "DWD Pinneberg WEFAX 7880 kHz", "freq": 7878100, "mode": "USB", "action": "wefax"},
     {"name": "DWD Pinneberg WEFAX 13882.5 kHz (day)", "freq": 13880600, "mode": "USB", "action": "wefax"},
     {"name": "ISS SSTV 437.550 MHz", "freq": 437550000, "mode": "NFM", "action": "sstv"},
+    {"name": "UmKA-1 SSTV 437.625 MHz", "freq": 437625000, "mode": "NFM", "action": "sstv"},
     {"name": "ISS SSTV 145.800 MHz", "freq": 145800000, "mode": "NFM", "action": "sstv"},
     {"name": "2 m SSTV 144.500 MHz", "freq": 144500000, "mode": "NFM", "action": "sstv"},
     {"name": "20 m SSTV 14.230 MHz", "freq": 14230000, "mode": "USB", "action": "sstv"},
@@ -526,17 +527,20 @@ class Scheduler:
             return False
 
     def _tick_iss(self, now):
-        """Take the discone for a satellite pass and give it back afterwards.  ISS pictures: whatever it is doing.  AO-73 and CANVAS: not while
+        """Take the discone for a satellite pass and give it back afterwards.  Pictures (the ISS, UmKA-1): whatever it is doing, also
+        while you are using it (Andy, 1 Jan 2027: "make the sstv priority over everything").  AO-73 and CANVAS: not while
         you are tuning it or it is lent out, and it makes way for the ISS."""
         rx = getattr(self.radio, "issrx", None)
         if rx is None:
             return
         if self.running3:
             over = now >= self.running3["until"]
-            if not over and rx.busy() and self.running3.get("action") != "sstv" and self.sats.due(now.timestamp(), only=is_sstv):
+            first = self.sats.due(now.timestamp(), only=is_sstv) if not over and rx.busy() else None
+            if first and sstv_rank(first[0]) > sstv_rank(self.running3.get("sat")):
                 self.sats.done.discard(self.running3["key"])       # it may carry on after the ISS, if it is still up
-                rx.end_job("the ISS comes first")
-                log.info("%s: stopped for an ISS picture pass", self.running3["name"])
+                who = "the ISS" if first[0] == "iss" else "UmKA-1"
+                rx.end_job(f"{who} comes first")
+                log.info("%s: stopped for %s picture pass", self.running3["name"], "an ISS" if first[0] == "iss" else "a UmKA-1")
                 self.running3 = None
                 self._start_discone(now)
                 return
@@ -574,7 +578,7 @@ class Scheduler:
         try:
             if self.running2 and self.running2.get("rx3"):       # it was helping the dipole: that part is kept and merged
                 self.running2["rx3"] = False
-                self.radio.passrx3.end_job("the discone went to the ISS")
+                self.radio.passrx3.end_job("the discone went to another satellite")
             rx3.stop()
             rx.doppler = lambda ts, sid=sid: self.sats.tuned_freq(sid, ts)
             rx.pass_el = lambda ts, sid=sid: self.sats.look(sid, ts)
@@ -592,7 +596,7 @@ class Scheduler:
         until_dt = dt.datetime.fromtimestamp(until)
         self.running3 = {"id": job["id"], "key": key, "name": job["name"], "until": until_dt, "sat": sid, "freq": job["freq"], "action": job.get("action")}
         log.info("capture started on the discone: %s (%.4f MHz) until %s - it was: %s", job["name"], job["freq"] / 1e6, until_dt.strftime("%H:%M"), was)
-        self.radio._emit("event", {"level": "info", "text": f"The discone is on {'the ISS for pictures' if sstv else 'CANVAS for its packets' if job.get('action') == 'satpkt' else 'AO-73 for its telemetry'} until {until_dt.strftime('%H:%M')} "
+        self.radio._emit("event", {"level": "info", "text": f"The discone is on {('the ISS' if sid == 'iss' else 'UmKA-1') + ' for pictures' if sstv else 'CANVAS for its packets' if job.get('action') == 'satpkt' else 'AO-73 for its telemetry'} until {until_dt.strftime('%H:%M')} "
                                                             f"({job['name']}). Afterwards it goes back to {was}."})
         rx3._push()
         self._emit()
