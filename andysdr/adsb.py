@@ -673,6 +673,12 @@ class Tracker:
                     "msgs": self.total, "rate": round(len(self.recent) / 10.0, 1), "positions": self.positions,
                     "corrected": self.corrected, "max_range": round(self.max_range, 1)}
 
+    def strength(self, now, top=5, within_s=5.0):
+        """dBFS of the strongest aircraft heard in the last seconds (the average of the best few), or None: nobody heard."""
+        with self.lock:
+            best = sorted((a.rssi for a in self.ac.values() if now - a.seen <= within_s and a.rssi > -98), reverse=True)[:top]
+        return sum(best) / len(best) if best else None
+
     def snapshot(self, now, with_trail=False):
         with self.lock:
             out = [a.to_dict(now, with_trail) for a in sorted(self.ac.values(), key=lambda x: -x.seen)

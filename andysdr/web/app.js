@@ -761,10 +761,11 @@ function renderLCD() {
     `<i class="${i < lit ? "on" : ""} ${i === sqi ? "sq" : ""}"></i>`).join("");
   // Receiver 4: the figure is the decoder's signal over the noise (the L-band panel's SNR), not the raw level -
   // "-58" beside a short bar while the panel said 9.5 dB looked like two different signals (14 Dec)
-  const r4s = (window.RXID === "stdc" && window.RX4S && Number.isFinite(+RX4S.snr) && +RX4S.snr > 0) ? +RX4S.snr : null;
+  const r5n = window.RXID === "adsb" && window.RX5S && RX5S.snr != null && Number.isFinite(+RX5S.snr);      // ADS-B: the strongest aircraft over the noise (2 Jan)
+  const r4s = (window.RXID === "stdc" && window.RX4S && Number.isFinite(+RX4S.snr) && +RX4S.snr > 0) ? +RX4S.snr : r5n ? +RX5S.snr : null;
   const dbTxt = r4s != null ? r4s.toFixed(1) + " dB" : (mLvl ?? -120).toFixed(0).padStart(4, " ");
   $("lcdDb").textContent = dbTxt;
-  $("lcdDb").title = r4s != null ? "Signal over the noise, as the STD-C decoder measures it (the bar is full at 20 dB)" : "Signal level, dB";
+  $("lcdDb").title = r4s != null ? (r5n ? "The strongest aircraft over the noise (the bar is full at 25 dB)" : "Signal over the noise, as the STD-C decoder measures it (the bar is full at 20 dB)") : "Signal level, dB";
   // OLED meters (Modern styles): wedge signal meter green to red, neon green squelch bar.
   // Measured from THIS receiver's own noise floor: a fixed -110..-20 dB scale suits the RSP2 (noise near -100) but the
   // discone's and L-band dongles read their noise near -58 dB, so the bar sat over half full on nothing (14 Dec).
@@ -787,13 +788,15 @@ const METER_SPAN_DB = 50;                     // a full bar = 50 dB above the re
 // L-band: a full bar at 20 dB over the noise. STD-C locks from about 6 dB and 15 dB is excellent; on the 50 dB scale a
 // solid lock filled a fifth of the bar and looked weak (14 Dec)
 const METER_SPAN_LBAND_DB = 20;
-function meterSpan(id) { return id === "stdc" ? METER_SPAN_LBAND_DB : METER_SPAN_DB; }
+function meterSpan(id) { return id === "stdc" ? METER_SPAN_LBAND_DB : id === "adsb" ? 25 : METER_SPAN_DB; }
 const _mFloor = {};
 function meterFloor(id, lvl) {                // each receiver's noise floor: snaps down, rises very slowly (a held carrier is not noise)
   if (!Number.isFinite(lvl) || lvl <= -119) return -120;
   // Receiver 4 hears the STD-C carrier all the time: its decoder measures the signal over the noise, so use that
   const r4 = window.RX4S;
   if (id === "stdc" && r4 && Number.isFinite(+r4.snr) && +r4.snr > 0) return lvl - +r4.snr;
+  const r5 = window.RX5S;
+  if (id === "adsb" && r5 && r5.snr != null && Number.isFinite(+r5.snr)) return lvl - +r5.snr;
   const now = Date.now(), m = _mFloor[id];
   if (!m || lvl < m.f) { _mFloor[id] = { f: lvl, t: now }; return lvl; }
   const dt = Math.min(5, (now - m.t) / 1000);

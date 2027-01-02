@@ -42,17 +42,21 @@ def _f(v, d):
 class AdsbRx:
     LEVEL_TC_S = 4.0
 
-    def _smooth_level(self, p, now=None):
-        """The signal meter's level: an average over a few seconds.  Aircraft send bursts of a tenth of a millisecond, so the power
-        of one short block says how many happened to fall in it, and the meter pulsed once a second (2 Jan 2027)."""
-        now = time.monotonic() if now is None else now
-        old, t = getattr(self, "_lvl", None) or (None, 0.0)
-        if self.level is None or old is None:                        # just started
-            avg = p
-        else:
-            avg = old + (p - old) * (1 - math.exp(-max(0.0, now - t) / self.LEVEL_TC_S))
-        self._lvl = (avg, now)
-        return round(10 * math.log10(avg + 1e-12), 1)
+    def _meter(self, iq, now=None):
+        """The signal meter: how strong the strongest aircraft are, and how far above the noise between the messages.
+        It used to be the power of one short block.  Messages fill only a few per cent of the time, so that was nearly all
+        noise: the bar jumped with every burst and looked weak while strong aircraft came in (2 Jan 2027)."""
+        now = time.time() if now is None else now
+        p = np.abs(iq - np.mean(iq)) ** 2
+        noise = 10 * math.log10(float(np.percentile(p, 25)) / 0.28768 + 1e-12)     # the quiet quarter: noise, whatever the traffic
+        strong = self.radio.adsb.tracker.strength(now)
+        k = 1 - math.exp(-max(0.0, now - self._m_t) / self.LEVEL_TC_S)
+        self._m_t = now
+        calm = lambda old, new: new if old is None else old + (new - old) * k
+        self._noise = calm(self._noise, noise)
+        self._strong = calm(self._strong, self._noise if strong is None else strong)
+        self.level = round(self._strong, 1)
+        self.snr = round(max(0.0, self._strong - self._noise), 1)
 
     def __init__(self, radio):
         self.radio = radio
@@ -61,7 +65,8 @@ class AdsbRx:
         self.run = False
         self.thread = None
         self.error = ""
-        self.level = None
+        self.level = self.snr = self._noise = self._strong = None
+        self._m_t = 0.0
         self.reopens = 0
         self.started = False             # True while this receiver is the one feeding the shared ADS-B decoder
         self._found = ([], 0.0)
@@ -188,7 +193,8 @@ class AdsbRx:
             except Exception:                            # noqa: BLE001
                 pass
         self.dev = None
-        self.level = None
+        self.level = self.snr = self._noise = self._strong = None
+        self._m_t = 0.0
 
     shutdown = stop
 
@@ -257,7 +263,10 @@ class AdsbRx:
             if discard > 0:
                 discard -= 1
                 continue
-            self.level = self._smooth_level(float(np.mean(np.abs(iq) ** 2)))
+            try:
+                self._meter(iq)
+            except Exception:                            # noqa: BLE001 - a meter must never stop the decoding
+                log.debug("rx5 meter", exc_info=True)
             try:
                 self.radio.adsb.feed(iq, FS)
             except Exception:                            # noqa: BLE001
@@ -314,7 +323,7 @@ class AdsbRx:
                 st = self.radio.adsb.tracker.stats(time.time())
             except Exception:                            # noqa: BLE001
                 st = {}
-        return dict(c, running=self.run, error=self.error, level=self.level, reopens=self.reopens,
+        return dict(c, running=self.run, error=self.error, level=self.level, snr=self.snr, reopens=self.reopens,
                     adsb_rx=str(self.s.get("adsb_rx", "") or ""),
                     aircraft=st.get("aircraft"), with_pos=st.get("with_pos"), rate=st.get("rate"),
                     max_range=st.get("max_range"),
