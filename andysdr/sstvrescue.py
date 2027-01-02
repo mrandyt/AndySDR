@@ -11,7 +11,7 @@ import time
 import wave
 
 import numpy as np
-from scipy import signal
+from scipy import ndimage, signal
 
 from . import sstv
 
@@ -23,7 +23,7 @@ MS = FSD // 1000                       # samples per ms at the 12 kHz rate
 WIN, STEP = 40, 10                     # lines laid on top of each other, and how far the window moves on
 Z_MIN = 6.0                            # a window counts from here (pure noise: the best of 150 places reaches about 3-4)
 WHOLE_MIN = 9.0                        # and the whole picture from here
-CLICK_HZ = 6000.0
+CLICK_HZ = 7000.0
 CHAN_HZ = 6500.0                       # half the width of the second look's own filter (the live one is 8 kHz)
 
 
@@ -70,7 +70,7 @@ def tones(iq, rest=0.0):
         c = signal.oaconvolve(iq[a0:a1], h, mode="same")
         a = np.angle(c[1:] * np.conj(c[:-1]))
         a = a - signal.oaconvolve(a, np.ones(4801) / 4801, mode="same")         # the tuning error
-        a = np.where(np.abs(a) > lim, 0.0, a)                                    # the clicks of weak FM: no satellite deviates that far
+        a = np.clip(a, -lim, lim)                                                # the clicks of weak FM are limited (cutting them out cost more than it gave)
         z = signal.oaconvolve(a * np.exp(-2j * np.pi * 1700.0 / FS * np.arange(a0, a0 + len(a))), lp, mode="same")
         inc = z[1:] * np.conj(z[:-1])
         k0, k1 = at - a0, min(len(inc), at - a0 + size)
@@ -87,9 +87,12 @@ def tone_score(z, hz, ms):
     """How much of the sound in [i, i + ms) is a tone of `hz`: 0 (none of it) to 1 (all of it)."""
     L = int(round(ms * MS))
     t = np.arange(len(z))
-    m = np.concatenate(([0], np.cumsum(z * np.exp(-2j * np.pi * (hz - 1700.0) / FSD * t))))
-    p = np.concatenate(([0], np.cumsum(np.abs(z) ** 2)))
-    return np.abs(m[L:] - m[:-L]) ** 2 / (L * (p[L:] - p[:-L]) + 1e-12)
+    z = np.asarray(z, np.complex128)                               # running sums over a whole pass: 32 bits are not enough (they gave a
+    m = np.concatenate(([0], np.cumsum(z * np.exp(-2j * np.pi * (hz - 1700.0) / FSD * t))))          # score of 1e11 on a silent carrier)
+    pw = np.abs(z) ** 2
+    p = np.concatenate(([0], np.cumsum(pw)))
+    quiet = 1e-3 * float(np.percentile(pw, 90)) * L                # silence is not a tone, however pure its last trace is
+    return np.clip(np.abs(m[L:] - m[:-L]) ** 2 / (L * (p[L:] - p[:-L] + quiet) + 1e-30), 0.0, 1.0)
 
 
 def _windows(s1):
@@ -179,38 +182,59 @@ def find_pictures(z):
     return sorted(found, key=lambda p: p["start"])
 
 
-def _hz(inc, n):
-    """Frequency from the turns, averaged over n samples with the strong ones counting most."""
-    if n > 1:
-        w = np.hanning(n + 2)[1:-1]
-        inc = np.convolve(inc, w, mode="same")
-    return 1700.0 + np.angle(inc) * FS / (2 * np.pi)
+def _angle_hz(turn):
+    return 1700.0 + np.angle(turn) * FS / (2 * np.pi)
+
+
+def _noise(plane):
+    """How noisy each row is (standard deviation): from neighbouring pixels, which differ little in a picture."""
+    d = np.abs(np.diff(plane, axis=1)) / np.sqrt(2)
+    v = np.median(d, axis=1) * 1.4826
+    return np.sqrt(ndimage.uniform_filter1d(v ** 2, 9, mode="nearest"))
+
+
+def _wiener(y, sd, size=(5, 5)):
+    """Smooth where there is only noise, keep what stands out from it."""
+    m = ndimage.uniform_filter(y, size)
+    v = ndimage.uniform_filter(y * y, size) - m * m
+    n2 = (sd ** 2)[:, None]
+    return m + np.clip(1.0 - n2 / np.maximum(v, 1e-3), 0.0, 1.0) * (y - m)
 
 
 def draw(inc, start, period, clear=None):
-    """The picture (240 x 320 x 3) at that timing.  clear: how clear each line is (0-1): the noisier, the more it is smoothed."""
-    d = sstv.SstvDecoder(".", None)
-    d.save = lambda: None                                          # drawn here, written by the caller
-    d.base = 0
-    d._start_image("Robot 36")
-    d._prevY = np.zeros(320)
-    pad = int(2 * period)
+    """The picture (240 x 320 x 3) at that timing.  Brightness and colour are cleaned separately, each by as much as its own noise
+    asks for: the eye hardly sees a soft colour, and the colour lines are the noisiest part (they last half as long)."""
+    Y, C = np.zeros((LINES, 320)), np.full((LINES, 320), 128.0)
+    e = np.arange(321) / 320.0
     for ln in range(LINES):
         a = start + ln * period
         i = int(a) - 4 * MS
         if i < 0 or a + period + MS > len(inc):
             continue
-        q = 1.0 if clear is None else float(clear[ln])
-        part = inc[i:i + pad]
-        d.f = _hz(part, 3 if q > 0.85 else 7 if q > 0.6 else 13).astype(np.float32)
-        d.line = ln
-        d._decode_line(a - i)
-    img = d.img.astype(np.float32)
-    if clear is not None:                                          # weak lines also lean on their neighbours above and below
-        w = np.clip((0.85 - np.asarray(clear)) / 0.5, 0, 1)[:, None, None]
-        up, dn = np.vstack((img[:1], img[:-1])), np.vstack((img[1:], img[-1:]))
-        img = img * (1 - 0.6 * w) + 0.3 * w * (up + dn)
-    return np.clip(img, 0, 255).astype(np.uint8)
+        part = np.concatenate(([0], np.cumsum(inc[i:i + int(period) + 10 * MS].astype(np.complex128))))
+        for out, off, dur in ((Y, 12.0, 88.0), (C, 106.0, 44.0)):   # the turns of a pixel's time added up, strong ones counting most
+            at = np.round(a - i + (off + dur * e) * MS).astype(int)
+            lo, hi = at[:-1], np.maximum(at[1:], at[:-1] + 1)
+            out[ln] = np.clip((_angle_hz(part[hi] - part[lo]) - 1500.0) / 800.0 * 255.0, 0, 255)
+    sd = _noise(Y)
+    if float(np.median(sd)) > 25:                                  # weak: single wild pixels first
+        Y = np.where((sd > 25)[:, None], ndimage.median_filter(Y, (3, 3)), Y)
+        sd = _noise(Y)
+    Y = _wiener(Y, sd)
+    cr, cb = C[0::2], C[1::2]
+    sc = float(np.median(_noise(C)))
+    soft = np.clip(sc / 8.0, 0.4, 5.0)
+    planes = []
+    for c in (cr, cb):
+        if sc > 25:
+            c = ndimage.median_filter(c, (3, 5))
+        planes.append(np.repeat(ndimage.gaussian_filter(c, (soft * 0.5, soft * 1.3)), 2, axis=0))
+    if clear is not None:                                          # no signal at all: grey, not coloured snow
+        gone = ndimage.uniform_filter1d((np.asarray(clear) < 0.15).astype(float), 5, mode="nearest") > 0.5
+        Y[gone] = 0.35 * Y[gone] + 20
+        for q in planes:
+            q[gone] = 128.0
+    return np.stack([sstv.ycc_to_rgb(Y[k], planes[0][k], planes[1][k]) for k in range(LINES)])
 
 
 def rescue(iq, rest=0.0):

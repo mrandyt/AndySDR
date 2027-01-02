@@ -36,6 +36,12 @@ iq = sky(4, starts=(10.0, 166.0), total=230.0); r = R.rescue(iq); check("two pic
 check("eight minutes of noise: no picture", R.rescue(sky(-90, total=480.0)) == [])
 n = np.arange(60 * FS); check("a steady 1200 Hz tone: no picture", R.rescue((np.exp(2j * np.pi * 3000 * np.cumsum(np.sin(2 * np.pi * 1200 * n / FS)) / FS) + 0.05 * rng.normal(size=len(n))).astype(np.complex64)) == [])
 
+# a bare carrier after the picture (32-bit running sums made a "perfect tone" of its silence, and strong pictures were missed)
+iq = sky(12, total=90.0); k = int((20 + len(aud) / FS) * FS); iq[k:k + 20 * FS] += 10 ** (12 / 20); r = R.rescue(iq)
+check("a bare carrier after a strong picture does not hide it", len(r) == 1 and abs(r[0][0] - 20 - HEAD) < 0.01 and err(r[0][2]) < 20, [(a, b, err(c)) for a, b, c in r])
+z, inc = R.tones(iq); sc = R.tone_score(z, 1200.0, 9.0); check("the tone score stays between 0 and 1", 0 <= sc.min() and sc.max() <= 1.0, (sc.min(), sc.max()))
+check("an hour's worth of noise, in pieces: no picture", sum(len(R.rescue(sky(-90, total=480.0))) for _ in range(7)) == 0)
+
 # through a file
 t = R.Tape(os.path.join(TMP, "tapes", "sstv_x.wav")); iq = sky(5) * 1e-3
 for k in range(0, len(iq), 5000): t.add(iq[k:k + 5000])
