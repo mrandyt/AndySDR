@@ -141,7 +141,7 @@ sc.tick(NOW + dt.timedelta(minutes=11)); seen.wait(5)
 check("afterwards the dongle is closed and the discone goes back", r.log == ["discone stop", "discone back"] and dev.opened == 0 and not iss.busy() and sc.running3 is None, (r.log, dev.opened))
 sc.tick(NOW + dt.timedelta(minutes=12)); check("the same pass is not started twice", r.log.count("discone stop") == 1)
 rec = iss.passlog.rows[-1]; row = iss.passlog.view(1)[0]
-pics = [f for f in os.listdir(iss.decoders.images_dir) if f.endswith(".png")]
+pics = [f for f in os.listdir(iss.decoders.images_dir) if f.endswith("Robot36.png")]
 check("one picture, counted once, in the pass report", len(pics) == 1 and rec["images"] == 1 and rec["action"] == "sstv", (pics, rec))
 check("... and the report line on screen says it has a picture", row["images"] == 1 and "1" in str(row["result"]), row)
 check("a picture means an event is on: every pass from now on", sc.sats.seen == 1)

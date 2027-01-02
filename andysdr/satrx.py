@@ -9,12 +9,13 @@ pass to the main radio as it always did.
 """
 import logging
 import os
+import shutil
 import threading
 import time
 
 import numpy as np
 
-from . import devices, framesnr, freqcheck, gaincal, passlog
+from . import devices, framesnr, freqcheck, gaincal, passlog, sstvrescue
 from .config import data_dir
 from .decoders import DecoderManager
 from .dsp import DisplaySpectrum, Receiver, Spectrum, display_bytes
@@ -931,6 +932,7 @@ class IssRx3(PassRx3):
         self._dop_t = self._push_t = self._lvl_t = 0.0
         self._set_up = None
         self._pics = set()
+        self._tape = None
         self.decoders.space = getattr(radio, "space", None)
         self.decoders.packets = getattr(radio, "packets", None)
         self.decoders.aprs = getattr(radio, "aprs", None)
@@ -951,7 +953,48 @@ class IssRx3(PassRx3):
 
     def begin_job(self, job):
         self._pics = set()
+        self._tape = None
         return super().begin_job(job)
+
+    # the pass on disk, and a second look at it afterwards (Andy, 2 Jan 2027: "sstv is my goal")
+    TAPE_FREE = 5e9                                      # never fill the disk: no recording with less than 5 GB free
+
+    def _tape_add(self, iq):
+        if (self.job or {}).get("action") != "sstv" or iq is None:
+            return
+        try:
+            if self._tape is None:
+                folder = os.path.join(data_dir(), "sstv_tapes")
+                os.makedirs(folder, exist_ok=True)
+                if shutil.disk_usage(folder).free < self.TAPE_FREE:
+                    self._tape = False
+                    return
+                now = time.time()
+                name = time.strftime("sstv_%Y%m%d_%H%M%S_", time.localtime(now)) + str(self.job.get("sat") or "sat") + ".wav"
+                self._tape = (sstvrescue.Tape(os.path.join(folder, name)), now - len(iq) / 48000.0)
+            if self._tape:
+                self._tape[0].add(iq)
+        except Exception:                                # noqa: BLE001 - the live picture goes on without it
+            log.exception("recording the SSTV pass")
+            self._tape = False
+
+    def _second_look(self, tape, t0, who):
+        try:
+            found = sstvrescue.second_look(tape.path, t0, self.decoders.images_dir)
+            sstvrescue.prune(os.path.dirname(tape.path))
+        except Exception:                                # noqa: BLE001
+            log.exception("second look at the SSTV pass")
+            return
+        for name, _n in found:
+            self.radio._emit("image", {"file": name})
+        if found:
+            self._event("info", f"{who} pictures: a second look at the recording found " + ", ".join(f"{n} of 240 lines" for _f, n in found) + " - see Weather images (\"clean\").")
+            try:
+                self.radio.scheduler.sats.iss_event_seen(sid="iss" if who == "ISS" else "umka")
+            except Exception:                            # noqa: BLE001
+                log.exception("ISS event")
+        else:
+            log.info("second look at the %s pass: no picture in it", who)
 
     def _emit(self, kind, payload):
         super()._emit(kind, payload)
@@ -991,6 +1034,7 @@ class IssRx3(PassRx3):
             self.freq = int(self.doppler(now))
         out = rx.process(iq, self.freq - dev.center)
         self.decoders.feed(dict(out, freq=self.freq))
+        self._tape_add(out.get("iq48"))
         if now - self._lvl_t >= 0.2:
             self._lvl_t = now
             self.radio._emit("rx3_level", {"level": round(float(out["level_db"]), 1)})
@@ -1032,6 +1076,10 @@ class IssRx3(PassRx3):
         super().end_job(why)
         self._set_up = None
         sid = (job or {}).get("sat")
+        tape, self._tape = self._tape, None
+        if tape:
+            tape[0].close()
+            threading.Thread(target=self._second_look, args=(*tape, "ISS" if sid == "iss" else "UmKA-1"), name="sstv-second-look", daemon=True).start()
         if not n or sid not in ("iss", "umka") or job.get("action") != "sstv":
             return
         who = "ISS" if sid == "iss" else "UmKA-1"

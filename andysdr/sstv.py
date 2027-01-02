@@ -184,6 +184,7 @@ def encode(mode, img=None, fs=FS, return_freq=False):
 # ======================================================================== decoder
 class SstvDecoder:
     name = "SSTV"
+    GOING_LINES = 20                     # this many lines with a sync pulse: a real picture
 
     def __init__(self, out_dir, on_event=None, watch_only=False):
         self.out_dir = out_dir
@@ -364,7 +365,10 @@ class SstvDecoder:
             use = start
         self._decode_line(use)
         self.line += 1
-        if self.line >= self.lines_total or self.missed > 12:
+        # No sync for 2 seconds: a false start, or a fade?  Once a picture has really got going, the timing is known and it is
+        # followed to its end: the satellite goes on sending through a fade (2 Jan 2027: an ISS picture was given up at line 103
+        # after a dip of a few seconds, while the signal came back for the last third of it).
+        if self.line >= self.lines_total or (self.missed > 12 and len(self.fit) < self.GOING_LINES):
             self._finish()
             return True
         # discard samples before this line
