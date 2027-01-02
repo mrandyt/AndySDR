@@ -37,6 +37,40 @@ class DatalinkStore:
         self.dir_s = os.path.join(data_dir(), "sondes")
         os.makedirs(self.dir_a, exist_ok=True)
         os.makedirs(self.dir_s, exist_ok=True)
+        try:
+            self._load_acars()
+        except Exception:                                            # noqa: BLE001 - never stop AndySDR starting
+            log.exception("reading back the aircraft messages")
+
+    def _load_acars(self, now=None):
+        """Today's and yesterday's messages back on the screen after a restart (2 Jan 2027: 550 messages from the night were
+        in the file, and the list was empty after an update).  Not the ones from before you last pressed Clear list."""
+        now = now or time.time()
+        since = float(self.s.get("acars_cleared") or 0)
+        for day in (now - 86400, now):
+            path = os.path.join(self.dir_a, f"acars_{time.strftime('%Y-%m-%d', time.localtime(day))}.csv")
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+                for r in csv.DictReader(f):
+                    try:
+                        ts = time.mktime(time.strptime(f"{r['date']} {r['time']}", "%Y-%m-%d %H:%M:%S"))
+                        freq = int(round(float(r.get("freq_mhz") or 0) * 1e6))
+                    except (KeyError, TypeError, ValueError):
+                        continue                                     # a damaged line
+                    if ts <= since:
+                        continue
+                    text, bid = (r.get("message") or "").replace(" | ", "\n"), r.get("block") or ""
+                    self.acars.append({"id": self.next_id, "ts": ts, "freq": freq, "date": r["date"], "t": r["time"],
+                                       "reg": r.get("reg") or "", "flight": r.get("flight") or "", "label": r.get("label") or "",
+                                       "label_name": r.get("label_name") or "", "mode": r.get("mode") or "", "ack": r.get("ack") or "",
+                                       "bid": bid, "down": bid.isdigit(), "text": text, "more": False,
+                                       "via": "" if (r.get("source") or "ACARS") == "ACARS" else r["source"], "icao": r.get("icao") or ""})
+                    self.next_id += 1
+        for rec in self.acars:
+            rec["dec"] = self._read_body(rec["text"]) if rec["text"] else {}
+        if self.acars:
+            log.info("aircraft messages: %d read back from the last two days", len(self.acars))
 
     # ------------------------------------------------------------------ ACARS
     def add_acars(self, m, freq=0):
@@ -118,6 +152,8 @@ class DatalinkStore:
     def clear(self, which):
         with self._lock:
             if which in ("acars", "all"):
+                self.s["acars_cleared"] = time.time()                # cleared stays cleared after a restart
+                getattr(self.s, "save", lambda: None)()
                 self.acars.clear()
             if which in ("sondes", "all"):
                 self.sondes.clear()

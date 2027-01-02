@@ -259,6 +259,8 @@ class Server:
         self.fail_times = {}
         radio.add_listener(self._from_radio)
         self.updater = Updater(settings, self._from_radio, shutdown=radio.stop)
+        self._install_asked = False                  # you pressed install: wait for the radio only, not for you to be idle
+        self.updater.on_ready = self._update_ready
         self.alerts = Alerts(settings, on_add=self._alert_added)
         self.ntfy = ntfy.Ntfy(settings)
         self.bmapi = bmapi.BmApi(settings)
@@ -271,6 +273,8 @@ class Server:
         job = getattr(r, "job", None)
         if job:
             return f"\"{job.get('name') or 'a scheduled job'}\" is running"
+        if getattr(r, "rec", None):
+            return "a sound recording is running"
         rx3 = getattr(r, "rx3", None)
         if rx3 is not None and getattr(rx3, "rec", None):
             return "Receiver 3 is recording"
@@ -281,23 +285,46 @@ class Server:
             log.debug("install blocker", exc_info=True)
             return None
 
-    def _install_when_free(self):
-        """One waiting thread: installs the downloaded update once nothing is recording or due (gives up after 6 h)."""
+    UPDATE_IDLE_S = 300            # an update that installs by itself waits until the radio has not been touched for this long
+
+    def _update_ready(self):
+        """A new version has been downloaded: install it by itself when the radio is free (Settings > Updates)."""
+        if self.updater.auto_ok():
+            log.info("update ready - it installs by itself once the radio is free")
+            self._install_when_free()
+
+    def _in_use(self):
+        """Somebody touched the radio in the last few minutes (the main one or the discone)."""
+        r = self.radio
+        last = max(float(getattr(r, "last_user", 0) or 0), float(getattr(getattr(r, "rx3", None), "touched", 0) or 0))
+        return time.time() - last < self.UPDATE_IDLE_S
+
+    def _install_when_free(self, asked=False):
+        """One waiting thread: installs the downloaded update once nothing is recording or due.  You pressed the button (asked):
+        gives up after 6 h.  By itself: also waits until nobody is using the radio, for as long as it takes."""
+        self._install_asked = self._install_asked or asked
         if getattr(self, "_install_wait", None) and self._install_wait.is_alive():
             return
         def run():
             end = time.time() + 6 * 3600
-            while time.time() < end:
+            while True:
                 time.sleep(20)
                 if self.updater.state != "ready":
+                    self._install_asked = False
                     return
-                if not self._install_blocker():
-                    log.info("radio free - installing the waiting update")
-                    try:
-                        self.updater.install()
-                    except Exception:                # noqa: BLE001
-                        log.exception("waiting update install")
+                if self._install_asked and time.time() > end:
+                    self._install_asked = False
                     return
+                if not self._install_asked and not self.updater.auto_ok():
+                    return                           # switched off or skipped meanwhile
+                if self._install_blocker() or (not self._install_asked and self._in_use()):
+                    continue
+                log.info("radio free - installing the waiting update")
+                try:
+                    self.updater.install() if self._install_asked else self.updater.install_by_itself()
+                except Exception:                    # noqa: BLE001
+                    log.exception("waiting update install")
+                return
         self._install_wait = threading.Thread(target=run, name="update-wait", daemon=True)
         self._install_wait.start()
 
@@ -762,7 +789,7 @@ class Server:
             "settings": {k: self.s[k] for k in ("scan_delay", "scan_dwell", "search_threshold_db",
                                                  "server_port", "require_password_local",
                                                  "deemphasis_us", "theme",
-                                                 "update_check", "update_auto_download", "hidden_buttons", "tidy_min_fill", "lrpt_fill_wide",
+                                                 "update_check", "update_auto_download", "update_auto_install", "hidden_buttons", "tidy_min_fill", "lrpt_fill_wide",
                                                  "alert_pager", "alert_emergency", "alert_priority", "alert_capture", "alert_watch", "alert_pass", "alert_health",
                                                  "watch_list", "dmr_db_auto", "start_with_windows",
                                                  "ntfy_enabled", "ntfy_topic", "ntfy_server",
@@ -1240,7 +1267,7 @@ class Server:
             elif cmd == "settings":
                 allowed = {"scan_delay": float, "scan_dwell": float, "search_threshold_db": float,
                            "require_password_local": bool, "deemphasis_us": int, "theme": str, "rsp2_hf_only": bool,
-                           "password": str, "mute_digital_audio": bool, "dsd_audio_via_andysdr": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool,
+                           "password": str, "mute_digital_audio": bool, "dsd_audio_via_andysdr": bool, "auto_gain": bool, "dsd_gate": bool, "update_check": bool, "update_auto_download": bool, "update_auto_install": bool,
                            "alert_pager": bool, "alert_emergency": bool, "alert_priority": bool, "alert_capture": bool, "alert_pass": bool, "alert_health": bool,
                            "alert_watch": bool, "watch_list": clean_watch_list,
                            "adsb_rx": lambda v: v if v in ("rsp2", "discone", "dongle") else "",
@@ -1651,7 +1678,7 @@ class Server:
                     # which the old check - main radio only - missed): wait, then install by itself
                     r._emit("event", {"level": "info", "text": f"Update waiting: {why}. It installs by itself as soon as "
                                       "the radio is free."})
-                    self._install_when_free()
+                    self._install_when_free(asked=True)
                 else:
                     self.updater.install()
             elif cmd == "update_skip":

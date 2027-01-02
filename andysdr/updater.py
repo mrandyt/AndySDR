@@ -35,6 +35,7 @@ log = logging.getLogger("andysdr.updater")
 from .quietlog import swallowed  # noqa: E402
 
 CHECK_EVERY = 12 * 3600           # seconds between automatic checks
+AUTO_CHECK_EVERY = 3 * 3600      # ... and when updates install by themselves
 FIRST_CHECK_DELAY = 25            # seconds after start-up (let the radio settle first)
 INSTALLER_ASSET = "AndySDR-Setup.exe"
 PORTABLE_ASSET = "AndySDR-windows.zip"
@@ -239,6 +240,7 @@ class Updater:
         self.file_version = ""     # version that file belongs to
         self.manual = False        # the last check was asked for by the user
         self._last_prog = 0.0
+        self.on_ready = None       # called when a download is ready to install (the server installs it when the radio is free)
         # the update task failed to start last time (watchdog note): this install asks Windows for permission instead
         self.task_failed = False
         try:
@@ -261,14 +263,42 @@ class Updater:
             "skipped": bool(r) and self.s.get("update_skip", "") == r.get("version"),
             "checked": self.s.get("update_last_check", 0),
             "can_install": self.mode in ("installer", "portable") and bool(r.get("asset_url")),
-            "task_failed": self.task_failed,
+            "task_failed": self.task_failed, "auto": self.auto_ok(),
         }
+
+    # ------------------------------------------------------------------ installing by itself (Andy, 2 Jan 2027)
+    def auto_ok(self):
+        """May the newest version install without a button press?  Not when you switched that off or skipped the version; not when
+        Windows would ask for permission (nobody is there to click Yes, and AndySDR would be closed meanwhile); and only once for
+        each version, so an install that did not work is never repeated over and over."""
+        v = (self.release or {}).get("version") or ""
+        if not v or not self.s.get("update_auto_install", True) or not self.s.get("update_check", True):
+            return False
+        if self.mode != "installer" or self.task_failed or self.s.get("update_skip", "") == v:
+            return False
+        return self.s.get("update_auto_tried", "") != v
+
+    def install_by_itself(self):
+        """Install the waiting update unattended.  False: it has to wait for your button press after all."""
+        if self.state != "ready" or not self.auto_ok():
+            return False
+        if not task_available():
+            log.info("the update waits for your press: Windows would ask for permission here")
+            self.s["update_auto_tried"] = self.release["version"]
+            self._set("ready")
+            return False
+        self.s["update_auto_tried"] = self.release["version"]
+        self.s.save()
+        self.install()
+        return True
 
     def _set(self, state, **kw):
         self.state = state
         for k, v in kw.items():
             setattr(self, k, v)
         self.notify("update", self.status())
+        if state == "ready" and self.on_ready:
+            self.on_ready()
 
     # ------------------------------------------------------------------ background loop
     def start(self):
@@ -276,10 +306,14 @@ class Updater:
 
     def _loop(self):
         time.sleep(FIRST_CHECK_DELAY)
+        first = True
         while not self.stop_flag:
             try:
                 last = float(self.s.get("update_last_check", 0) or 0)
-                if self.s.get("update_check", True) and time.time() - last >= CHECK_EVERY - 60 \
+                auto = bool(self.s.get("update_auto_install", True)) and self.mode == "installer"
+                every = 0 if (auto and first) else AUTO_CHECK_EVERY if auto else CHECK_EVERY
+                first = False
+                if self.s.get("update_check", True) and time.time() - last >= every - 60 \
                         and self.state in ("idle", "uptodate", "error", "available"):
                     self.check(manual=False, wait=True)
             except Exception:
@@ -328,7 +362,7 @@ class Updater:
                     self._set("ready")
                 else:
                     self._set("available")
-                    auto_dl = bool(self.s.get("update_auto_download", False) and rel["asset_url"]
+                    auto_dl = bool((self.s.get("update_auto_download", False) or self.auto_ok()) and rel["asset_url"]
                                    and self.mode != "source" and self.s.get("update_skip", "") != rel["version"])
                 log.info("update available: %s (running %s)", rel["version"], VERSION)
             else:

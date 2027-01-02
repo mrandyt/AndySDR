@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "AndySDR"
-VERSION = "2.3.64"
+VERSION = "2.3.65"
 GITHUB_REPO = "mrandyt/AndySDR"   # where updates are published (GitHub Releases)
 
 
@@ -162,6 +162,8 @@ DEFAULTS = {
     "hidden_buttons": None,       # front-panel buttons hidden with CUSTOMISE, shared by every screen (None = nobody has customised yet)
     "update_check": True,         # look for a newer AndySDR on GitHub (start-up + every 12 h) and ask before doing anything
     "update_auto_download": False,  # download in the background, then ask before installing
+    "update_auto_install": True,   # install a downloaded update by itself once the radio is free and nobody is using it
+    "update_auto_tried": "",      # the version that was last installed by itself (each is tried once)
     "update_skip": "",            # version the user chose to skip
     "update_last_check": 0,
 }

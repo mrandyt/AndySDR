@@ -95,7 +95,7 @@ class FakeSettings(dict):
 
 def make(mode="installer", **settings):
     events = []
-    s = FakeSettings(update_check=True)
+    s = FakeSettings(update_check=True, update_auto_install=False)      # asking first; by itself: test_auto_install.py
     s.update(settings)
     u = Updater(s, lambda k, p: events.append((k, p)), shutdown=lambda: None,
                 api_url=BASE + "/api/latest", allowed_prefix=BASE + "/dl/", mode=mode, page_url=BASE + "/latest")
