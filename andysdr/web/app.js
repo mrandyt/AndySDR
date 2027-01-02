@@ -6,6 +6,16 @@ const ONAIR = { until: 0, t: null };     // "now on air" talkgroup / caller on t
 function lcdText(el, text) {
   if (!el) return;
   if (el._txt === text) return;
+  const sp = el.firstElementChild, was = el._txt || "";
+  // the same line with other figures in it ("81 AIRCRAFT" -> "82 AIRCRAFT"): change the figures and let it go on sliding.  Starting
+  // again from the left every second made the line jerk to and fro (2 Jan 2027)
+  if (sp && was && Math.abs(was.length - text.length) <= 2 && was.replace(/[\d.,]+/g, "#") === text.replace(/[\d.,]+/g, "#")) {
+    el._txt = text; sp.textContent = text;
+    const over = Math.ceil(sp.offsetWidth - el.clientWidth), on = el.classList.contains("scrolling");
+    if (on !== over > 2) lcdFit(el);
+    else if (on) { if (Math.abs(over - parseFloat(sp.style.getPropertyValue("--sh") || "0")) > 6) sp.style.setProperty("--sh", over + "px"); el.title = text; }
+    return;
+  }
   el._txt = text;
   el.classList.remove("scrolling");
   el.textContent = "";
@@ -696,7 +706,8 @@ function renderLCD() {
     // short words that fit the display: the full job text ("ADS-B - aircraft positions on the map") scrolled and was
     // caught half way, cut off at both ends (12 Dec)
     const SHORT = { ais: "AIS · SHIPS", adsb: "ADS-B · AIRCRAFT MAP", vdl2: "VDL2 · AIRCRAFT TEXT", meteor: "METEOR PINGS · GRAVES", sonde: "WEATHER BALLOONS", scan: "SEARCHING" };
-    tag = (SHORT[m] || (m === "manual" ? bandName(vfoFreq()) : (r && r.doing ? r.doing : bandName(vfoFreq())))).toUpperCase();
+    const ac = window.RXID === "adsb" && r && /^(\d+ aircraft)/.exec(r.doing || "");     // the count fits without sliding; the rest is in STATE
+    tag = (ac ? ac[1] : SHORT[m] || (m === "manual" ? bandName(vfoFreq()) : (r && r.doing ? r.doing : bandName(vfoFreq())))).toUpperCase();
   }
   else if (S.job) tag = "SCHEDULED: " + S.job.name.toUpperCase();
   else if (bankMode) tag = "PRESS 0-9 TO TOGGLE BANK";

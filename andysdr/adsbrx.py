@@ -10,6 +10,7 @@ Choosing "ADS-B dongle" on the ADS-B tab sets adsb_rx = "dongle": then neither t
 Settings: rx5_enabled, rx5_device, rx5_gain (dB), rx5_bias (bias-T for an LNA / filter on the aerial), rx5_ppm.
 """
 import logging
+import math
 import threading
 import time
 
@@ -39,6 +40,20 @@ def _f(v, d):
 
 
 class AdsbRx:
+    LEVEL_TC_S = 4.0
+
+    def _smooth_level(self, p, now=None):
+        """The signal meter's level: an average over a few seconds.  Aircraft send bursts of a tenth of a millisecond, so the power
+        of one short block says how many happened to fall in it, and the meter pulsed once a second (2 Jan 2027)."""
+        now = time.monotonic() if now is None else now
+        old, t = getattr(self, "_lvl", None) or (None, 0.0)
+        if self.level is None or old is None:                        # just started
+            avg = p
+        else:
+            avg = old + (p - old) * (1 - math.exp(-max(0.0, now - t) / self.LEVEL_TC_S))
+        self._lvl = (avg, now)
+        return round(10 * math.log10(avg + 1e-12), 1)
+
     def __init__(self, radio):
         self.radio = radio
         self.s = radio.s
@@ -242,7 +257,7 @@ class AdsbRx:
             if discard > 0:
                 discard -= 1
                 continue
-            self.level = round(float(10 * np.log10(np.mean(np.abs(iq) ** 2) + 1e-12)), 1)
+            self.level = self._smooth_level(float(np.mean(np.abs(iq) ** 2)))
             try:
                 self.radio.adsb.feed(iq, FS)
             except Exception:                            # noqa: BLE001

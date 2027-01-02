@@ -214,6 +214,12 @@ class StdcReceiver(Receiver):
         self.radio.rx4.configure(bw=int(bw or 0))
 
 
+def _calm(rate):
+    """A message rate to read, not a flickering decimal: 831.6 -> 830, 47.3 -> 47."""
+    r = float(rate or 0)
+    return int(round(r, -1)) if r >= 100 else int(round(r))
+
+
 class AdsbReceiver(Receiver):
     """Receiver 5: the spare dongle on the 1080-1090 MHz aerial, running ADS-B all the time (adsbrx.AdsbRx)."""
     can_tune = False
@@ -225,7 +231,7 @@ class AdsbReceiver(Receiver):
         if run:
             doing = "ADS-B 1090 MHz"
             if n is not None:
-                doing = "%s aircraft \u00b7 %s msg/s" % (n, s.get("rate") if s.get("rate") is not None else 0)
+                doing = "%s aircraft \u00b7 %s msg/s" % (n, _calm(s.get("rate")))
                 if s.get("max_range"):
                     doing += " \u00b7 max %s NM" % s.get("max_range")
         else:
